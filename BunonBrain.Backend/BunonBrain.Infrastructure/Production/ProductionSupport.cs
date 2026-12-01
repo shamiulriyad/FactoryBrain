@@ -80,12 +80,13 @@ internal static class ProductionSupport
     /// authorised user then activates / applies it.
     /// </summary>
     public static string QueueApproval(BunonBrainDbContext db, string kind, string title, string finding, string action,
-        RiskTier risk, string evidenceDomain, string entityId, AuditActor actor, DateTime now)
+        RiskTier risk, string evidenceDomain, string entityId, AuditActor actor, DateTime now, Guid? factoryId)
     {
         var stamp = Guid.NewGuid().ToString("N");
         var insight = new Insight
         {
             Id = $"ins-{kind}-{stamp}",
+            FactoryId = factoryId,
             AgentId = "production-planning",
             AgentLabel = "Production planning",
             Title = Truncate(title, 300)!,
@@ -110,6 +111,7 @@ internal static class ProductionSupport
         };
         var approval = new ApprovalRequest
         {
+            FactoryId = factoryId,
             Id = $"apr-{kind}-{stamp}",
             InsightId = insight.Id,
             Title = insight.Title,

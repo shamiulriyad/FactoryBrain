@@ -16,5 +16,5 @@ public class BriefController : ControllerBase
     [HttpGet("morning")]
     [RequirePermission(Permissions.ReportsView)]
     public async Task<IActionResult> Morning(CancellationToken ct)
-        => Ok(await _svc.BuildMorningBriefAsync(ct));
+        => Ok(await _svc.BuildMorningBriefAsync(this.Caller(), ct));
 }

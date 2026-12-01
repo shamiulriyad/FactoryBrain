@@ -261,7 +261,7 @@ public sealed class ProductionPlanService : IProductionPlanService
                 change.ApprovalId = QueueApproval(_db, "plan-change", $"Change live plan {plan.Reference} (order {order.OrderNumber}, {plan.LineId})",
                     $"Requested by {actor.Email}: {DescribeDiff(diff, reason)}",
                     "Approve to allow this change to be applied to the live plan. It takes effect only when someone applies it on the plan page.",
-                    RiskTier.Medium, "production_plans", plan.Id.ToString(), actor, now);
+                    RiskTier.Medium, "production_plans", plan.Id.ToString(), actor, now, await LineFactoryAsync(plan.LineId, ct));
                 _db.ProductionPlanChanges.Add(change);
                 _db.AuditLog.Add(Audit(actor, traceId, "production_plan.change_requested", EntityType, plan.Id.ToString(), "active", "active",
                     $"approval {change.ApprovalId} · {DescribeDiff(diff, reason)}"));
@@ -309,7 +309,7 @@ public sealed class ProductionPlanService : IProductionPlanService
             $"; SMV {(smv is { } s ? s.ToString("0.###") : "missing")} ({ProductionWire.SmvBasisName(basis)}); hourly target {(hourly is { } h ? h.ToString("0.#") : "n/a")}. Submitted by {actor.Email}." +
             (Clean(body.Reason) is { } r ? $" Note: {r}" : ""),
             "Approve to allow this plan to go live. It becomes the operational plan only when someone activates it on the plan page.",
-            RiskTier.Medium, "production_plans", plan.Id.ToString(), actor, now);
+            RiskTier.Medium, "production_plans", plan.Id.ToString(), actor, now, await LineFactoryAsync(plan.LineId, ct));
         plan.Status = ProductionPlanStatus.PendingApproval;
         plan.SubmittedAt = now;
         plan.SubmittedByUserId = actor.UserId;
@@ -544,6 +544,9 @@ public sealed class ProductionPlanService : IProductionPlanService
         return clash.Count == 0 ? null
             : $"{lineId} already has an active plan in these dates ({string.Join(", ", clash)}). Complete it, change its dates, or plan another line.";
     }
+
+    private Task<Guid?> LineFactoryAsync(string lineId, CancellationToken ct) =>
+        _db.ProductionLines.AsNoTracking().Where(l => l.Id == lineId).Select(l => l.FactoryId).FirstOrDefaultAsync(ct);
 
     private async Task<PlanValues?> ValidateValuesAsync(AccessContext caller, Dictionary<string, string[]> errors, PlanWrite b, PlanValues? current, CancellationToken ct)
     {

@@ -421,6 +421,7 @@ public sealed class QcInspectionService : IQcInspectionService
         var insight = new Insight
         {
             Id = $"ins-qc-{stamp}",
+            FactoryId = i.FactoryId,
             AgentId = "qc-inspection",
             AgentLabel = "QC inspection",
             Title = $"Corrective action: {i.Reference} ({where})",
@@ -447,6 +448,7 @@ public sealed class QcInspectionService : IQcInspectionService
         var approval = new ApprovalRequest
         {
             Id = $"apr-qc-{stamp}",
+            FactoryId = i.FactoryId,
             InsightId = insight.Id,
             Title = insight.Title,
             TitleBn = insight.TitleBn,

@@ -280,6 +280,9 @@ namespace BunonBrain.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<Guid?>("FactoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("InsightId")
                         .IsRequired()
                         .HasColumnType("text");
@@ -304,6 +307,8 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Stage");
+
+                    b.HasIndex("FactoryId", "Stage");
 
                     b.ToTable("approvals", (string)null);
                 });
@@ -2910,6 +2915,9 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamptz");
 
+                    b.Property<Guid?>("FactoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("InsightId")
                         .HasColumnType("text");
 
@@ -2922,6 +2930,8 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("FactoryId", "CreatedAt");
 
                     b.ToTable("floor_alerts", (string)null);
                 });
@@ -3137,6 +3147,9 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamptz");
 
+                    b.Property<Guid?>("FactoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Finding")
                         .IsRequired()
                         .HasColumnType("text");
@@ -3163,6 +3176,8 @@ namespace BunonBrain.Infrastructure.Migrations
                         .HasColumnType("timestamptz");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("FactoryId", "CreatedAt");
 
                     b.ToTable("insights", (string)null);
                 });
@@ -9082,6 +9097,14 @@ namespace BunonBrain.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ApprovalRequest", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("BunonBrain.Domain.Entities.AskConversation", b =>
                 {
                     b.HasOne("BunonBrain.Domain.Entities.User", null)
@@ -9575,6 +9598,14 @@ namespace BunonBrain.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("BunonBrain.Domain.Entities.FloorAlert", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("BunonBrain.Domain.Entities.IdentityAssociationEvidence", b =>
                 {
                     b.HasOne("BunonBrain.Domain.Entities.WorkerTrackAssociation", null)
@@ -9595,6 +9626,11 @@ namespace BunonBrain.Infrastructure.Migrations
 
             modelBuilder.Entity("BunonBrain.Domain.Entities.Insight", b =>
                 {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.OwnsMany("BunonBrain.Domain.Entities.EvidenceRow", "Evidence", b1 =>
                         {
                             b1.Property<string>("InsightId")

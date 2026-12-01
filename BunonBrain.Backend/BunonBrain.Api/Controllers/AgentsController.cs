@@ -17,7 +17,7 @@ public class AgentsController : ControllerBase
     [HttpGet]
     [RequirePermission(Permissions.KnowledgeView)]
     public async Task<IActionResult> List(CancellationToken ct)
-        => Ok(await _svc.RosterAsync(ct));
+        => Ok(await _svc.RosterAsync(this.Caller(), ct));
 
     [HttpPost("{agentId}/run")]
     [RequirePermission(Permissions.AgentsRun)]
@@ -25,7 +25,7 @@ public class AgentsController : ControllerBase
     {
         try
         {
-            return Ok(await _svc.RunAsync(agentId, ct));
+            return Ok(await _svc.RunAsync(this.Caller(), agentId, ct));
         }
         catch (KeyNotFoundException)
         {

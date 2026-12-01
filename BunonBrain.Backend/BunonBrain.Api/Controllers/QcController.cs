@@ -29,5 +29,5 @@ public class QcController : ControllerBase
     [HttpPost("flag")]
     [RequirePermission(Permissions.QcManage)]
     public async Task<IActionResult> Flag([FromBody] QcFlagRequest body, CancellationToken ct)
-        => this.LineOutOfScope(body.LineId) ?? Ok(await _svc.FlagAsync(body, ct));
+        => this.LineOutOfScope(body.LineId) ?? Ok(await _svc.FlagAsync(this.Caller(), body, ct));
 }

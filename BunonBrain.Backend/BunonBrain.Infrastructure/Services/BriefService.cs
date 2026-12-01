@@ -1,3 +1,4 @@
+using BunonBrain.Application.Access;
 using BunonBrain.Infrastructure.Persistence;
 using BunonBrain.Domain.Entities;
 using BunonBrain.Application.Dtos.Brief;
@@ -14,12 +15,13 @@ public sealed class BriefService : IBriefService
     public BriefService(BunonBrainDbContext db, ILineBoardService lineBoard)
     { _db = db; _lineBoard = lineBoard; }
 
-    public async Task<MorningBriefResponse> BuildMorningBriefAsync(CancellationToken ct)
+    public async Task<MorningBriefResponse> BuildMorningBriefAsync(AccessContext caller, CancellationToken ct)
     {
         var board = await _lineBoard.BuildAsync(ct);
 
         // suggested insights mirrored via InsightsRepository (no Zustand)
-        var suggested = await _db.Insights.AsNoTracking()
+        var insights = OpsScope.Insights(_db, caller);
+        var suggested = await insights
             .Where(i => i.Stage == Domain.Enums.Stage.Suggested)
             .OrderByDescending(i => i.Pinned).ThenByDescending(i => i.UpdatedAt)
             .Take(3)
@@ -58,8 +60,8 @@ public sealed class BriefService : IBriefService
             }
         }
 
-        var riskCount = await _db.Insights.CountAsync(i => i.Recommendation.RiskTier == Domain.Enums.RiskTier.Medium || i.Recommendation.RiskTier == Domain.Enums.RiskTier.High, ct);
-        var pendingApprovals = await _db.Approvals.CountAsync(a => a.Stage == Domain.Enums.Stage.PendingApproval, ct);
+        var riskCount = await insights.CountAsync(i => i.Recommendation.RiskTier == Domain.Enums.RiskTier.Medium || i.Recommendation.RiskTier == Domain.Enums.RiskTier.High, ct);
+        var pendingApprovals = await OpsScope.Approvals(_db, caller).CountAsync(a => a.Stage == Domain.Enums.Stage.PendingApproval, ct);
 
         return new MorningBriefResponse(
             Date: DateTime.UtcNow.ToString("yyyy-MM-dd"),

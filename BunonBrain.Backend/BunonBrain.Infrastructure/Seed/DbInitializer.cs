@@ -819,6 +819,8 @@ public static class DbInitializer
     private static async Task SeedFloorAlertsAsync(BunonBrainDbContext db, CancellationToken ct)
     {
         if (await db.FloorAlerts.AnyAsync(ct)) return;
+        // The sample alerts are the single plant's, i.e. the default factory MAIN's.
+        var factory = await BunonBrain.Infrastructure.Access.AccessSeeder.EnsureDefaultFactoryAsync(db, ct);
         var rng = new Random(0xF100D);
         var tpls = new (FloorAlertSeverity Sev, string En, string Bn)[]
         {
@@ -866,6 +868,7 @@ public static class DbInitializer
             db.FloorAlerts.Add(new FloorAlert
             {
                 Id = $"alert-{i + 1}",
+                FactoryId = factory.Id,
                 Channel = "whatsapp_sim",
                 ApprovalId = approvalId,
                 InsightId = insightId,

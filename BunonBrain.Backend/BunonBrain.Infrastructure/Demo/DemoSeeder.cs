@@ -602,9 +602,12 @@ public sealed class DemoSeeder
                         && a.GetProperty("id").GetString() is { } approvalId)
                     {
                         var approvals = sp.GetRequiredService<IApprovalService>();
-                        var decided = await approvals.DecideAsync(approvalId, true, "Line loading agreed", ApproverFor(c.Manager), null, ct);
+                        var decided = await approvals.DecideAsync(c.Manager, approvalId, true, "Line loading agreed", ApproverFor(c.Manager), null, ct);
                         if (decided.Outcome == Application.Dtos.Approvals.ApprovalDecisionOutcome.RequiresAdmin)
-                            decided = await approvals.DecideAsync(approvalId, true, "Line loading agreed", ApproverFor(await PlatformAdminAsync(sp, ct)), null, ct);
+                        {
+                            var platform = await PlatformAdminAsync(sp, ct);
+                            decided = await approvals.DecideAsync(platform, approvalId, true, "Line loading agreed", ApproverFor(platform), null, ct);
+                        }
                         if (decided.Outcome is not (Application.Dtos.Approvals.ApprovalDecisionOutcome.Ok or Application.Dtos.Approvals.ApprovalDecisionOutcome.AlreadyDecided))
                             throw new InvalidOperationException($"plan approval: {decided.Outcome}");
                     }

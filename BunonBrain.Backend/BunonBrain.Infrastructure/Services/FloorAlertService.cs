@@ -1,3 +1,4 @@
+using BunonBrain.Application.Access;
 using BunonBrain.Infrastructure.Persistence;
 using BunonBrain.Domain.Entities;
 using BunonBrain.Domain.Enums;
@@ -17,9 +18,9 @@ public sealed class FloorAlertService : IFloorAlertService
         _notifier = notifier;
     }
 
-    public async Task<FloorAlertListResponse> ListAsync(CancellationToken ct)
+    public async Task<FloorAlertListResponse> ListAsync(AccessContext caller, CancellationToken ct)
     {
-        var rows = await _db.FloorAlerts.AsNoTracking()
+        var rows = await OpsScope.FloorAlerts(_db, caller)
             .OrderByDescending(x => x.CreatedAt).ToListAsync(ct);
         return new FloorAlertListResponse(
             Simulated: true,
@@ -29,10 +30,10 @@ public sealed class FloorAlertService : IFloorAlertService
         );
     }
 
-    public async Task<FloorAlertPatchResponse?> MarkReadAsync(string id, bool read, CancellationToken ct)
+    public async Task<FloorAlertPatchResponse?> MarkReadAsync(AccessContext caller, string id, bool read, CancellationToken ct)
     {
         var entity = await _db.FloorAlerts.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (entity is null) return null;
+        if (entity is null || !OpsScope.CanReach(caller, entity.FactoryId)) return null;
         entity.Read = read;
         await _db.SaveChangesAsync(ct);
         return new FloorAlertPatchResponse(true, Map(entity));

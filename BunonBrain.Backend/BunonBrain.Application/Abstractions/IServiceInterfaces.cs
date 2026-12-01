@@ -52,20 +52,20 @@ public interface IAskService
 public interface IApprovalService
 {
     /// <param name="status"><c>pending</c> (default) | <c>approved</c> | <c>rejected</c> | <c>all</c>.</param>
-    Task<ApprovalListResponse> ListAsync(string status, int limit, CancellationToken ct);
-    Task<ApprovalDecisionResult> DecideAsync(string id, bool approve, string? reason, ApprovalActor actor, string? traceId, CancellationToken ct);
+    Task<ApprovalListResponse> ListAsync(AccessContext caller, string status, int limit, CancellationToken ct);
+    Task<ApprovalDecisionResult> DecideAsync(AccessContext caller, string id, bool approve, string? reason, ApprovalActor actor, string? traceId, CancellationToken ct);
     Task<IReadOnlyList<AuditEntryDto>> AuditAsync(string? entityType, string? entityId, int limit, CancellationToken ct);
 }
 
 public interface IBriefService
 {
-    Task<MorningBriefResponse> BuildMorningBriefAsync(CancellationToken ct);
+    Task<MorningBriefResponse> BuildMorningBriefAsync(AccessContext caller, CancellationToken ct);
 }
 
 public interface IFloorAlertService
 {
-    Task<FloorAlertListResponse> ListAsync(CancellationToken ct);
-    Task<FloorAlertPatchResponse?> MarkReadAsync(string id, bool read, CancellationToken ct);
+    Task<FloorAlertListResponse> ListAsync(AccessContext caller, CancellationToken ct);
+    Task<FloorAlertPatchResponse?> MarkReadAsync(AccessContext caller, string id, bool read, CancellationToken ct);
     Task<FloorAlert> PushAsync(FloorAlert alert, CancellationToken ct);
 }
 
@@ -78,7 +78,7 @@ public interface ILineBoardService
 public interface IQcService
 {
     Task<QcDefectsResponse> BuildAsync(CancellationToken ct);
-    Task<QcFlagResponse> FlagAsync(QcFlagRequest req, CancellationToken ct);
+    Task<QcFlagResponse> FlagAsync(AccessContext caller, QcFlagRequest req, CancellationToken ct);
 }
 
 public interface ISensorService
@@ -103,8 +103,8 @@ public interface ILlmSettingsService
 
 public interface IAgentRunService
 {
-    Task<AgentRunResponse> RunAsync(string agentId, CancellationToken ct);
-    Task<IReadOnlyList<AgentDefinition>> RosterAsync(CancellationToken ct = default);
+    Task<AgentRunResponse> RunAsync(AccessContext caller, string agentId, CancellationToken ct);
+    Task<IReadOnlyList<AgentDefinition>> RosterAsync(AccessContext caller, CancellationToken ct = default);
 }
 
 public interface IRagService
@@ -369,8 +369,8 @@ public interface IOperationsViewService
 {
     /// <param name="stage">Wire stage (<c>suggested</c>, <c>pending_approval</c>, …) or null for all.</param>
     /// <param name="risk"><c>low</c>, <c>medium</c>, <c>high</c> or null for all.</param>
-    Task<InsightListResponse> InsightsAsync(string? agentId, string? risk, string? stage, int limit, CancellationToken ct);
-    Task<InsightDto?> InsightAsync(string id, CancellationToken ct);
+    Task<InsightListResponse> InsightsAsync(AccessContext caller, string? agentId, string? risk, string? stage, int limit, CancellationToken ct);
+    Task<InsightDto?> InsightAsync(AccessContext caller, string id, CancellationToken ct);
     Task<AccessResult<FloorStatusResponse>> FloorStatusAsync(AccessContext caller, Guid factoryId, CancellationToken ct);
     Task<AccessResult<BrainGraphResponse>> BrainGraphAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
     Task<AccessResult<IntegrationStatusResponse>> IntegrationsAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);

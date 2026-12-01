@@ -10,6 +10,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
+using R = BunonBrain.Application.Access.SystemRoles;
+
 namespace BunonBrain.Api.Tests;
 
 /// <summary>
@@ -32,14 +34,16 @@ public sealed class DbApprovalTests
         return new Person(p.Id, p.Email, p.Role, p.Client);
     }
 
-    private async Task<string> SeedPendingApprovalAsync(RiskTier risk)
+    /// <summary>A pending approval (and its insight) in <paramref name="factory"/>, by default the test tiers' factory MAIN.</summary>
+    private async Task<string> SeedPendingApprovalAsync(RiskTier risk, Guid? factory = null)
     {
         var suffix = Guid.NewGuid().ToString("N");
         using var scope = Api.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
+        var factoryId = factory ?? TestAccess.MainFactory(db).Id;
         db.Insights.Add(new Insight
         {
-            Id = $"ins-test-{suffix}", AgentId = "maintenance-agent", AgentLabel = "Maintenance & Uptime Agent",
+            Id = $"ins-test-{suffix}", FactoryId = factoryId, AgentId = "maintenance-agent", AgentLabel = "Maintenance & Uptime Agent",
             Title = $"Replace bearing {suffix[..6]}", TitleBn = "বিয়ারিং প্রতিস্থাপন",
             Finding = "Vibration trending up.", FindingBn = "কম্পন বাড়ছে।",
             Recommendation = new InsightRecommendation
@@ -52,7 +56,7 @@ public sealed class DbApprovalTests
         });
         db.Approvals.Add(new ApprovalRequest
         {
-            Id = $"apr-test-{suffix}", InsightId = $"ins-test-{suffix}",
+            Id = $"apr-test-{suffix}", FactoryId = factoryId, InsightId = $"ins-test-{suffix}",
             Title = $"Replace bearing {suffix[..6]}", TitleBn = "বিয়ারিং প্রতিস্থাপন",
             Reason = "Risk tier != low", RiskTier = risk, Stage = Stage.PendingApproval,
         });
@@ -64,6 +68,54 @@ public sealed class DbApprovalTests
 
     private static Task<HttpResponseMessage> Decide(Person who, string id, string verb, string? reason = null) =>
         who.Client.PostAsync($"/api/approvals/{id}/{verb}", Rag.Json(new { reason }));
+
+    [DockerFact]
+    public async Task Approvals_insights_and_floor_alerts_are_partitioned_by_factory()
+    {
+        var (f1, _) = await TestAccess.NewFactory(Api, "A");
+        var (f2, _) = await TestAccess.NewFactory(Api, "A");
+        using var manager1 = await TestAccess.ClientIn(Api, R.FactoryManager, f1);
+        var platform = As(Roles.Admin);
+        var mine = await SeedPendingApprovalAsync(RiskTier.Low, f1);
+        var theirs = await SeedPendingApprovalAsync(RiskTier.Low, f2);
+        var alertMine = $"alert-test-{Guid.NewGuid():N}";
+        var alertTheirs = $"alert-test-{Guid.NewGuid():N}";
+        using (var scope = Api.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
+            db.FloorAlerts.Add(new FloorAlert { Id = alertMine, FactoryId = f1, BodyEn = "Mine", BodyBn = "Mine", Severity = FloorAlertSeverity.Info });
+            db.FloorAlerts.Add(new FloorAlert { Id = alertTheirs, FactoryId = f2, BodyEn = "Theirs", BodyBn = "Theirs", Severity = FloorAlertSeverity.Info });
+            await db.SaveChangesAsync();
+        }
+
+        // The approval queue, its count and decisions stay inside the caller's factories.
+        using var list = JsonDocument.Parse(await manager1.GetStringAsync("/api/approvals?status=all&limit=200"));
+        var ids = list.RootElement.GetProperty("items").EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList();
+        Assert.Contains(mine, ids);
+        Assert.DoesNotContain(theirs, ids);
+        using (var refused = await manager1.PostAsync($"/api/approvals/{theirs}/approve", Rag.Json(new { reason = "not mine" })))
+            Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        using (var decided = await manager1.PostAsync($"/api/approvals/{mine}/approve", Rag.Json(new { reason = "ok" })))
+            Assert.Equal(HttpStatusCode.OK, decided.StatusCode);
+        Assert.Equal(Stage.PendingApproval, await Rag.WithDb(Api, db => db.Approvals.Where(a => a.Id == theirs).Select(a => a.Stage).SingleAsync()));
+
+        // Insights and floor alerts likewise.
+        var theirInsight = theirs.Replace("apr-test-", "ins-test-");
+        using (var insight = await manager1.GetAsync($"/api/insights/{theirInsight}"))
+            Assert.Equal(HttpStatusCode.NotFound, insight.StatusCode);
+        using var alerts = JsonDocument.Parse(await manager1.GetStringAsync("/api/floor-alerts"));
+        var alertIds = alerts.RootElement.GetProperty("alerts").EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList();
+        Assert.Contains(alertMine, alertIds);
+        Assert.DoesNotContain(alertTheirs, alertIds);
+        using (var patch = await manager1.PatchAsync($"/api/floor-alerts/{alertTheirs}", Rag.Json(new { read = true })))
+            Assert.Equal(HttpStatusCode.NotFound, patch.StatusCode);
+
+        // A platform administrator sees both factories.
+        using var all = JsonDocument.Parse(await platform.Client.GetStringAsync("/api/approvals?status=all&limit=200"));
+        var allIds = all.RootElement.GetProperty("items").EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList();
+        Assert.Contains(theirs, allIds);
+        Assert.Contains(mine, allIds);
+    }
 
     [DockerFact]
     public async Task Pending_approvals_are_served_from_the_database_with_their_insight()

@@ -261,7 +261,9 @@ public sealed class DbAuthTests
         using (var scope = Api.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
-            Assert.True(await db.Insights.AnyAsync(i => i.Id == "qc-flag-sewing-line-3"), "QC flag by the Operator was persisted");
+            // The flag belongs to the Operator's factory (its id carries it, so factories never overwrite each other's flags).
+            Assert.True(await db.Insights.AnyAsync(i => i.Id.StartsWith("qc-flag-") && i.Id.EndsWith("-sewing-line-3") && i.FactoryId != null),
+                "QC flag by the Operator was persisted");
             Assert.True((await db.FloorAlerts.SingleAsync(a => a.Id == "alert-1")).Read);
         }
 

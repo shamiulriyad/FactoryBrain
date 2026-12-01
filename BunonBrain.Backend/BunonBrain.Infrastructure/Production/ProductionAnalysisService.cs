@@ -658,7 +658,8 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
             (cmp?.Current is { } c ? $" Current layout: cycle {c.CycleTimeMinutes:0.###} min, capacity {c.CapacityPerHour:0.#} pcs/h, balance efficiency {c.BalanceEfficiencyPct:0.#} %." : " No current layout is recorded to compare with.") +
             $" Method: {detail.Result.Method} Submitted by {actor.Email}." + (Clean(body.Reason) is { } note ? $" Note: {note}" : ""),
             "Approve to allow this workload distribution to be applied as the line's recorded layout. Applying it does not move people or machines: the supervisor re-arranges the line.",
-            RiskTier.High, "balance_proposals", p.Id.ToString(), actor, now);
+            RiskTier.High, "balance_proposals", p.Id.ToString(), actor, now,
+            await _db.ProductionLines.AsNoTracking().Where(l => l.Id == p.LineId).Select(l => l.FactoryId).FirstOrDefaultAsync(ct));
         p.Status = BalanceProposalStatus.PendingApproval;
         p.SubmittedAt = now;
         p.SubmittedByUserId = actor.UserId;

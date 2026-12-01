@@ -20,7 +20,7 @@ public class FloorAlertsController : ControllerBase
     [HttpGet]
     [RequirePermission(Permissions.MonitoringView, Permissions.ProductionView)]
     public async Task<IActionResult> List(CancellationToken ct)
-        => Ok(await _svc.ListAsync(ct));
+        => Ok(await _svc.ListAsync(this.Caller(), ct));
 
     // Step 51: body validation runs in the global FluentValidationFilter
     // (registered in Program.cs); on failure it short-circuits with a 400
@@ -31,7 +31,7 @@ public class FloorAlertsController : ControllerBase
     public async Task<IActionResult> Patch([FromRoute] string id, [FromBody] FloorAlertPatchRequest body, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(id)) return BadRequest(new { error = "missing_id" });
-        var updated = await _svc.MarkReadAsync(id, body.Read, ct);
+        var updated = await _svc.MarkReadAsync(this.Caller(), id, body.Read, ct);
         if (updated is null) return NotFound(new { error = "alert_not_found", id });
         return Ok(updated);
     }

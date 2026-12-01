@@ -20,10 +20,13 @@ import { errorMessage, isApiError } from "@/lib/api";
 import { fmt } from "@/lib/production";
 import { createLine, createShift, createStyle, updateLine, updateShift, updateStyle, type StyleOperationBody } from "@/services/production.api";
 import { useMyFactories } from "@/components/workers/shared";
+import { useAuthStore } from "@/lib/auth";
 import { WEEKDAYS, type ProductionConfig, type ProductionLine, type ProductionShift, type ProductionStyle } from "@/services/contracts";
 import { KeyValue, useMasterData } from "./shared";
 
 export function SetupPanel({ config, admin }: { config: ProductionConfig | null; admin: boolean }) {
+  // The production shift calendar is shared by every factory: only a Super Admin changes it.
+  const calendarAdmin = useAuthStore((st) => admin && st.user?.scope === "Platform");
   const md = useMasterData(true);
   const [line, setLine] = useState<ProductionLine | "new" | null>(null);
   const [shift, setShift] = useState<ProductionShift | "new" | null>(null);
@@ -77,7 +80,7 @@ export function SetupPanel({ config, admin }: { config: ProductionConfig | null;
       </Panel>
 
       <Panel title="Shift calendar" subtitle={`Plant-local times (${config?.timeZone ?? "…"}). A shift ending at or before its start runs overnight and belongs to the day it starts.`}
-        right={admin && <Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setShift("new")} data-testid="shift-new">Add shift</Button>} flush>
+        right={calendarAdmin && <Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setShift("new")} data-testid="shift-new">Add shift</Button>} flush>
         {md.shifts.loading ? <div className="p-4"><SkeletonRows rows={2} /></div> : (md.shifts.data ?? []).length === 0 ? (
           <p className="p-4 text-caption text-fg-tertiary">No shifts yet: plans have no working time until one is added.</p>
         ) : (
@@ -92,7 +95,7 @@ export function SetupPanel({ config, admin }: { config: ProductionConfig | null;
                   <td className="num">{fmt(s.workingMinutes)}</td>
                   <td className="text-caption">{s.weekdays.join(" ")}</td>
                   <td>{s.isActive ? <Badge tone="success">active</Badge> : <Badge>inactive</Badge>}</td>
-                  <td>{admin && <Button size="sm" variant="ghost" onClick={() => setShift(s)} aria-label={`Edit ${s.name}`}><Pencil size={13} /></Button>}</td>
+                  <td>{calendarAdmin && <Button size="sm" variant="ghost" onClick={() => setShift(s)} aria-label={`Edit ${s.name}`}><Pencil size={13} /></Button>}</td>
                 </tr>
               ))}
             </tbody>

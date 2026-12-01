@@ -186,6 +186,9 @@ public sealed class DbProductionTests
         var order = await Expect(HttpStatusCode.BadRequest, manager1, HttpMethod.Post, "/api/production/orders",
             new { orderNumber = U("PO"), styleId = style2, quantity = 100, dueDate = "2027-12-31", buyer = "Nordic", factoryId = f1 });
         Assert.True(order.GetProperty("errors").TryGetProperty("styleId", out _));
+
+        // The production shift calendar is shared by every factory: a factory administrator can't change it.
+        await Expect(HttpStatusCode.Forbidden, admin1, HttpMethod.Post, "/api/production/shifts", new { code = U("x"), name = "Night", start = "22:00", end = "06:00", weekdays = new[] { "mon" } });
     }
 
     [DockerFact]

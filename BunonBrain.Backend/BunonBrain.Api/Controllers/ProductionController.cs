@@ -77,12 +77,22 @@ public class ProductionController : ControllerBase
     [HttpPost("shifts")]
     [RequirePermission(Permissions.ProductionSetup)]
     public async Task<IActionResult> CreateShift([FromBody] ShiftWrite body, CancellationToken ct) =>
-        Map(await _setup.CreateShiftAsync(body, Actor, Trace, ct), s => $"/api/production/shifts/{s.Code}");
+        SharedCalendarRefusal() ?? Map(await _setup.CreateShiftAsync(body, Actor, Trace, ct), s => $"/api/production/shifts/{s.Code}");
 
     [HttpPut("shifts/{code}")]
     [RequirePermission(Permissions.ProductionSetup)]
     public async Task<IActionResult> UpdateShift([FromRoute] string code, [FromBody] ShiftWrite body, CancellationToken ct) =>
-        Map(await _setup.UpdateShiftAsync(code, body, Actor, Trace, ct));
+        SharedCalendarRefusal() ?? Map(await _setup.UpdateShiftAsync(code, body, Actor, Trace, ct));
+
+    /// <summary>
+    /// The production shift calendar is shared by every factory (plan targets,
+    /// efficiency and the shift of each output record use it), so only a
+    /// platform administrator changes it; a factory administrator would
+    /// otherwise change other factories' figures.
+    /// </summary>
+    private IActionResult? SharedCalendarRefusal() => this.Caller().IsPlatform ? null
+        : Problem(statusCode: StatusCodes.Status403Forbidden, title: "platform_only",
+            detail: "The production shift calendar is shared by every factory; only a Super Admin can change it.");
 
     [HttpGet("styles")]
     [RequirePermission(Permissions.ProductionView, Permissions.PlanningView)]

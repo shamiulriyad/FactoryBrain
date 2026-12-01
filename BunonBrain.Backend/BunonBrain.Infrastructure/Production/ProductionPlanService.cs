@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BunonBrain.Application.Abstractions;
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Approvals;
 using BunonBrain.Application.Dtos.Production;
@@ -41,8 +42,9 @@ public sealed class ProductionPlanService : IProductionPlanService
 
     // ── Read ────────────────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<Paged<PlanListItem>>> ListAsync(PlanQuery q, CancellationToken ct)
+    public async Task<ProductionResult<Paged<PlanListItem>>> ListAsync(AccessContext caller, PlanQuery q, CancellationToken ct)
     {
+        if (ProductionScope.OutOfScope(caller, q.FactoryId)) return ProductionResult<Paged<PlanListItem>>.NotFound("factory_not_found");
         var errors = Errors();
         ProductionPlanStatus? status = null;
         if (q.Status is not null)
@@ -55,7 +57,8 @@ public sealed class ProductionPlanService : IProductionPlanService
         if (q.From is { } f && q.To is { } t && f > t) errors.Add("from", "from must not be after to.");
         if (errors.Count > 0) return ProductionResult<Paged<PlanListItem>>.Invalid(errors);
 
-        var query = _db.ProductionPlans.AsNoTracking();
+        var lines = ProductionScope.LineIds(_db, caller, q.FactoryId);
+        var query = _db.ProductionPlans.AsNoTracking().Where(p => lines.Contains(p.LineId));
         if (status is { } st) query = query.Where(p => p.Status == st);
         if (q.LineId is not null) query = query.Where(p => p.LineId == q.LineId);
         if (q.OrderId is { } oid) query = query.Where(p => p.OrderId == oid);
@@ -82,8 +85,9 @@ public sealed class ProductionPlanService : IProductionPlanService
             p.Operators, p.TargetEfficiencyPct, ProductionWire.PlanStatus(p.Status), p.Revision, pending.Contains(p.Id), p.UpdatedAt)).ToList();
     }
 
-    public async Task<PlanDetail?> GetAsync(Guid id, CancellationToken ct)
+    public async Task<PlanDetail?> GetAsync(AccessContext caller, Guid id, CancellationToken ct)
     {
+        if (!await ProductionScope.CanReachPlanAsync(_db, caller, id, ct)) return null;
         var plan = await _db.ProductionPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
         return plan is null ? null : await DetailAsync(plan, ct);
     }
@@ -164,18 +168,22 @@ public sealed class ProductionPlanService : IProductionPlanService
 
     // ── Create / edit ───────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<PlanDetail>> CreateAsync(PlanWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<PlanDetail>> CreateAsync(AccessContext caller, PlanWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = Errors();
         if (body.OrderId is null) errors.Add("orderId", "orderId is required.");
-        var values = await ValidateValuesAsync(errors, body, current: null, ct);
+        var values = await ValidateValuesAsync(caller, errors, body, current: null, ct);
         ProductionOrder? order = null;
         if (body.OrderId is { } oid)
         {
             order = await _db.ProductionOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == oid, ct);
-            if (order is null) errors.Add("orderId", "The order does not exist.");
+            if (order is null || !ProductionScope.CanReachOrder(caller, order)) { order = null; errors.Add("orderId", "The order does not exist."); }
             else if (order.Status is not (ProductionOrderStatus.Planned or ProductionOrderStatus.InProgress)) errors.Add("orderId", "Plans can only be made for planned or in-progress orders.");
         }
+        if (errors.Count == 0 && order!.FactoryId is { } orderFactory
+            && await _db.ProductionLines.AsNoTracking().AnyAsync(l => l.Id == values!.LineId && l.FactoryId != orderFactory, ct))
+            errors.Add("lineId", "The line belongs to another factory than the order.");
         if (errors.Count > 0) return ProductionResult<PlanDetail>.Invalid(errors);
 
         var now = DateTime.UtcNow;
@@ -195,15 +203,23 @@ public sealed class ProductionPlanService : IProductionPlanService
         return ProductionResult<PlanDetail>.Created(await DetailAsync(plan, ct));
     }
 
-    public async Task<ProductionResult<PlanActionResponse>> UpdateAsync(Guid id, PlanWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<PlanActionResponse>> UpdateAsync(AccessContext caller, Guid id, PlanWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await ProductionScope.CanReachPlanAsync(_db, caller, id, ct)) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         var plan = await _db.ProductionPlans.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (plan is null) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         var errors = Errors();
         if (body.ExpectedVersion is null) errors.Add("expectedVersion", "expectedVersion is required.");
         if (body.OrderId is { } oid && oid != plan.OrderId) errors.Add("orderId", "A plan's order can't be changed; cancel it and plan the other order.");
         var current = Values(plan);
-        var values = await ValidateValuesAsync(errors, body, current, ct);
+        var values = await ValidateValuesAsync(caller, errors, body, current, ct);
+        if (errors.Count == 0 && values!.LineId != plan.LineId)
+        {
+            var factories = await _db.ProductionLines.AsNoTracking().Where(l => l.Id == plan.LineId || l.Id == values.LineId)
+                .Select(l => l.FactoryId).Distinct().CountAsync(ct);
+            if (factories > 1) errors.Add("lineId", "A plan can only move to a line of the same factory.");
+        }
         if (errors.Count > 0) return ProductionResult<PlanActionResponse>.Invalid(errors);
         if (body.ExpectedVersion != plan.Version) return VersionConflict();
 
@@ -266,8 +282,10 @@ public sealed class ProductionPlanService : IProductionPlanService
 
     // ── Workflow ────────────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<PlanActionResponse>> SubmitAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<PlanActionResponse>> SubmitAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await ProductionScope.CanReachPlanAsync(_db, caller, id, ct)) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         var plan = await _db.ProductionPlans.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (plan is null) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         if (plan.Status != ProductionPlanStatus.Draft)
@@ -276,7 +294,7 @@ public sealed class ProductionPlanService : IProductionPlanService
 
         // The inputs must still be valid now (a shift or line may have been deactivated since).
         var errors = Errors();
-        await ValidateValuesAsync(errors, new PlanWrite(null, null, null, null, null, null, null, null, null, null, null, null), Values(plan), ct);
+        await ValidateValuesAsync(caller, errors, new PlanWrite(null, null, null, null, null, null, null, null, null, null, null, null), Values(plan), ct);
         var order = await _db.ProductionOrders.AsNoTracking().FirstAsync(o => o.Id == plan.OrderId, ct);
         if (order.Status is not (ProductionOrderStatus.Planned or ProductionOrderStatus.InProgress)) errors.Add("orderId", "The order is no longer open for production.");
         if (errors.Count > 0) return ProductionResult<PlanActionResponse>.Invalid(errors);
@@ -304,8 +322,10 @@ public sealed class ProductionPlanService : IProductionPlanService
             "Submitted to the approval queue. Once approved, activate it here.", await DetailAsync(plan, ct)));
     }
 
-    public async Task<ProductionResult<PlanActionResponse>> ActivateAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<PlanActionResponse>> ActivateAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await ProductionScope.CanReachPlanAsync(_db, caller, id, ct)) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         return await InLineTransactionAsync(id, async plan =>
         {
             if (plan.Status != ProductionPlanStatus.PendingApproval || plan.ActivationApprovalId is null)
@@ -343,8 +363,10 @@ public sealed class ProductionPlanService : IProductionPlanService
         }, ct);
     }
 
-    public async Task<ProductionResult<PlanActionResponse>> ResolveChangeAsync(Guid id, Guid changeId, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<PlanActionResponse>> ResolveChangeAsync(AccessContext caller, Guid id, Guid changeId, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await ProductionScope.CanReachPlanAsync(_db, caller, id, ct)) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         return await InLineTransactionAsync(id, async plan =>
         {
             var change = await _db.ProductionPlanChanges.FirstOrDefaultAsync(c => c.Id == changeId && c.PlanId == id, ct);
@@ -400,8 +422,10 @@ public sealed class ProductionPlanService : IProductionPlanService
         }, ct);
     }
 
-    public async Task<ProductionResult<PlanActionResponse>> WithdrawAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<PlanActionResponse>> WithdrawAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await ProductionScope.CanReachPlanAsync(_db, caller, id, ct)) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         return await InLineTransactionAsync(id, plan =>
         {
             if (plan.Status != ProductionPlanStatus.PendingApproval)
@@ -418,8 +442,10 @@ public sealed class ProductionPlanService : IProductionPlanService
         }, ct);
     }
 
-    public async Task<ProductionResult<PlanActionResponse>> WithdrawChangeAsync(Guid id, Guid changeId, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<PlanActionResponse>> WithdrawChangeAsync(AccessContext caller, Guid id, Guid changeId, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await ProductionScope.CanReachPlanAsync(_db, caller, id, ct)) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         return await InLineTransactionAsync(id, async plan =>
         {
             var change = await _db.ProductionPlanChanges.FirstOrDefaultAsync(c => c.Id == changeId && c.PlanId == id, ct);
@@ -435,15 +461,17 @@ public sealed class ProductionPlanService : IProductionPlanService
         }, ct);
     }
 
-    public Task<ProductionResult<PlanActionResponse>> CompleteAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct) =>
-        CloseAsync(id, body, ProductionPlanStatus.Completed, actor, traceId, ct);
+    public Task<ProductionResult<PlanActionResponse>> CompleteAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct) =>
+        CloseAsync(caller, id, body, ProductionPlanStatus.Completed, traceId, ct);
 
-    public Task<ProductionResult<PlanActionResponse>> CancelAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct) =>
-        CloseAsync(id, body, ProductionPlanStatus.Cancelled, actor, traceId, ct);
+    public Task<ProductionResult<PlanActionResponse>> CancelAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct) =>
+        CloseAsync(caller, id, body, ProductionPlanStatus.Cancelled, traceId, ct);
 
-    private async Task<ProductionResult<PlanActionResponse>> CloseAsync(Guid id, PlanTransitionRequest body, ProductionPlanStatus to,
-        AuditActor actor, string? traceId, CancellationToken ct)
+    private async Task<ProductionResult<PlanActionResponse>> CloseAsync(AccessContext caller, Guid id, PlanTransitionRequest body, ProductionPlanStatus to,
+        string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await ProductionScope.CanReachPlanAsync(_db, caller, id, ct)) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         var plan = await _db.ProductionPlans.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (plan is null) return ProductionResult<PlanActionResponse>.NotFound("plan_not_found");
         if (body.ExpectedVersion is { } v && v != plan.Version) return VersionConflict();
@@ -517,7 +545,7 @@ public sealed class ProductionPlanService : IProductionPlanService
             : $"{lineId} already has an active plan in these dates ({string.Join(", ", clash)}). Complete it, change its dates, or plan another line.";
     }
 
-    private async Task<PlanValues?> ValidateValuesAsync(Dictionary<string, string[]> errors, PlanWrite b, PlanValues? current, CancellationToken ct)
+    private async Task<PlanValues?> ValidateValuesAsync(AccessContext caller, Dictionary<string, string[]> errors, PlanWrite b, PlanValues? current, CancellationToken ct)
     {
         var lineId = Clean(b.LineId) ?? current?.LineId;
         var startRaw = b.StartDate ?? current?.StartDate;
@@ -532,7 +560,7 @@ public sealed class ProductionPlanService : IProductionPlanService
         if (lineId is null) errors.Add("lineId", "lineId is required.");
         else
         {
-            var line = await _db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == lineId, ct);
+            var line = await ProductionScope.Lines(_db, caller).FirstOrDefaultAsync(l => l.Id == lineId, ct);
             if (line is null) errors.Add("lineId", "The line does not exist.");
             else if (!line.IsActive) errors.Add("lineId", "The line is inactive.");
         }

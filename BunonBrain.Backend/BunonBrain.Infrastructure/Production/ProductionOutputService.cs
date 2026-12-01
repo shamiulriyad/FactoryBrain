@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using BunonBrain.Application.Abstractions;
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Production;
 using BunonBrain.Application.Production;
@@ -40,8 +41,9 @@ public sealed class ProductionOutputService : IProductionOutputService
 
     // ── History ─────────────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<Paged<OutputEventDto>>> ListAsync(OutputQuery q, CancellationToken ct)
+    public async Task<ProductionResult<Paged<OutputEventDto>>> ListAsync(AccessContext caller, OutputQuery q, CancellationToken ct)
     {
+        if (ProductionScope.OutOfScope(caller, q.FactoryId)) return ProductionResult<Paged<OutputEventDto>>.NotFound("factory_not_found");
         var errors = Errors();
         ProductionStage? stage = null;
         if (q.Stage is not null)
@@ -61,7 +63,8 @@ public sealed class ProductionOutputService : IProductionOutputService
         if (q.Sort is not null and not ("newest" or "oldest")) errors.Add("sort", "sort must be newest or oldest.");
         if (errors.Count > 0) return ProductionResult<Paged<OutputEventDto>>.Invalid(errors);
 
-        var query = _db.ProductionOutputEvents.AsNoTracking();
+        var lines = ProductionScope.LineIds(_db, caller, q.FactoryId);
+        var query = _db.ProductionOutputEvents.AsNoTracking().Where(e => lines.Contains(e.LineId));
         if (!q.IncludeSuperseded) query = query.Where(e => !e.IsSuperseded);
         if (q.From is { } from) query = query.Where(e => e.ProductionDate >= from);
         if (q.To is { } to) query = query.Where(e => e.ProductionDate <= to);
@@ -94,10 +97,11 @@ public sealed class ProductionOutputService : IProductionOutputService
 
     // ── Record ──────────────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<OutputEventDto>> RecordAsync(OutputWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<OutputEventDto>> RecordAsync(AccessContext caller, OutputWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = Errors();
-        var (line, order, stage, source, sourceRef) = await ReferencesAsync(errors, body.LineId, body.OrderId, null, body.Stage, body.Source, body.SourceRef, ct);
+        var (line, order, stage, source, sourceRef) = await ReferencesAsync(caller, errors, body.LineId, body.OrderId, null, body.Stage, body.Source, body.SourceRef, ct);
         var cal = await _read.CalendarAsync(ct);
         var now = DateTime.UtcNow;
         var check = OutputRules.Check(Values(body), now, _options, cal, errors);
@@ -141,9 +145,11 @@ public sealed class ProductionOutputService : IProductionOutputService
 
     // ── Correct ─────────────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<OutputEventDto>> CorrectAsync(Guid id, OutputCorrection body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<OutputEventDto>> CorrectAsync(AccessContext caller, Guid id, OutputCorrection body, string? traceId, CancellationToken ct)
     {
-        var original = await _db.ProductionOutputEvents.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
+        var actor = caller.Actor;
+        var reachable = ProductionScope.LineIds(_db, caller);
+        var original = await _db.ProductionOutputEvents.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id && reachable.Contains(e.LineId), ct);
         if (original is null) return ProductionResult<OutputEventDto>.NotFound("output_not_found");
         var errors = Errors();
         var reason = Clean(body.Reason);
@@ -198,8 +204,9 @@ public sealed class ProductionOutputService : IProductionOutputService
 
     // ── Import ──────────────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<OutputImportResult>> ImportAsync(OutputImportRequest body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<OutputImportResult>> ImportAsync(AccessContext caller, OutputImportRequest body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var rows = body.Rows ?? Array.Empty<OutputImportRow>();
         if (rows.Count == 0) return ProductionResult<OutputImportResult>.Invalid("rows", "The file has no data rows.");
         if (rows.Count > MaxImportRows) return ProductionResult<OutputImportResult>.Invalid("rows", $"Import at most {MaxImportRows} rows at a time.");
@@ -208,9 +215,10 @@ public sealed class ProductionOutputService : IProductionOutputService
         var cal = await _read.CalendarAsync(ct);
         var now = DateTime.UtcNow;
         var numbers = rows.Select(r => Clean(r.OrderNumber)).Where(n => n is not null).Distinct().ToList();
-        var orders = await _db.ProductionOrders.AsNoTracking().Where(o => numbers.Contains(o.OrderNumber)).ToDictionaryAsync(o => o.OrderNumber, ct);
         var lineIds = rows.Select(r => Clean(r.LineId)).Where(n => n is not null).Distinct().ToList();
-        var lines = await _db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
+        var lines = await ProductionScope.Lines(_db, caller).Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
+        var orders = (await _db.ProductionOrders.AsNoTracking().Where(o => numbers.Contains(o.OrderNumber)).ToListAsync(ct))
+            .Where(o => ProductionScope.CanReachOrder(caller, o)).GroupBy(o => o.OrderNumber).ToDictionary(g => g.Key, g => g.ToList());
 
         var outcomes = new List<ImportRowOutcome>();
         var accepted = new List<(int Row, string Ref, string LineId, ProductionOrder Order, ProductionStage Stage, CheckedOutput Check)>();
@@ -221,7 +229,11 @@ public sealed class ProductionOutputService : IProductionOutputService
             var lineId = Clean(r.LineId);
             var number = Clean(r.OrderNumber);
             if (lineId is null || !lines.ContainsKey(lineId)) errors.Add("lineId", $"Unknown line '{lineId}'.");
-            if (number is null || !orders.TryGetValue(number, out var order)) { errors.Add("orderNumber", $"Unknown order '{number}'."); order = null; }
+            // An order number names the order of the row's line's factory (numbers may repeat across factories).
+            var order = number is not null && orders.TryGetValue(number, out var candidates)
+                ? candidates.FirstOrDefault(o => lineId is not null && lines.TryGetValue(lineId, out var l) && (o.FactoryId is null || o.FactoryId == l.FactoryId))
+                : null;
+            if (order is null) errors.Add("orderNumber", $"Unknown order '{number}'.");
             else if (order.Status == ProductionOrderStatus.Cancelled) errors.Add("orderNumber", $"Order {number} is cancelled.");
             if (!ProductionWire.TryParseStage(r.Stage, out var stage)) errors.Add("stage", $"Stage must be one of: {string.Join(", ", ProductionWire.Stages)}.");
             if (r.SourceRef is { Length: > 128 }) errors.Add("sourceRef", "sourceRef is at most 128 characters.");
@@ -310,21 +322,22 @@ public sealed class ProductionOutputService : IProductionOutputService
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     private async Task<(ProductionLine?, ProductionOrder?, ProductionStage, ProductionDataSource, string?)> ReferencesAsync(
-        Dictionary<string, string[]> errors, string? lineId, Guid? orderId, string? orderNumber, string? stageRaw, string? sourceRaw, string? sourceRefRaw, CancellationToken ct)
+        AccessContext caller, Dictionary<string, string[]> errors, string? lineId, Guid? orderId, string? orderNumber, string? stageRaw, string? sourceRaw, string? sourceRefRaw, CancellationToken ct)
     {
         ProductionLine? line = null;
         ProductionOrder? order = null;
         var id = Clean(lineId);
         if (id is null) errors.Add("lineId", "lineId is required.");
-        else if ((line = await _db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, ct)) is null) errors.Add("lineId", "The line does not exist.");
+        else if ((line = await ProductionScope.Lines(_db, caller).FirstOrDefaultAsync(l => l.Id == id, ct)) is null) errors.Add("lineId", "The line does not exist.");
         if (orderId is null && orderNumber is null) errors.Add("orderId", "orderId is required.");
         else
         {
             order = orderId is { } oid
                 ? await _db.ProductionOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == oid, ct)
                 : await _db.ProductionOrders.AsNoTracking().FirstOrDefaultAsync(o => o.OrderNumber == orderNumber, ct);
-            if (order is null) errors.Add("orderId", "The order does not exist.");
+            if (order is null || !ProductionScope.CanReachOrder(caller, order)) { order = null; errors.Add("orderId", "The order does not exist."); }
             else if (order.Status == ProductionOrderStatus.Cancelled) errors.Add("orderId", "The order is cancelled.");
+            else if (line is not null && order.FactoryId is { } of && line.FactoryId != of) errors.Add("orderId", "The order belongs to another factory than the line.");
         }
         if (!ProductionWire.TryParseStage(stageRaw, out var stage)) errors.Add("stage", $"stage must be one of: {string.Join(", ", ProductionWire.Stages)}");
         var source = ProductionDataSource.Manual;

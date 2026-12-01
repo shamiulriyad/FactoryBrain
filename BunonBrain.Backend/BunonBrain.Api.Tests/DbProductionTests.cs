@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using BunonBrain.Domain.Entities;
 
+using R = BunonBrain.Application.Access.SystemRoles;
+
 namespace BunonBrain.Api.Tests;
 
 /// <summary>
@@ -70,10 +72,14 @@ public sealed class DbProductionTests
         if (!codes.Contains("b")) await Expect(HttpStatusCode.Created, admin, HttpMethod.Post, "/api/production/shifts", new { code = "b", name = "Shift B", start = "16:00", end = "00:00", weekdays = all });
     }
 
-    private static async Task<string> NewLine(HttpClient admin, int workstations = 10)
+    /// <summary>The default factory MAIN, where the test tiers' accounts work.</summary>
+    private Guid Main => Rag.WithDb(Api, db => Task.FromResult(TestAccess.MainFactory(db).Id)).GetAwaiter().GetResult();
+
+    /// <summary>A new line in MAIN (a platform administrator names the factory).</summary>
+    private async Task<string> NewLine(HttpClient admin, int workstations = 10)
     {
         var id = U("ln");
-        await Expect(HttpStatusCode.Created, admin, HttpMethod.Post, "/api/production/lines", new { id, name = $"Line {id}", workstations });
+        await Expect(HttpStatusCode.Created, admin, HttpMethod.Post, "/api/production/lines", new { id, name = $"Line {id}", workstations, factoryId = Main });
         return id;
     }
 
@@ -131,6 +137,44 @@ public sealed class DbProductionTests
     // ── Setup and permissions ───────────────────────────────────────────────
 
     [DockerFact]
+    public async Task Lines_and_line_records_are_partitioned_by_factory()
+    {
+        var (f1, line1) = await TestAccess.NewFactory(Api, "P");
+        var (f2, line2) = await TestAccess.NewFactory(Api, "P");
+        using var manager1 = await TestAccess.ClientIn(Api, R.FactoryManager, f1);
+        using var admin1 = await TestAccess.ClientIn(Api, R.FactoryAdmin, f1);
+        var (platform, _, _) = Clients();
+
+        // The line list holds only the caller's factory; another factory's filter answers 404.
+        var lines = (await Expect(HttpStatusCode.OK, manager1, HttpMethod.Get, "/api/production/lines")).EnumerateArray().Select(l => l.GetProperty("id").GetString()).ToList();
+        Assert.Contains(line1, lines);
+        Assert.DoesNotContain(line2, lines);
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/lines?factoryId={f2}");
+
+        // Another factory's line can't be changed, opened or used.
+        await Expect(HttpStatusCode.NotFound, admin1, HttpMethod.Put, $"/api/production/lines/{line2}", new { name = "Taken over", expectedVersion = 0 });
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/lines/{line2}/detail");
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/summary?lineId={line2}");
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/summary?factoryId={f2}");
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/plans?factoryId={f2}");
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/output?factoryId={f2}");
+        var plan = await Expect(HttpStatusCode.BadRequest, manager1, HttpMethod.Post, "/api/production/plans", new { lineId = line2 });
+        Assert.True(plan.GetProperty("errors").TryGetProperty("lineId", out _));
+        var observation = await Expect(HttpStatusCode.BadRequest, manager1, HttpMethod.Post, "/api/production/observations", new { lineId = line2 });
+        Assert.True(observation.GetProperty("errors").TryGetProperty("lineId", out _));
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/layouts/current?lineId={line2}&styleId={Guid.NewGuid()}");
+
+        // A new line belongs to a factory: a factory admin's own; a platform admin must name it.
+        var own = U("ln");
+        var created = await Expect(HttpStatusCode.Created, admin1, HttpMethod.Post, "/api/production/lines", new { id = own, name = $"Line {own}", workstations = 8 });
+        Assert.Equal(f1.ToString(), created.GetProperty("factoryId").GetString());
+        var unnamed = await Expect(HttpStatusCode.BadRequest, platform, HttpMethod.Post, "/api/production/lines", new { id = U("ln"), name = "x", workstations = 5 });
+        Assert.True(unnamed.GetProperty("errors").TryGetProperty("factoryId", out _));
+        var outside = await Expect(HttpStatusCode.BadRequest, admin1, HttpMethod.Post, "/api/production/lines", new { id = U("ln"), name = "x", workstations = 5, factoryId = f2 });
+        Assert.True(outside.GetProperty("errors").TryGetProperty("factoryId", out _));
+    }
+
+    [DockerFact]
     public async Task Master_data_is_admin_only_validated_and_audited()
     {
         var (admin, op, viewer) = Clients();
@@ -143,7 +187,7 @@ public sealed class DbProductionTests
         Assert.True(bad.GetProperty("errors").TryGetProperty("workstations", out _));
 
         var line = await NewLine(admin);
-        var dup = await Expect(HttpStatusCode.Conflict, admin, HttpMethod.Post, "/api/production/lines", new { id = line, name = "Other", workstations = 3 });
+        var dup = await Expect(HttpStatusCode.Conflict, admin, HttpMethod.Post, "/api/production/lines", new { id = line, name = "Other", workstations = 3, factoryId = Main });
         Assert.Equal("duplicate_line", dup.GetProperty("title").GetString());
         Assert.Equal(new[] { "production_line.created" }, await AuditActions("production_line", line));
 

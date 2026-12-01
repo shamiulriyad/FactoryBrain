@@ -1,4 +1,5 @@
 using BunonBrain.Application.Abstractions;
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Production;
 using BunonBrain.Application.Production;
@@ -41,10 +42,11 @@ public sealed class ProductionSetupService : IProductionSetupService
 
     // ── Config ──────────────────────────────────────────────────────────────
 
-    public async Task<ProductionConfigDto> ConfigAsync(CancellationToken ct)
+    public async Task<ProductionConfigDto> ConfigAsync(AccessContext caller, CancellationToken ct)
     {
         var since = DateTime.UtcNow.AddHours(-24);
-        var bySource = await _db.ProductionOutputEvents.AsNoTracking().Where(e => e.RecordedAt >= since)
+        var lines = ProductionScope.LineIds(_db, caller);
+        var bySource = await _db.ProductionOutputEvents.AsNoTracking().Where(e => e.RecordedAt >= since && lines.Contains(e.LineId))
             .GroupBy(e => e.Source).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
         int Count(ProductionDataSource s) => bySource.FirstOrDefault(x => x.Key == s)?.Count ?? 0;
         var integration = Count(ProductionDataSource.Integration);
@@ -54,10 +56,11 @@ public sealed class ProductionSetupService : IProductionSetupService
             $"UTC{(offset < TimeSpan.Zero ? "-" : "+")}{offset.Duration():hh\\:mm}",
             _options.RequireSeparateApprover, _options.MaxBackfillDays, _options.MaxIntervalHours, _options.RateLookbackDays,
             _options.RiskSlackPct, _options.ObservationMaxAgeDays, _options.ConfigurationError,
-            await _db.ProductionLines.CountAsync(l => l.IsActive, ct),
+            await _db.ProductionLines.CountAsync(l => l.IsActive && lines.Contains(l.Id), ct),
             await _db.ProductionShifts.CountAsync(s => s.IsActive, ct),
             await _db.ProductionStyles.CountAsync(s => s.IsActive, ct),
-            await _db.ProductionOrders.CountAsync(o => (o.Status == ProductionOrderStatus.InProgress || o.Status == ProductionOrderStatus.Planned), ct),
+            await _db.ProductionOrders.CountAsync(o => (o.Status == ProductionOrderStatus.InProgress || o.Status == ProductionOrderStatus.Planned)
+                && (caller.IsPlatform || (o.FactoryId != null && caller.FactoryIds.Contains(o.FactoryId.Value))), ct),
             new[]
             {
                 new DataSourceStatus("manual", "available", "Operators record output per line, order, stage and interval on the Production page.", Count(ProductionDataSource.Manual)),
@@ -73,13 +76,19 @@ public sealed class ProductionSetupService : IProductionSetupService
 
     // ── Lines ───────────────────────────────────────────────────────────────
 
-    public async Task<IReadOnlyList<ProductionLineDto>> ListLinesAsync(bool includeInactive, CancellationToken ct) =>
-        (await _db.ProductionLines.AsNoTracking().Where(l => includeInactive || l.IsActive).OrderBy(l => l.Id).ToListAsync(ct))
+    public async Task<IReadOnlyList<ProductionLineDto>> ListLinesAsync(AccessContext caller, bool includeInactive, Guid? factoryId, CancellationToken ct) =>
+        (await ProductionScope.Lines(_db, caller, factoryId).Where(l => includeInactive || l.IsActive).OrderBy(l => l.Id).ToListAsync(ct))
         .Select(ToDto).ToList();
 
-    public async Task<ProductionResult<ProductionLineDto>> CreateLineAsync(ProductionLineWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<ProductionLineDto>> CreateLineAsync(AccessContext caller, ProductionLineWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = Errors();
+        // A line belongs to a factory: the one given (in scope and active), else the caller's only factory.
+        var factoryId = body.FactoryId ?? (!caller.IsPlatform && caller.FactoryIds.Count == 1 ? caller.FactoryIds.First() : null);
+        if (factoryId is null) errors.Add("factoryId", "Choose the factory of the line.");
+        else if (!caller.CanAccessFactory(factoryId.Value) || !await _db.Factories.AnyAsync(f => f.Id == factoryId && f.IsActive, ct))
+            errors.Add("factoryId", "The factory does not exist or is outside your access.");
         var id = Clean(body.Id)?.ToLowerInvariant();
         if (!ProductionWire.IsSlug(id, 32)) errors.Add("id", "Use 1–32 lowercase letters, digits, hyphens or underscores (e.g. line-3).");
         ValidateLine(errors, body.Name, body.Workstations, required: true);
@@ -88,17 +97,20 @@ public sealed class ProductionSetupService : IProductionSetupService
             return ProductionResult<ProductionLineDto>.Conflict("duplicate_line", $"A line with id '{id}' already exists.");
 
         var now = DateTime.UtcNow;
-        var line = new ProductionLine { Id = id!, Name = body.Name!.Trim(), Workstations = body.Workstations!.Value, IsActive = body.IsActive ?? true, CreatedAt = now, UpdatedAt = now };
+        var line = new ProductionLine { Id = id!, FactoryId = factoryId, Name = body.Name!.Trim(), Workstations = body.Workstations!.Value, IsActive = body.IsActive ?? true, CreatedAt = now, UpdatedAt = now };
         _db.ProductionLines.Add(line);
         _db.AuditLog.Add(Audit(actor, traceId, "production_line.created", "production_line", line.Id, null, "active",
             $"{line.Name} · {line.Workstations} workstations"));
         return await SaveAsync(() => ProductionResult<ProductionLineDto>.Created(ToDto(line)), "duplicate_line", "A line with this id or name already exists.", ct);
     }
 
-    public async Task<ProductionResult<ProductionLineDto>> UpdateLineAsync(string id, ProductionLineWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<ProductionLineDto>> UpdateLineAsync(AccessContext caller, string id, ProductionLineWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        // Configuring a line is factory-wide work: a line-scoped caller never reaches it (they hold no lines.manage anyway).
         var line = await _db.ProductionLines.FirstOrDefaultAsync(l => l.Id == id, ct);
-        if (line is null) return ProductionResult<ProductionLineDto>.NotFound("line_not_found");
+        if (line is null || !(caller.IsPlatform || (line.FactoryId is { } f && caller.FactoryIds.Contains(f))))
+            return ProductionResult<ProductionLineDto>.NotFound("line_not_found");
         var errors = Errors();
         if (body.ExpectedVersion is null) errors.Add("expectedVersion", "expectedVersion is required.");
         ValidateLine(errors, body.Name, body.Workstations, required: false);

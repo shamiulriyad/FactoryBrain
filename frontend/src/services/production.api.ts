@@ -57,7 +57,7 @@ export const productionPaths = {
 
 // ── Setup (Admin) ───────────────────────────────────────────────────────────
 
-export const createLine = (body: { id: string; name: string; workstations: number }) =>
+export const createLine = (body: { id: string; name: string; workstations: number; factoryId?: string }) =>
   apiJson<ProductionLine>(`${BASE}/lines`, { method: "POST", body });
 export const updateLine = (id: string, body: { name?: string; workstations?: number; isActive?: boolean; expectedVersion: number }) =>
   apiJson<ProductionLine>(`${BASE}/lines/${encodeURIComponent(id)}`, { method: "PUT", body });

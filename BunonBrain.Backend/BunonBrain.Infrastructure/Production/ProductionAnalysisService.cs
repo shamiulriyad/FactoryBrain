@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using BunonBrain.Application.Abstractions;
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Approvals;
 using BunonBrain.Application.Dtos.Production;
@@ -41,8 +42,11 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
 
     private sealed record PlannedPiece(string LineId, Guid OrderId, string Shift, DateOnly Date, double Pieces);
 
-    public async Task<ProductionResult<ProductionSummary>> SummaryAsync(SummaryQuery q, CancellationToken ct)
+    public async Task<ProductionResult<ProductionSummary>> SummaryAsync(AccessContext caller, SummaryQuery q, CancellationToken ct)
     {
+        if (ProductionScope.OutOfScope(caller, q.FactoryId)) return ProductionResult<ProductionSummary>.NotFound("factory_not_found");
+        var scope = ProductionScope.LineIds(_db, caller, q.FactoryId);
+        if (q.LineId is not null && !await scope.AnyAsync(l => l == q.LineId, ct)) return ProductionResult<ProductionSummary>.NotFound("line_not_found");
         var cal = await _read.CalendarAsync(ct);
         var now = DateTime.UtcNow;
         var today = cal.LocalDate(now);
@@ -54,9 +58,9 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         if (errors.Count > 0) return ProductionResult<ProductionSummary>.Invalid(errors);
 
         // The comparison cutoff comes from all of a line's records; the shift filter applies after it.
-        var allEvents = await EventsAsync(from, to, q.LineId, q.OrderId, ct);
+        var allEvents = await EventsAsync(scope, from, to, q.LineId, q.OrderId, ct);
         var events = ForShift(allEvents, q.Shift);
-        var plans = await PlansAsync(from, to, q.LineId, q.OrderId, ct);
+        var plans = await PlansAsync(scope, from, to, q.LineId, q.OrderId, ct);
         var orderIds = events.Select(e => e.OrderId).Concat(plans.Select(p => p.OrderId)).Distinct().ToList();
         var orders = await _db.ProductionOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, ct);
         var smv = await _read.StyleSmvAsync(orders.Values.Select(o => o.StyleId), ct);
@@ -67,7 +71,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         var comparedThrough = cutoffs.Count == 0 ? Min(now, cal.ToUtc(to.AddDays(1), TimeOnly.MinValue)) : cutoffs.Values.Max();
 
         var lines = await _db.ProductionLines.AsNoTracking().ToDictionaryAsync(l => l.Id, ct);
-        var totals = await TotalsAsync(events, planned, plans, cal, from, to, q.LineId, Smv, ct);
+        var totals = await TotalsAsync(scope, events, planned, plans, cal, from, to, q.LineId, Smv, ct);
 
         SummaryRow Row(string key, string label, IEnumerable<EventRow> ev, double plannedPieces)
         {
@@ -97,9 +101,9 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
                 ProductionMetrics.Round1(ev.Sum(e => e.Downtime ?? 0))));
         }
 
-        var wip = await WipAsync(q.LineId, q.OrderId, ct);
-        var risks = await RisksAsync(q.LineId, q.OrderId, now, ct);
-        var bottlenecks = await BottlenecksAsync(q.LineId, q.OrderId, now, ct);
+        var wip = await WipAsync(scope, q.LineId, q.OrderId, ct);
+        var risks = await RisksAsync(scope, q.LineId, q.OrderId, now, ct);
+        var bottlenecks = await BottlenecksAsync(scope, q.LineId, q.OrderId, now, ct);
         var quality = Quality(events, plans, cal, Smv, cutoffs, now);
         var sources = events.GroupBy(e => ProductionWire.Source(e.Source)).ToDictionary(g => g.Key, g => g.Count());
 
@@ -112,10 +116,10 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         shift is null ? events : events.Where(e => (e.ShiftCode ?? "overtime") == shift).ToList();
 
     /// <summary>Live sewing-output records whose production date is in the range.</summary>
-    private async Task<List<EventRow>> EventsAsync(DateOnly from, DateOnly to, string? lineId, Guid? orderId, CancellationToken ct)
+    private async Task<List<EventRow>> EventsAsync(IQueryable<string> lines, DateOnly from, DateOnly to, string? lineId, Guid? orderId, CancellationToken ct)
     {
         var q = _db.ProductionOutputEvents.AsNoTracking()
-            .Where(e => !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput && e.ProductionDate >= from && e.ProductionDate <= to);
+            .Where(e => lines.Contains(e.LineId) && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput && e.ProductionDate >= from && e.ProductionDate <= to);
         if (lineId is not null) q = q.Where(e => e.LineId == lineId);
         if (orderId is { } oid) q = q.Where(e => e.OrderId == oid);
         return await q.Select(e => new EventRow(e.Id, e.LineId, e.OrderId, e.ShiftCode, e.ProductionDate, e.IntervalStartUtc, e.IntervalEndUtc,
@@ -123,10 +127,10 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
     }
 
     /// <summary>Plans that were live in the range (active, or completed — up to when they were closed).</summary>
-    private Task<List<ProductionPlan>> PlansAsync(DateOnly from, DateOnly to, string? lineId, Guid? orderId, CancellationToken ct)
+    private Task<List<ProductionPlan>> PlansAsync(IQueryable<string> lines, DateOnly from, DateOnly to, string? lineId, Guid? orderId, CancellationToken ct)
     {
         var q = _db.ProductionPlans.AsNoTracking()
-            .Where(p => (p.Status == ProductionPlanStatus.Active || p.Status == ProductionPlanStatus.Completed) && p.StartDate <= to && p.EndDate >= from);
+            .Where(p => lines.Contains(p.LineId) && (p.Status == ProductionPlanStatus.Active || p.Status == ProductionPlanStatus.Completed) && p.StartDate <= to && p.EndDate >= from);
         if (lineId is not null) q = q.Where(p => p.LineId == lineId);
         if (orderId is { } oid) q = q.Where(p => p.OrderId == oid);
         return q.ToListAsync(ct);
@@ -174,7 +178,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         EfficiencyCalculator.Calculate(events.Select(e => new EfficiencyInput(e.Quantity, smv(e.OrderId), e.Operators, e.Start, e.End, e.Downtime)),
             cal.BreakMinutesWithin);
 
-    private async Task<SummaryTotals> TotalsAsync(IReadOnlyList<EventRow> events, IReadOnlyList<PlannedPiece> planned, IReadOnlyList<ProductionPlan> plans,
+    private async Task<SummaryTotals> TotalsAsync(IQueryable<string> lines, IReadOnlyList<EventRow> events, IReadOnlyList<PlannedPiece> planned, IReadOnlyList<ProductionPlan> plans,
         ProductionCalendar cal, DateOnly from, DateOnly to, string? lineId, Func<Guid, double?> smv, CancellationToken ct)
     {
         var actual = events.Sum(e => e.Quantity);
@@ -183,8 +187,8 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         // Line loading: scheduled plan minutes vs the shift calendar of the active lines in scope.
         var scheduled = plans.Sum(p => cal.Windows(p.StartDate, p.EndDate, p.ShiftCodes, p.OvertimeMinutesPerDay)
             .Where(w => w.ProductionDate >= from && w.ProductionDate <= to).Sum(w => w.Minutes));
-        var lineCount = lineId is not null ? (await _db.ProductionLines.AnyAsync(l => l.Id == lineId && l.IsActive, ct) ? 1 : 0)
-            : await _db.ProductionLines.CountAsync(l => l.IsActive, ct);
+        var lineCount = lineId is not null ? (await _db.ProductionLines.AnyAsync(l => l.Id == lineId && l.IsActive && lines.Contains(l.Id), ct) ? 1 : 0)
+            : await _db.ProductionLines.CountAsync(l => l.IsActive && lines.Contains(l.Id), ct);
         var calendarMinutes = cal.Windows(from, to).Sum(w => w.Minutes) * lineCount;
         var unplanned = events.Where(e => !plans.Any(p => p.LineId == e.LineId && p.OrderId == e.OrderId && p.StartDate <= e.ProductionDate && p.EndDate >= e.ProductionDate)).ToList();
         return new SummaryTotals(actual, plannedPieces, ProductionMetrics.Variance(actual, plannedPieces), ProductionMetrics.AchievementPct(actual, plannedPieces),
@@ -216,11 +220,11 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         return new DataQualityDto(events.Count, missingOps, missingSmv, unplanned, late, corrected, notes);
     }
 
-    private async Task<IReadOnlyList<LineWipDto>> WipAsync(string? lineId, Guid? orderId, CancellationToken ct)
+    private async Task<IReadOnlyList<LineWipDto>> WipAsync(IQueryable<string> lines, string? lineId, Guid? orderId, CancellationToken ct)
     {
         var q = from e in _db.ProductionOutputEvents.AsNoTracking()
                 join o in _db.ProductionOrders.AsNoTracking() on e.OrderId equals o.Id
-                where !e.IsSuperseded && (o.Status == ProductionOrderStatus.InProgress || o.Status == ProductionOrderStatus.Planned)
+                where lines.Contains(e.LineId) && !e.IsSuperseded && (o.Status == ProductionOrderStatus.InProgress || o.Status == ProductionOrderStatus.Planned)
                 select e;
         if (lineId is not null) q = q.Where(e => e.LineId == lineId);
         if (orderId is { } oid) q = q.Where(e => e.OrderId == oid);
@@ -245,10 +249,10 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         }).ToList();
     }
 
-    private async Task<IReadOnlyList<DelayedOrderDto>> RisksAsync(string? lineId, Guid? orderId, DateTime now, CancellationToken ct)
+    private async Task<IReadOnlyList<DelayedOrderDto>> RisksAsync(IQueryable<string> lines, string? lineId, Guid? orderId, DateTime now, CancellationToken ct)
     {
         var q = _db.ProductionOrders.AsNoTracking().Where(o => (o.Status == ProductionOrderStatus.InProgress || o.Status == ProductionOrderStatus.Planned)
-            && _db.ProductionPlans.Any(p => p.OrderId == o.Id && p.Status == ProductionPlanStatus.Active && (lineId == null || p.LineId == lineId)));
+            && _db.ProductionPlans.Any(p => p.OrderId == o.Id && p.Status == ProductionPlanStatus.Active && lines.Contains(p.LineId) && (lineId == null || p.LineId == lineId)));
         if (orderId is { } oid) q = q.Where(o => o.Id == oid);
         var orders = await q.OrderBy(o => o.DueDate).Take(MaxRiskOrders).ToListAsync(ct);
         var list = new List<DelayedOrderDto>();
@@ -262,12 +266,12 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         return list.OrderBy(r => Rank(r.Level)).ThenBy(r => r.DueDate, StringComparer.Ordinal).ToList();
     }
 
-    private async Task<IReadOnlyList<LineBottleneckDto>> BottlenecksAsync(string? lineId, Guid? orderId, DateTime now, CancellationToken ct)
+    private async Task<IReadOnlyList<LineBottleneckDto>> BottlenecksAsync(IQueryable<string> lines, string? lineId, Guid? orderId, DateTime now, CancellationToken ct)
     {
         var pairs = await (from p in _db.ProductionPlans.AsNoTracking()
                            join o in _db.ProductionOrders.AsNoTracking() on p.OrderId equals o.Id
                            join s in _db.ProductionStyles.AsNoTracking() on o.StyleId equals s.Id
-                           where p.Status == ProductionPlanStatus.Active && (lineId == null || p.LineId == lineId) && (orderId == null || p.OrderId == orderId)
+                           where p.Status == ProductionPlanStatus.Active && lines.Contains(p.LineId) && (lineId == null || p.LineId == lineId) && (orderId == null || p.OrderId == orderId)
                            select new { p.LineId, StyleId = s.Id, s.Code }).Distinct().ToListAsync(ct);
         var list = new List<LineBottleneckDto>();
         foreach (var pair in pairs.OrderBy(p => p.LineId, StringComparer.Ordinal))
@@ -282,9 +286,10 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
 
     // ── Line detail ─────────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<LineDetail>> LineDetailAsync(string lineId, DateOnly? date, string? shift, CancellationToken ct)
+    public async Task<ProductionResult<LineDetail>> LineDetailAsync(AccessContext caller, string lineId, DateOnly? date, string? shift, CancellationToken ct)
     {
-        var line = await _db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == lineId, ct);
+        var scope = ProductionScope.LineIds(_db, caller);
+        var line = await ProductionScope.Lines(_db, caller).FirstOrDefaultAsync(l => l.Id == lineId, ct);
         if (line is null) return ProductionResult<LineDetail>.NotFound("line_not_found");
         var cal = await _read.CalendarAsync(ct);
         var now = DateTime.UtcNow;
@@ -292,9 +297,9 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         if (shift is not null && shift != "overtime" && cal.Shifts.All(s => s.Code != shift))
             return ProductionResult<LineDetail>.Invalid("shift", "Unknown or inactive shift.");
 
-        var lineEvents = await EventsAsync(day, day, lineId, null, ct);
+        var lineEvents = await EventsAsync(scope, day, day, lineId, null, ct);
         var events = ForShift(lineEvents, shift);
-        var plans = await PlansAsync(day, day, lineId, null, ct);
+        var plans = await PlansAsync(scope, day, day, lineId, null, ct);
         var orderIds = events.Select(e => e.OrderId).Concat(plans.Select(p => p.OrderId)).Distinct().ToList();
         var orders = await _db.ProductionOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, ct);
         var smv = await _read.StyleSmvAsync(orders.Values.Select(o => o.StyleId), ct);
@@ -302,7 +307,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         var cutoffs = LineCutoffs(lineEvents, plans.Select(p => p.LineId), now);
         var cutoff = cutoffs.GetValueOrDefault(lineId, now);
         var planned = Planned(plans, cal, day, day, shift, cutoffs, Smv);
-        var totals = await TotalsAsync(events, planned, plans, cal, day, day, lineId, Smv, ct);
+        var totals = await TotalsAsync(scope, events, planned, plans, cal, day, day, lineId, Smv, ct);
 
         // Hourly buckets (plant-local clock hours) across the day's scheduled time and recorded intervals.
         var dayWindows = cal.WindowsFor(day).Where(w => shift is null || (w.ShiftCode ?? "overtime") == shift).ToList();
@@ -354,28 +359,30 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         var analyses = new List<StyleAnalysisDto>();
         foreach (var s in styles)
         {
-            var layout = (await CurrentLayoutAsync(lineId, s.Id, ct)).Value;
+            var layout = (await LayoutAsync(lineId, s.Id, ct)).Value;
             analyses.Add(new StyleAnalysisDto(s.Id, s.Code, s.Name, await _read.BottleneckAsync(lineId, s.Id, now, ct), layout));
         }
 
         return ProductionResult<LineDetail>.Ok(new LineDetail(ProductionSupport.ToDto(line), ProductionWire.Date(day), shift, _options.TimeZoneId, dayFrom, dayTo,
             cutoff, totals, timeline, await ProductionPlanService.ListItemsAsync(_db, planRows, ct),
-            await ProductionOutputService.ToDtosAsync(_db, allEvents, ct), await WipAsync(lineId, null, ct), analyses, ProductionSetupService.Definitions));
+            await ProductionOutputService.ToDtosAsync(_db, allEvents, ct), await WipAsync(scope, lineId, null, ct), analyses, ProductionSetupService.Definitions));
     }
 
-    public async Task<ProductionResult<RiskAssessmentDto>> OrderRiskAsync(Guid orderId, CancellationToken ct)
+    public async Task<ProductionResult<RiskAssessmentDto>> OrderRiskAsync(AccessContext caller, Guid orderId, CancellationToken ct)
     {
         var order = await _db.ProductionOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == orderId, ct);
-        return order is null ? ProductionResult<RiskAssessmentDto>.NotFound("order_not_found")
+        return order is null || !ProductionScope.CanReachOrder(caller, order) ? ProductionResult<RiskAssessmentDto>.NotFound("order_not_found")
             : ProductionResult<RiskAssessmentDto>.Ok(await _read.RiskAsync(order, DateTime.UtcNow, ct));
     }
 
     // ── Time studies ────────────────────────────────────────────────────────
 
-    public async Task<IReadOnlyList<ObservationDto>> ListObservationsAsync(string? lineId, Guid? styleId, int limit, CancellationToken ct)
+    public async Task<IReadOnlyList<ObservationDto>> ListObservationsAsync(AccessContext caller, string? lineId, Guid? styleId, int limit, CancellationToken ct)
     {
+        var lines = ProductionScope.LineIds(_db, caller);
         var q = from o in _db.OperationObservations.AsNoTracking()
                 join op in _db.StyleOperations.AsNoTracking() on o.OperationId equals op.Id
+                where lines.Contains(o.LineId)
                 select new { o, op.Sequence, op.Name };
         if (lineId is not null) q = q.Where(x => x.o.LineId == lineId);
         if (styleId is { } sid) q = q.Where(x => x.o.StyleId == sid);
@@ -383,11 +390,12 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         return rows.Select(x => ToDto(x.o, x.Sequence, x.Name)).ToList();
     }
 
-    public async Task<ProductionResult<ObservationDto>> RecordObservationAsync(ObservationWrite b, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<ObservationDto>> RecordObservationAsync(AccessContext caller, ObservationWrite b, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = Errors();
         var lineId = Clean(b.LineId);
-        if (lineId is null || !await _db.ProductionLines.AnyAsync(l => l.Id == lineId, ct)) errors.Add("lineId", "The line does not exist.");
+        if (lineId is null || !await ProductionScope.CanReachLineAsync(_db, caller, lineId, ct)) errors.Add("lineId", "The line does not exist.");
         StyleOperation? op = null;
         if (b.StyleId is null || b.OperationId is null) errors.Add("operationId", "styleId and operationId are required.");
         else
@@ -425,7 +433,11 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
 
     // ── Layouts ─────────────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<LayoutDto?>> CurrentLayoutAsync(string lineId, Guid styleId, CancellationToken ct)
+    public async Task<ProductionResult<LayoutDto?>> CurrentLayoutAsync(AccessContext caller, string lineId, Guid styleId, CancellationToken ct) =>
+        await ProductionScope.CanReachLineAsync(_db, caller, lineId, ct) ? await LayoutAsync(lineId, styleId, ct)
+            : ProductionResult<LayoutDto?>.NotFound("line_not_found");
+
+    private async Task<ProductionResult<LayoutDto?>> LayoutAsync(string lineId, Guid styleId, CancellationToken ct)
     {
         var layout = await _db.LineLayouts.AsNoTracking().Include(l => l.Stations)
             .FirstOrDefaultAsync(l => l.LineId == lineId && l.StyleId == styleId && l.IsCurrent, ct);
@@ -434,11 +446,12 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         return ProductionResult<LayoutDto?>.Ok(ToDto(layout, ops));
     }
 
-    public async Task<ProductionResult<LayoutDto>> RecordLayoutAsync(LayoutWrite b, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<LayoutDto>> RecordLayoutAsync(AccessContext caller, LayoutWrite b, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = Errors();
         var lineId = Clean(b.LineId);
-        var line = lineId is null ? null : await _db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == lineId, ct);
+        var line = lineId is null ? null : await ProductionScope.Lines(_db, caller).FirstOrDefaultAsync(l => l.Id == lineId, ct);
         if (line is null) errors.Add("lineId", "The line does not exist.");
         var ops = b.StyleId is { } sid ? await _db.StyleOperations.AsNoTracking().Where(o => o.StyleId == sid).ToListAsync(ct) : new List<StyleOperation>();
         if (b.StyleId is null || ops.Count == 0) errors.Add("styleId", "Choose a style that has an operation bulletin.");
@@ -511,11 +524,12 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
 
     // ── Line balancing ──────────────────────────────────────────────────────
 
-    public async Task<ProductionResult<BalanceAnalysisResponse>> AnalyzeBalanceAsync(BalanceRequest b, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<BalanceAnalysisResponse>> AnalyzeBalanceAsync(AccessContext caller, BalanceRequest b, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = Errors();
         var lineId = Clean(b.LineId);
-        var line = lineId is null ? null : await _db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == lineId, ct);
+        var line = lineId is null ? null : await ProductionScope.Lines(_db, caller).FirstOrDefaultAsync(l => l.Id == lineId, ct);
         if (line is null) errors.Add("lineId", "The line does not exist.");
         var style = b.StyleId is { } sid ? await _db.ProductionStyles.AsNoTracking().Include(s => s.Operations).FirstOrDefaultAsync(s => s.Id == sid, ct) : null;
         if (style is null) errors.Add("styleId", "The style does not exist.");
@@ -527,7 +541,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
 
         var ops = style!.Operations.OrderBy(o => o.Sequence).ToList();
         var result = LineBalancer.Propose(ops.Select(ToBalance).ToList(), workstations, b.TargetOutputPerHour);
-        var current = (await CurrentLayoutAsync(line!.Id, style.Id, ct)).Value;
+        var current = (await LayoutAsync(line!.Id, style.Id, ct)).Value;
         var missing = new List<string>();
         if (ops.Count == 0) missing.Add("An operation bulletin for the style: each operation's sequence, SMV, machine type and predecessors (Setup → Styles).");
         if (!result.Feasible)
@@ -546,10 +560,10 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
             $"{proposal.Reference} · {line.Id} · {style.Code} · {workstations} workstations · cycle {result.Proposed!.CycleTimeMinutes:0.###} min · balance efficiency {result.Proposed.BalanceEfficiencyPct:0.#} %"));
         await _db.SaveChangesAsync(ct);
         _log.LogInformation("Balance proposal {ProposalId} created for {LineId}.", proposal.Id, line.Id);
-        return ProductionResult<BalanceAnalysisResponse>.Ok(new BalanceAnalysisResponse(result, await GetProposalAsync(proposal.Id, ct), current, missing));
+        return ProductionResult<BalanceAnalysisResponse>.Ok(new BalanceAnalysisResponse(result, await ProposalDetailAsync(proposal.Id, ct), current, missing));
     }
 
-    public async Task<ProductionResult<Paged<BalanceProposalListItem>>> ListProposalsAsync(string? lineId, Guid? styleId, string? status, int page, int pageSize, CancellationToken ct)
+    public async Task<ProductionResult<Paged<BalanceProposalListItem>>> ListProposalsAsync(AccessContext caller, string? lineId, Guid? styleId, string? status, int page, int pageSize, CancellationToken ct)
     {
         var errors = Errors();
         BalanceProposalStatus? st = null;
@@ -561,7 +575,8 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         if (page < 1) errors.Add("page", "page must be 1 or more.");
         if (pageSize is < 1 or > 100) errors.Add("pageSize", "pageSize must be from 1 to 100.");
         if (errors.Count > 0) return ProductionResult<Paged<BalanceProposalListItem>>.Invalid(errors);
-        var q = _db.BalanceProposals.AsNoTracking();
+        var reachable = ProductionScope.LineIds(_db, caller);
+        var q = _db.BalanceProposals.AsNoTracking().Where(p => reachable.Contains(p.LineId));
         if (lineId is not null) q = q.Where(p => p.LineId == lineId);
         if (styleId is { } sid) q = q.Where(p => p.StyleId == sid);
         if (st is { } x) q = q.Where(p => p.Status == x);
@@ -579,7 +594,16 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         return ProductionResult<Paged<BalanceProposalListItem>>.Ok(new Paged<BalanceProposalListItem>(items, page, pageSize, total, (int)Math.Ceiling(total / (double)pageSize)));
     }
 
-    public async Task<BalanceProposalDetail?> GetProposalAsync(Guid id, CancellationToken ct)
+    public async Task<BalanceProposalDetail?> GetProposalAsync(AccessContext caller, Guid id, CancellationToken ct) =>
+        await CanReachProposalAsync(caller, id, ct) ? await ProposalDetailAsync(id, ct) : null;
+
+    private Task<bool> CanReachProposalAsync(AccessContext caller, Guid id, CancellationToken ct)
+    {
+        var lines = ProductionScope.LineIds(_db, caller);
+        return _db.BalanceProposals.AsNoTracking().AnyAsync(p => p.Id == id && lines.Contains(p.LineId), ct);
+    }
+
+    private async Task<BalanceProposalDetail?> ProposalDetailAsync(Guid id, CancellationToken ct)
     {
         var p = await _db.BalanceProposals.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return null;
@@ -587,7 +611,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         var style = await _db.ProductionStyles.AsNoTracking().Include(s => s.Operations).FirstAsync(s => s.Id == p.StyleId, ct);
         var ops = style.Operations.OrderBy(o => o.Sequence).ToList();
         var result = JsonSerializer.Deserialize<BalanceProposalResult>(p.ResultJson, Json)!;
-        var current = (await CurrentLayoutAsync(p.LineId, p.StyleId, ct)).Value;
+        var current = (await LayoutAsync(p.LineId, p.StyleId, ct)).Value;
         var inputsChanged = InputHash(ops) != p.InputHash;
         var baselineChanged = current?.Id != p.BaselineLayoutId;
         ComparisonDto? comparison = null;
@@ -607,15 +631,17 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
             p.AppliedByEmail, p.AppliedAt, p.Version);
     }
 
-    public async Task<ProductionResult<ProposalActionResponse>> SubmitProposalAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<ProposalActionResponse>> SubmitProposalAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await CanReachProposalAsync(caller, id, ct)) return ProductionResult<ProposalActionResponse>.NotFound("proposal_not_found");
         var p = await _db.BalanceProposals.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return ProductionResult<ProposalActionResponse>.NotFound("proposal_not_found");
         if (p.Status != BalanceProposalStatus.Proposed)
             return ProductionResult<ProposalActionResponse>.Conflict("invalid_state", "Only a new proposal can be submitted for approval.");
         if (body.ExpectedVersion is { } v && v != p.Version)
             return ProductionResult<ProposalActionResponse>.Conflict("version_conflict", "The proposal changed since you loaded it. Reload it.");
-        var detail = (await GetProposalAsync(id, ct))!;
+        var detail = (await ProposalDetailAsync(id, ct))!;
         if (detail.InputsChanged)
             return ProductionResult<ProposalActionResponse>.Conflict("inputs_changed", "The style's operation bulletin changed after this proposal was computed. Run the analysis again.");
 
@@ -637,11 +663,13 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         try { await _db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return ProductionResult<ProposalActionResponse>.Conflict("version_conflict", "The proposal changed since you loaded it. Reload it."); }
         return ProductionResult<ProposalActionResponse>.Ok(new ProposalActionResponse("submitted",
-            "Submitted for approval (high risk: an Admin decides). Once approved, apply it here.", (await GetProposalAsync(id, ct))!));
+            "Submitted for approval (high risk: an Admin decides). Once approved, apply it here.", (await ProposalDetailAsync(id, ct))!));
     }
 
-    public async Task<ProductionResult<ProposalActionResponse>> ApplyProposalAsync(Guid id, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<ProposalActionResponse>> ApplyProposalAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (!await CanReachProposalAsync(caller, id, ct)) return ProductionResult<ProposalActionResponse>.NotFound("proposal_not_found");
         var p = await _db.BalanceProposals.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return ProductionResult<ProposalActionResponse>.NotFound("proposal_not_found");
         if (p.Status != BalanceProposalStatus.PendingApproval || p.ApprovalId is null)
@@ -664,7 +692,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
             {
                 if (SeparationProblem(_options, approval, p.SubmittedByUserId, p.SubmittedByEmail) is { } sep)
                     return ProductionResult<ProposalActionResponse>.Forbidden("same_approver", sep);
-                var detail = (await GetProposalAsync(id, ct))!;
+                var detail = (await ProposalDetailAsync(id, ct))!;
                 if (detail.InputsChanged || detail.BaselineChanged)
                 {
                     p.Status = BalanceProposalStatus.Superseded;
@@ -710,7 +738,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
                 return ProductionResult<ProposalActionResponse>.Conflict("approval_unusable", $"The approval is '{StageNames.ToWire(approval.Stage)}'.");
         }
         _db.ChangeTracker.Clear();
-        return ProductionResult<ProposalActionResponse>.Ok(new ProposalActionResponse(outcome, message, (await GetProposalAsync(id, ct))!));
+        return ProductionResult<ProposalActionResponse>.Ok(new ProposalActionResponse(outcome, message, (await ProposalDetailAsync(id, ct))!));
     }
 
     /// <summary>Hash of the inputs a proposal depends on: every operation's id, sequence, SMV, machine type and predecessors.</summary>

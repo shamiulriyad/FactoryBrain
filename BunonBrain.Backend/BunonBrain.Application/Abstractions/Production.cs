@@ -33,10 +33,10 @@ public sealed record ProductionResult<T>(
 /// <summary>Lines, shifts and styles (with their operation bulletins): plant configuration, Admin-managed.</summary>
 public interface IProductionSetupService
 {
-    Task<ProductionConfigDto> ConfigAsync(CancellationToken ct);
-    Task<IReadOnlyList<ProductionLineDto>> ListLinesAsync(bool includeInactive, CancellationToken ct);
-    Task<ProductionResult<ProductionLineDto>> CreateLineAsync(ProductionLineWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<ProductionLineDto>> UpdateLineAsync(string id, ProductionLineWrite body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionConfigDto> ConfigAsync(AccessContext caller, CancellationToken ct);
+    Task<IReadOnlyList<ProductionLineDto>> ListLinesAsync(AccessContext caller, bool includeInactive, Guid? factoryId, CancellationToken ct);
+    Task<ProductionResult<ProductionLineDto>> CreateLineAsync(AccessContext caller, ProductionLineWrite body, string? traceId, CancellationToken ct);
+    Task<ProductionResult<ProductionLineDto>> UpdateLineAsync(AccessContext caller, string id, ProductionLineWrite body, string? traceId, CancellationToken ct);
     Task<IReadOnlyList<ShiftDto>> ListShiftsAsync(bool includeInactive, CancellationToken ct);
     Task<ProductionResult<ShiftDto>> CreateShiftAsync(ShiftWrite body, AuditActor actor, string? traceId, CancellationToken ct);
     Task<ProductionResult<ShiftDto>> UpdateShiftAsync(string code, ShiftWrite body, AuditActor actor, string? traceId, CancellationToken ct);
@@ -66,7 +66,7 @@ public interface IProductionOrderService
     Task<ProductionResult<OrderTransitionsDto>> TransitionsAsync(Guid id, AccessContext caller, CancellationToken ct);
 }
 
-public sealed record PlanQuery(string? Status, string? LineId, Guid? OrderId, DateOnly? From, DateOnly? To, int Page, int PageSize);
+public sealed record PlanQuery(string? Status, string? LineId, Guid? OrderId, DateOnly? From, DateOnly? To, int Page, int PageSize, Guid? FactoryId = null);
 
 /// <summary>
 /// Production plans. Drafts are edited freely (audited); making a plan live,
@@ -75,53 +75,53 @@ public sealed record PlanQuery(string? Status, string? LineId, Guid? OrderId, Da
 /// </summary>
 public interface IProductionPlanService
 {
-    Task<ProductionResult<Paged<PlanListItem>>> ListAsync(PlanQuery query, CancellationToken ct);
-    Task<PlanDetail?> GetAsync(Guid id, CancellationToken ct);
-    Task<ProductionResult<PlanDetail>> CreateAsync(PlanWrite body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<Paged<PlanListItem>>> ListAsync(AccessContext caller, PlanQuery query, CancellationToken ct);
+    Task<PlanDetail?> GetAsync(AccessContext caller, Guid id, CancellationToken ct);
+    Task<ProductionResult<PlanDetail>> CreateAsync(AccessContext caller, PlanWrite body, string? traceId, CancellationToken ct);
     /// <summary>Edits a draft directly, or records a pending change (with an approval request) on an active plan.</summary>
-    Task<ProductionResult<PlanActionResponse>> UpdateAsync(Guid id, PlanWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<PlanActionResponse>> SubmitAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<PlanActionResponse>> UpdateAsync(AccessContext caller, Guid id, PlanWrite body, string? traceId, CancellationToken ct);
+    Task<ProductionResult<PlanActionResponse>> SubmitAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct);
     /// <summary>Acts on the activation approval's decision: approved → Active; rejected → back to Draft.</summary>
-    Task<ProductionResult<PlanActionResponse>> ActivateAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<PlanActionResponse>> ActivateAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct);
     /// <summary>Acts on a pending change's approval: approved → applied; rejected → closed.</summary>
-    Task<ProductionResult<PlanActionResponse>> ResolveChangeAsync(Guid id, Guid changeId, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<PlanActionResponse>> ResolveChangeAsync(AccessContext caller, Guid id, Guid changeId, string? traceId, CancellationToken ct);
     /// <summary>Takes a submitted plan back to draft (its approval stays in the queue but no longer affects the plan).</summary>
-    Task<ProductionResult<PlanActionResponse>> WithdrawAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<PlanActionResponse>> WithdrawAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct);
     /// <summary>Withdraws a pending change to a live plan (closed as superseded; the live plan is unchanged).</summary>
-    Task<ProductionResult<PlanActionResponse>> WithdrawChangeAsync(Guid id, Guid changeId, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<PlanActionResponse>> CompleteAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<PlanActionResponse>> CancelAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<PlanActionResponse>> WithdrawChangeAsync(AccessContext caller, Guid id, Guid changeId, string? traceId, CancellationToken ct);
+    Task<ProductionResult<PlanActionResponse>> CompleteAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct);
+    Task<ProductionResult<PlanActionResponse>> CancelAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct);
 }
 
 public sealed record OutputQuery(
     DateOnly? From, DateOnly? To, string? LineId, Guid? OrderId, string? Shift, string? Stage, string? Source,
-    bool IncludeSuperseded, int Page, int PageSize, string? Sort);
+    bool IncludeSuperseded, int Page, int PageSize, string? Sort, Guid? FactoryId = null);
 
 public interface IProductionOutputService
 {
-    Task<ProductionResult<Paged<OutputEventDto>>> ListAsync(OutputQuery query, CancellationToken ct);
-    Task<ProductionResult<OutputEventDto>> RecordAsync(OutputWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<OutputEventDto>> CorrectAsync(Guid id, OutputCorrection body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<OutputImportResult>> ImportAsync(OutputImportRequest body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<Paged<OutputEventDto>>> ListAsync(AccessContext caller, OutputQuery query, CancellationToken ct);
+    Task<ProductionResult<OutputEventDto>> RecordAsync(AccessContext caller, OutputWrite body, string? traceId, CancellationToken ct);
+    Task<ProductionResult<OutputEventDto>> CorrectAsync(AccessContext caller, Guid id, OutputCorrection body, string? traceId, CancellationToken ct);
+    Task<ProductionResult<OutputImportResult>> ImportAsync(AccessContext caller, OutputImportRequest body, string? traceId, CancellationToken ct);
 }
 
-public sealed record SummaryQuery(DateOnly? From, DateOnly? To, string? LineId, Guid? OrderId, string? Shift);
+public sealed record SummaryQuery(DateOnly? From, DateOnly? To, string? LineId, Guid? OrderId, string? Shift, Guid? FactoryId = null);
 
 public interface IProductionAnalysisService
 {
-    Task<ProductionResult<ProductionSummary>> SummaryAsync(SummaryQuery query, CancellationToken ct);
-    Task<ProductionResult<LineDetail>> LineDetailAsync(string lineId, DateOnly? date, string? shift, CancellationToken ct);
-    Task<ProductionResult<RiskAssessmentDto>> OrderRiskAsync(Guid orderId, CancellationToken ct);
+    Task<ProductionResult<ProductionSummary>> SummaryAsync(AccessContext caller, SummaryQuery query, CancellationToken ct);
+    Task<ProductionResult<LineDetail>> LineDetailAsync(AccessContext caller, string lineId, DateOnly? date, string? shift, CancellationToken ct);
+    Task<ProductionResult<RiskAssessmentDto>> OrderRiskAsync(AccessContext caller, Guid orderId, CancellationToken ct);
 
-    Task<IReadOnlyList<ObservationDto>> ListObservationsAsync(string? lineId, Guid? styleId, int limit, CancellationToken ct);
-    Task<ProductionResult<ObservationDto>> RecordObservationAsync(ObservationWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<LayoutDto?>> CurrentLayoutAsync(string lineId, Guid styleId, CancellationToken ct);
-    Task<ProductionResult<LayoutDto>> RecordLayoutAsync(LayoutWrite body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<IReadOnlyList<ObservationDto>> ListObservationsAsync(AccessContext caller, string? lineId, Guid? styleId, int limit, CancellationToken ct);
+    Task<ProductionResult<ObservationDto>> RecordObservationAsync(AccessContext caller, ObservationWrite body, string? traceId, CancellationToken ct);
+    Task<ProductionResult<LayoutDto?>> CurrentLayoutAsync(AccessContext caller, string lineId, Guid styleId, CancellationToken ct);
+    Task<ProductionResult<LayoutDto>> RecordLayoutAsync(AccessContext caller, LayoutWrite body, string? traceId, CancellationToken ct);
 
-    Task<ProductionResult<BalanceAnalysisResponse>> AnalyzeBalanceAsync(BalanceRequest body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<Paged<BalanceProposalListItem>>> ListProposalsAsync(string? lineId, Guid? styleId, string? status, int page, int pageSize, CancellationToken ct);
-    Task<BalanceProposalDetail?> GetProposalAsync(Guid id, CancellationToken ct);
-    Task<ProductionResult<ProposalActionResponse>> SubmitProposalAsync(Guid id, PlanTransitionRequest body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<BalanceAnalysisResponse>> AnalyzeBalanceAsync(AccessContext caller, BalanceRequest body, string? traceId, CancellationToken ct);
+    Task<ProductionResult<Paged<BalanceProposalListItem>>> ListProposalsAsync(AccessContext caller, string? lineId, Guid? styleId, string? status, int page, int pageSize, CancellationToken ct);
+    Task<BalanceProposalDetail?> GetProposalAsync(AccessContext caller, Guid id, CancellationToken ct);
+    Task<ProductionResult<ProposalActionResponse>> SubmitProposalAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct);
     /// <summary>Acts on the proposal's approval: approved → becomes the current layout; rejected → closed.</summary>
-    Task<ProductionResult<ProposalActionResponse>> ApplyProposalAsync(Guid id, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<ProductionResult<ProposalActionResponse>> ApplyProposalAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct);
 }

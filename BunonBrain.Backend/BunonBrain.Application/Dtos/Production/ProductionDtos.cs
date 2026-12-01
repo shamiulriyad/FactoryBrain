@@ -10,9 +10,11 @@ public sealed record Paged<T>(IReadOnlyList<T> Items, int Page, int PageSize, in
 
 // ── Setup (master data) ─────────────────────────────────────────────────────
 
-public sealed record ProductionLineDto(string Id, string Name, int Workstations, bool IsActive, uint Version, DateTime UpdatedAt);
+public sealed record ProductionLineDto(string Id, string Name, int Workstations, bool IsActive, uint Version, DateTime UpdatedAt, Guid? FactoryId = null);
 
-public sealed record ProductionLineWrite(string? Id, string? Name, int? Workstations, bool? IsActive, uint? ExpectedVersion);
+public sealed record ProductionLineWrite(string? Id, string? Name, int? Workstations, bool? IsActive, uint? ExpectedVersion,
+    /// <summary>The factory of a new line; may be left out when the caller has exactly one. Ignored on update.</summary>
+    Guid? FactoryId = null);
 
 public sealed record ShiftDto(
     string Code, string Name, string Start, string End, string? BreakStart, int BreakMinutes,

@@ -202,7 +202,7 @@ public sealed class DemoSeeder
         for (var i = 0; i < Lines.Length; i++)
         {
             if (!await db.ProductionLines.AnyAsync(l => l.Id == Lines[i], ct))
-                Ok(await setup.CreateLineAsync(new(Lines[i], $"Sewing Line {i + 1}", StationsPerLine, true, null), admin.Actor, null, ct), $"line {Lines[i]}");
+                Ok(await setup.CreateLineAsync(admin, new(Lines[i], $"Sewing Line {i + 1}", StationsPerLine, true, null, factoryId), null, ct), $"line {Lines[i]}");
             if (!await db.ProductionLines.AnyAsync(l => l.Id == Lines[i] && l.FactoryId == factoryId, ct))
                 Ok(await factories.AttachLineAsync(admin, factoryId, Lines[i], null, ct), $"attach {Lines[i]}");
         }
@@ -588,12 +588,12 @@ public sealed class DemoSeeder
             if (await db.ProductionPlans.AnyAsync(p => p.LineId == line, ct)) continue;
             await Optional($"plan {line}", async () =>
             {
-                var plan = Ok(await plans.CreateAsync(new(orders[num], line, D(-16), D(30), num == "BBD-PO-24117" ? 12000 : 9000, StationsPerLine, 62.0,
-                    new[] { "A" }, 60, $"Line loading for {num}", "Initial line plan", null), c.Admin.Actor, null, ct), "plan");
+                var plan = Ok(await plans.CreateAsync(c.Admin, new(orders[num], line, D(-16), D(30), num == "BBD-PO-24117" ? 12000 : 9000, StationsPerLine, 62.0,
+                    new[] { "A" }, 60, $"Line loading for {num}", "Initial line plan", null), null, ct), "plan");
                 var id = IdOf(plan);
-                var submitted = Ok(await plans.SubmitAsync(id, new("Ready for approval", Version(plan)), c.Admin.Actor, null, ct), "submit plan");
+                var submitted = Ok(await plans.SubmitAsync(c.Admin, id, new("Ready for approval", Version(plan)), null, ct), "submit plan");
                 // Activation goes through the approval queue: a second person decides it first.
-                var reloaded = await plans.GetAsync(id, ct);
+                var reloaded = await plans.GetAsync(c.Admin, id, ct);
                 var current = Version(submitted) ?? (reloaded is null ? null : Version(reloaded));
                 await Optional("approve and activate plan", async () =>
                 {
@@ -608,7 +608,7 @@ public sealed class DemoSeeder
                         if (decided.Outcome is not (Application.Dtos.Approvals.ApprovalDecisionOutcome.Ok or Application.Dtos.Approvals.ApprovalDecisionOutcome.AlreadyDecided))
                             throw new InvalidOperationException($"plan approval: {decided.Outcome}");
                     }
-                    Ok(await plans.ActivateAsync(id, new("Approved", current), c.Manager.Actor, null, ct), "activate plan");
+                    Ok(await plans.ActivateAsync(c.Manager, id, new("Approved", current), null, ct), "activate plan");
                 });
             });
         }
@@ -670,9 +670,9 @@ public sealed class DemoSeeder
                 if (rnd.NextDouble() < 0.07) { down = new[] { 10, 15, 20, 30 }[rnd.Next(4)]; reason = Downtime[rnd.Next(Downtime.Length)]; qty *= (60 - down) / 60; }
                 if (h == 8) qty *= 0.8;
                 var q = (int)Math.Round(qty);
-                await Optional($"output {line} {day} {h}", async () => Ok(await output.RecordAsync(new(line, orderId, "sewing_output", start, end, q,
+                await Optional($"output {line} {day} {h}", async () => Ok(await output.RecordAsync(c.Supervisor.LineIds.Contains(line) ? c.Supervisor : c.Manager, new(line, orderId, "sewing_output", start, end, q,
                     rnd.Next(0, Math.Max(1, q / 15)), rnd.NextDouble() < 0.3 ? rnd.Next(0, 2) : 0, operators, down, reason, "manual",
-                    $"demo-{line}-{day:yyyyMMdd}-{h}", null), c.Supervisor.Actor, null, ct), "output"));
+                    $"demo-{line}-{day:yyyyMMdd}-{h}", null), null, ct), "output"));
             }
         }
     }

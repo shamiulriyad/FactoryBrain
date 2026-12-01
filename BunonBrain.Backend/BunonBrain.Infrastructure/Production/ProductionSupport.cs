@@ -153,7 +153,7 @@ internal static class ProductionSupport
 
     public static ShiftSpec Spec(ProductionShift s) => new(s.Code, s.StartLocal, s.EndLocal, s.BreakStartLocal, s.BreakMinutes, s.Weekdays);
 
-    public static ProductionLineDto ToDto(ProductionLine l) => new(l.Id, l.Name, l.Workstations, l.IsActive, l.Version, l.UpdatedAt);
+    public static ProductionLineDto ToDto(ProductionLine l) => new(l.Id, l.Name, l.Workstations, l.IsActive, l.Version, l.UpdatedAt, l.FactoryId);
 
     public static StyleDto ToDto(ProductionStyle s)
     {

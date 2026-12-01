@@ -157,6 +157,22 @@ public sealed class DocumentEnricher
                         if (rows[i]["category"] is null) rows[i]["category"] = it.Category;
                     }
                 await GrnRollsAsync(doc, d, c, ct);
+                await GrnAgainstSupplierPoAsync(doc, d, rows, c, ct);
+                break;
+            }
+            case "procurement.pi":
+            {
+                var no = DocJson.Str(d["supplierPoNumber"]);
+                if (no is null) break;
+                var pos = await LiveByFieldAsync(doc, "procurement.supplier_po", "poNumber", no, ct);
+                if (pos.Count == 0) { c.Warn("supplierPoNumber", "supplier_po_not_found", "No supplier PO with this number yet: the PI can't be checked."); break; }
+                var po = pos[0];
+                if (DocJson.Str(po.Data["currency"]) is { } pc && DocJson.Str(d["currency"]) is { } ic && !string.Equals(pc, ic, StringComparison.OrdinalIgnoreCase))
+                    c.Warn("currency", "currency_mismatch", $"Supplier PO {po.Reference} is in {pc}, this PI in {ic}.");
+                if (DocJson.Dec(po.Data["totalValue"]) is { } pv && DocJson.Dec(d["totalValue"]) is { } iv && iv > pv)
+                    c.Warn("totalValue", "over_po_value", $"The PI total ({iv}) is more than supplier PO {po.Reference} ({pv}).");
+                if (DocJson.Str(po.Data["supplier"]) is { } ps && DocJson.Str(d["supplier"]) is { } s && !string.Equals(ps.Trim(), s.Trim(), StringComparison.OrdinalIgnoreCase))
+                    c.Warn("supplier", "supplier_mismatch", $"Supplier PO {po.Reference} is to {ps}.");
                 break;
             }
             case "hr.leave":
@@ -450,6 +466,44 @@ public sealed class DocumentEnricher
     internal sealed record LiveDoc(Guid Id, string Reference, string Status, JsonObject Data);
 
     /// <summary>Live (not rejected / archived) documents of a type in the same factory whose field equals a value.</summary>
+    /// <summary>
+    /// A GRN quoting a supplier PO number is compared with that PO: per item code,
+    /// what this GRN and the earlier live GRNs of the same PO received against what
+    /// was ordered. Over-receipt is a warning (the store still records what arrived).
+    /// </summary>
+    private async Task GrnAgainstSupplierPoAsync(FactoryDocument doc, JsonObject d, List<JsonObject> rows, DocumentChecks c, CancellationToken ct)
+    {
+        var no = DocJson.Str(d["poReference"]);
+        if (no is null) return;
+        var pos = await LiveByFieldAsync(doc, "procurement.supplier_po", "poNumber", no, ct);
+        if (pos.Count == 0) return; // a buyer PO or a PO kept outside BunonBrain: nothing to compare
+        var po = pos[0];
+        if (DocJson.Str(po.Data["supplier"]) is { } ps && DocJson.Str(d["supplier"]) is { } s && !string.Equals(ps.Trim(), s.Trim(), StringComparison.OrdinalIgnoreCase))
+            c.Warn("supplier", "supplier_mismatch", $"Supplier PO {po.Reference} is to {ps}.");
+        var ordered = DocJson.Rows(po.Data, "items").OfType<JsonObject>()
+            .Where(r => DocJson.Str(r["itemCode"]) is not null)
+            .GroupBy(r => DocJson.Str(r["itemCode"])!.ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.Sum(r => DocJson.Dec(r["quantity"]) ?? 0));
+        if (ordered.Count == 0) return;
+        var earlier = await LiveByFieldAsync(doc, "store.grn", "poReference", no, ct);
+        var before = earlier.SelectMany(g => DocJson.Rows(g.Data, "items").OfType<JsonObject>())
+            .Where(r => DocJson.Str(r["itemCode"]) is not null)
+            .GroupBy(r => DocJson.Str(r["itemCode"])!.ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.Sum(r => DocJson.Dec(r["receivedQty"]) ?? 0));
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (DocJson.Str(rows[i]["itemCode"])?.ToUpperInvariant() is not { } code) continue;
+            if (!ordered.TryGetValue(code, out var o))
+            {
+                c.Warn($"items[{i}].itemCode", "not_on_supplier_po", $"Row {i + 1}: {code} is not on supplier PO {po.Reference}.");
+                continue;
+            }
+            var total = before.GetValueOrDefault(code) + (DocJson.Dec(rows[i]["receivedQty"]) ?? 0);
+            if (total > o)
+                c.Warn($"items[{i}].receivedQty", "over_supplier_po", $"Row {i + 1}: {total} received against supplier PO {po.Reference} in all, {o} ordered.");
+        }
+    }
+
     private async Task<List<LiveDoc>> LiveByFieldAsync(FactoryDocument self, string typeCode, string field, string value, CancellationToken ct)
     {
         var docs = await (from x in _db.FactoryDocuments.AsNoTracking()

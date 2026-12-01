@@ -55,6 +55,7 @@ public static class DocumentCategories
     public const string Compliance = "compliance";
     public const string Commercial = "commercial";
     public const string Devices = "devices";
+    public const string Procurement = "procurement";
 
     public static readonly IReadOnlyList<(string Code, string Name, string Permission, string Prefix)> All = new[]
     {
@@ -66,6 +67,7 @@ public static class DocumentCategories
         (Compliance, "Compliance", Permissions.DocCatCompliance, "CMP"),
         (Commercial, "Commercial & shipping", Permissions.DocCatCommercial, "COM"),
         (Devices, "Devices & maintenance", Permissions.DocCatDevices, "DEV"),
+        (Procurement, "Procurement", Permissions.DocCatProcurement, "PUR"),
     };
 
     public static string? PermissionFor(string category) => All.FirstOrDefault(c => c.Code == category).Permission;
@@ -509,6 +511,45 @@ public static class DocumentCatalog
             }),
 
         // ── Devices ─────────────────────────────────────────────────────────
+        // ── Procurement ──
+        new("procurement.supplier_po", "Supplier Purchase Order", DocumentCategories.Procurement,
+            "An order to a supplier for fabric, trims or accessories; line amounts and totals are calculated. Goods received (GRN) quoting the PO number are checked against it.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "poNumber",
+            Keywords: new[] { "supplier purchase order", "purchase order to supplier", "supplier po", "work order" },
+            Fields: new[]
+            {
+                T("supplier", "Supplier", true), T("poNumber", "Supplier PO number", true), D("poDate", "PO date", true),
+                T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("currency", "Currency", true), D("deliveryDate", "Delivery date", true),
+                T("paymentTerms", "Payment terms"), T("deliveryTerms", "Delivery terms"),
+                Tbl("items", "Items", true, T("itemCode", "Item code", lookup: "item"), T("description", "Description", true),
+                    S("category", "Category", false, "FABRIC", "ACCESSORIES", "TRIMS", "PACKING", "CHEMICALS", "OTHER"), T("unit", "Unit", true),
+                    N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),
+                C("totalQuantity", "Total quantity"), C("totalValue", "Total value"), Remarks,
+            }),
+        new("procurement.booking", "Fabric / Trims Booking Sheet", DocumentCategories.Procurement,
+            "Materials booked with a supplier for a buyer order: required against booked quantities, with amounts calculated. Under-booking is flagged.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "bookingNo",
+            Keywords: new[] { "fabric booking", "trims booking", "accessories booking", "booking sheet" },
+            Fields: new[]
+            {
+                T("supplier", "Supplier", true), T("bookingNo", "Booking no.", true), T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("style", "Style"),
+                D("bookedOn", "Booked on", true), D("requiredBy", "Required in-house by", true),
+                Tbl("items", "Materials", true, T("material", "Material", true), S("type", "Type", false, "FABRIC", "ACCESSORIES", "TRIMS", "PACKING", "OTHER"),
+                    T("color", "Colour"), T("unit", "Unit", true), N("requiredQty", "Required", true), N("bookedQty", "Booked", true),
+                    N("unitPrice", "Unit price"), C("amount", "Amount")),
+                C("totalRequired", "Total required"), C("totalBooked", "Total booked"), C("totalAmount", "Total amount"), Remarks,
+            }),
+        new("procurement.pi", "Proforma Invoice (PI)", DocumentCategories.Procurement,
+            "A supplier's proforma invoice, the basis of payment or a back-to-back LC; its total and currency are checked against the supplier PO.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "piNumber",
+            Keywords: new[] { "proforma invoice", "pro-forma invoice", "pro forma", "p.i. no", "pi no" },
+            Fields: new[]
+            {
+                T("supplier", "Supplier", true), T("piNumber", "PI number", true), D("piDate", "PI date", true), D("validUntil", "Valid until"),
+                T("supplierPoNumber", "Supplier PO number"), T("currency", "Currency", true), T("paymentTerms", "Payment terms"),
+                Tbl("lines", "Lines", true, T("description", "Description", true), T("unit", "Unit"), N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),
+                C("totalQuantity", "Total quantity"), C("totalValue", "Total value"), Remarks,
+            }),
         new("devices.log", "Device Log Report", DocumentCategories.Devices,
             "Device health of a period from the device event history: events, errors, warnings and offline periods per device.",
             DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Range, Generated: true,

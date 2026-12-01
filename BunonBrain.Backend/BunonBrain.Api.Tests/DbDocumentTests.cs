@@ -145,6 +145,84 @@ public sealed class DbDocumentTests
         });
     }
 
+    private static string[] Warnings(Reply r) =>
+        r.Body.GetProperty("checks").GetProperty("warnings").EnumerateArray().Select(w => w.GetProperty("code").GetString()!).ToArray();
+
+    [DockerFact]
+    public async Task Procurement_documents_are_calculated_checked_against_each_other_and_approved_by_management()
+    {
+        var (f, _) = await NewFactory();
+        var buyer = await NewPerson(R.ProcurementOfficer, f);
+        var store = await NewPerson(R.StoreOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var poNo = $"SPO-{Guid.NewGuid():N}"[..14];
+
+        // A supplier PO: amounts and totals are the server's.
+        var po = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new
+        {
+            factoryId = f, typeCode = "procurement.supplier_po", mode = "form",
+            data = new
+            {
+                supplier = "ABC Textiles", poNumber = poNo, poDate = Today, currency = "USD", deliveryDate = Today,
+                items = new[] { new { itemCode = "FAB-01", description = "Single jersey", unit = "kg", quantity = 100, unitPrice = 3.5, amount = 1 } },
+            },
+        });
+        Is(HttpStatusCode.Created, po);
+        var data = po.Body.GetProperty("data");
+        Assert.Equal(350m, data.GetProperty("items")[0].GetProperty("amount").GetDecimal());
+        Assert.Equal(350m, data.GetProperty("totalValue").GetDecimal());
+        Assert.Equal("HIGH", po.Body.GetProperty("document").GetProperty("risk").GetString());
+        var poId = Id(po);
+
+        // The purchase officer prepares; a manager approves (never the preparer).
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{poId}/submit", buyer.Token, new { }));
+        Is(HttpStatusCode.Forbidden, await Send(HttpMethod.Post, $"/api/documents/{poId}/approve", buyer.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{poId}/approve", manager.Token, new { }));
+
+        // A PI above the PO's value, in another currency, is flagged.
+        var pi = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new
+        {
+            factoryId = f, typeCode = "procurement.pi", mode = "form",
+            data = new
+            {
+                supplier = "ABC Textiles", piNumber = $"PI-{Guid.NewGuid():N}"[..12], piDate = Today, supplierPoNumber = poNo, currency = "EUR",
+                lines = new[] { new { description = "Single jersey", quantity = 100, unitPrice = 4 } },
+            },
+        });
+        Is(HttpStatusCode.Created, pi);
+        Assert.Contains("over_po_value", Warnings(pi));
+        Assert.Contains("currency_mismatch", Warnings(pi));
+
+        // Goods received against the PO beyond what was ordered are flagged on the GRN.
+        var grn = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+        {
+            factoryId = f, typeCode = "store.grn", mode = "form",
+            data = new
+            {
+                supplier = "ABC Textiles", challanNo = $"CH-{Guid.NewGuid():N}"[..12], poReference = poNo, receivedOn = Today,
+                items = new[] { new { itemCode = "FAB-01", itemName = "Single jersey", category = "FABRIC", unit = "kg", receivedQty = 120, acceptedQty = 120, rejectedQty = 0 } },
+            },
+        });
+        Is(HttpStatusCode.Created, grn);
+        Assert.Contains("over_supplier_po", Warnings(grn));
+
+        // Bookings flag under-booking; the purchase officer can't prepare another department's documents.
+        var booking = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new
+        {
+            factoryId = f, typeCode = "procurement.booking", mode = "form",
+            data = new
+            {
+                supplier = "XYZ Trims", bookingNo = $"BK-{Guid.NewGuid():N}"[..12], bookedOn = Today, requiredBy = Today,
+                items = new[] { new { material = "Main label", unit = "pcs", requiredQty = 1000, bookedQty = 900, unitPrice = 0.02 } },
+            },
+        });
+        Is(HttpStatusCode.Created, booking);
+        Assert.Contains("under_booked", Warnings(booking));
+        Assert.Equal(18m, booking.Body.GetProperty("data").GetProperty("totalAmount").GetDecimal());
+        Assert.True((await Send(HttpMethod.Post, "/api/documents", buyer.Token, new { factoryId = f, typeCode = "store.grn", mode = "form", data = new { } })).Status
+            is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
+    }
+
     [DockerFact]
     public async Task High_risk_documents_are_verified_then_approved_by_different_people_and_rejections_need_a_reason()
     {

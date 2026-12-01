@@ -141,6 +141,7 @@ public static class Permissions
     public const string DocCatCompliance    = "documents.cat.compliance";
     public const string DocCatCommercial    = "documents.cat.commercial";
     public const string DocCatDevices       = "documents.cat.devices";
+    public const string DocCatProcurement   = "documents.cat.procurement";
 
     // Store / inventory
     public const string InventoryView   = "inventory.view";
@@ -179,6 +180,9 @@ public static class SystemRoles
     // Management and engineering roles (factory scope).
     public const string ManagementViewer = "ManagementViewer";
     public const string PlanningOfficer  = "PlanningOfficer";
+
+    // Purchasing (factory scope).
+    public const string ProcurementOfficer = "ProcurementOfficer";
 }
 
 /// <summary>
@@ -286,6 +290,7 @@ public static class AccessCatalog
         P(Permissions.DocCatCompliance,     "Documents", "Compliance documents", "Compliance audits, safety inspections and training records."),
         P(Permissions.DocCatCommercial,     "Documents", "Commercial documents", "Commercial invoices, packing lists and shipment documents."),
         P(Permissions.DocCatDevices,        "Documents", "Device documents", "Device log reports and maintenance records."),
+        P(Permissions.DocCatProcurement,    "Documents", "Procurement documents", "Supplier purchase orders, fabric / trims bookings and proforma invoices."),
 
         P(Permissions.InventoryView,   "Store", "View inventory", "Store items, stock balances and the stock ledger of your factories."),
         P(Permissions.InventoryManage, "Store", "Manage inventory items", "Create and edit store items (stock moves only through approved GRN and material issue documents)."),
@@ -302,7 +307,7 @@ public static class AccessCatalog
     public static readonly string[] DocumentCategoryPermissions =
     {
         Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-        Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices,
+        Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement,
     };
 
     private static readonly string[] SuperOnly = { SystemRoles.SuperAdmin };
@@ -341,7 +346,7 @@ public static class AccessCatalog
                 // Reviews and approves factory reports and important documents of every department.
                 Permissions.DocumentsView, Permissions.DocumentsReview, Permissions.DocumentsApprove, Permissions.DocumentsApproveHigh, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement,
                 Permissions.InventoryView,
             }),
 
@@ -412,7 +417,7 @@ public static class AccessCatalog
                 Permissions.FactoriesView, Permissions.LinesView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocumentsReview, Permissions.DocumentsControl, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement,
                 Permissions.InventoryView, Permissions.NotificationsView,
             }),
 
@@ -475,7 +480,7 @@ public static class AccessCatalog
                 // Reads the documents of every department and the status board; prepares, reviews and approves none.
                 Permissions.DocumentsView, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement,
             }),
 
         new RoleDefinition(SystemRoles.PlanningOfficer, "IE / Planning Officer",
@@ -490,6 +495,15 @@ public static class AccessCatalog
                 Permissions.ApprovalsView, Permissions.ReportsView, Permissions.KnowledgeView, Permissions.NotificationsView,
                 // Daily production, line-wise and WIP reports.
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatProduction,
+            }),
+
+        new RoleDefinition(SystemRoles.ProcurementOfficer, "Procurement / Purchase Officer",
+            "Buying fabric, trims and accessories from suppliers: supplier purchase orders, fabric / trims bookings against buyer orders and proforma invoices, followed up against goods received. Approves nothing.",
+            RoleScope.Factory, 40, AdminTier, new[]
+            {
+                Permissions.LinesView, Permissions.MerchandisingView, Permissions.PlanningView, Permissions.InventoryView,
+                Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatProcurement,
+                Permissions.NotificationsView,
             }),
     };
 

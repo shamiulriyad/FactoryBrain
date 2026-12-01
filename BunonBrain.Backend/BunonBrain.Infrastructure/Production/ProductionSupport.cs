@@ -164,7 +164,7 @@ internal static class ProductionSupport
             ops.Select(o => new StyleOperationDto(o.Id, o.Sequence, o.Name, o.Smv, o.MachineType, o.Predecessors)).ToList(),
             s.GarmentCategory, s.Description, s.SizeRange, s.ColorVariants, s.Complexity, s.QualityCheckpoints,
             ops.Select(o => o.MachineType).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m!).Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList());
+                .OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList(), s.FactoryId);
     }
 
     public static BalanceOperation ToBalance(StyleOperation o) => new(o.Id, o.Sequence, o.Name, o.Smv, o.MachineType, o.Predecessors);

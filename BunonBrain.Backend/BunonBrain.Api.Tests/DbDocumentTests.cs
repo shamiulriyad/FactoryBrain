@@ -215,7 +215,7 @@ public sealed class DbDocumentTests
         var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).AddDays(-1);
         await Db(async db =>
         {
-            var style = new ProductionStyle { Id = Guid.NewGuid(), Code = $"S-{Guid.NewGuid():N}"[..10], Name = "Tee" };
+            var style = new ProductionStyle { Id = Guid.NewGuid(), FactoryId = f, Code = $"S-{Guid.NewGuid():N}"[..10], Name = "Tee" };
             db.ProductionStyles.Add(style);
             var order = new ProductionOrder { Id = Guid.NewGuid(), OrderNumber = $"PO-{Guid.NewGuid():N}"[..12], StyleId = style.Id, Quantity = 1000, DueDate = day.AddDays(30), FactoryId = f, CreatedByEmail = "t@t" };
             db.ProductionOrders.Add(order);

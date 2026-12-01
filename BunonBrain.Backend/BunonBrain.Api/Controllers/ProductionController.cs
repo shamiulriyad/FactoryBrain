@@ -86,22 +86,24 @@ public class ProductionController : ControllerBase
 
     [HttpGet("styles")]
     [RequirePermission(Permissions.ProductionView, Permissions.PlanningView)]
-    public async Task<IActionResult> Styles([FromQuery] bool? includeInactive, CancellationToken ct) => Ok(await _setup.ListStylesAsync(includeInactive ?? false, ct));
+    public async Task<IActionResult> Styles([FromQuery] bool? includeInactive, [FromQuery] Guid? factoryId, CancellationToken ct) =>
+        factoryId is { } f && !this.Caller().CanAccessFactory(f) ? NotFound(new { error = "factory_not_found" })
+            : Ok(await _setup.ListStylesAsync(this.Caller(), includeInactive ?? false, factoryId, ct));
 
     [HttpGet("styles/{id}")]
     [RequirePermission(Permissions.ProductionView, Permissions.PlanningView)]
     public async Task<IActionResult> Style([FromRoute] string id, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) && await _setup.GetStyleAsync(g, ct) is { } s ? Ok(s) : NotFound(new { error = "style_not_found" });
+        Guid.TryParse(id, out var g) && await _setup.GetStyleAsync(this.Caller(), g, ct) is { } s ? Ok(s) : NotFound(new { error = "style_not_found" });
 
     [HttpPost("styles")]
     [RequirePermission(Permissions.ProductionSetup, Permissions.PlanningStylesManage)]
     public async Task<IActionResult> CreateStyle([FromBody] StyleWrite body, CancellationToken ct) =>
-        Map(await _setup.CreateStyleAsync(body, Actor, Trace, ct), s => $"/api/production/styles/{s.Id}");
+        Map(await _setup.CreateStyleAsync(this.Caller(), body, Trace, ct), s => $"/api/production/styles/{s.Id}");
 
     [HttpPut("styles/{id}")]
     [RequirePermission(Permissions.ProductionSetup, Permissions.PlanningStylesManage)]
     public async Task<IActionResult> UpdateStyle([FromRoute] string id, [FromBody] StyleWrite body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _setup.UpdateStyleAsync(g, body, Actor, Trace, ct)) : NotFound(new { error = "style_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _setup.UpdateStyleAsync(this.Caller(), g, body, Trace, ct)) : NotFound(new { error = "style_not_found" });
 
     // ── Orders ──────────────────────────────────────────────────────────────
 

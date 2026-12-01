@@ -40,10 +40,10 @@ public interface IProductionSetupService
     Task<IReadOnlyList<ShiftDto>> ListShiftsAsync(bool includeInactive, CancellationToken ct);
     Task<ProductionResult<ShiftDto>> CreateShiftAsync(ShiftWrite body, AuditActor actor, string? traceId, CancellationToken ct);
     Task<ProductionResult<ShiftDto>> UpdateShiftAsync(string code, ShiftWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<IReadOnlyList<StyleDto>> ListStylesAsync(bool includeInactive, CancellationToken ct);
-    Task<StyleDto?> GetStyleAsync(Guid id, CancellationToken ct);
-    Task<ProductionResult<StyleDto>> CreateStyleAsync(StyleWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<ProductionResult<StyleDto>> UpdateStyleAsync(Guid id, StyleWrite body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<IReadOnlyList<StyleDto>> ListStylesAsync(AccessContext caller, bool includeInactive, Guid? factoryId, CancellationToken ct);
+    Task<StyleDto?> GetStyleAsync(AccessContext caller, Guid id, CancellationToken ct);
+    Task<ProductionResult<StyleDto>> CreateStyleAsync(AccessContext caller, StyleWrite body, string? traceId, CancellationToken ct);
+    Task<ProductionResult<StyleDto>> UpdateStyleAsync(AccessContext caller, Guid id, StyleWrite body, string? traceId, CancellationToken ct);
 }
 
 /// <param name="IncludeRisk">Compute each row's delivery risk (several queries per order); off for pickers.</param>

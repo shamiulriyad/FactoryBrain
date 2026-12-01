@@ -92,11 +92,11 @@ public sealed class DbProductionTests
         new { sequence = 5, name = "Trim", smv = 0.3, machineType = (string?)null, predecessors = new[] { 4 } },
     };
 
-    private static async Task<JsonElement> NewStyle(HttpClient admin, double? approvedSmv = 10, object[]? operations = null)
+    private async Task<JsonElement> NewStyle(HttpClient admin, double? approvedSmv = 10, object[]? operations = null)
     {
         var code = U("ST");
         return await Expect(HttpStatusCode.Created, admin, HttpMethod.Post, "/api/production/styles",
-            new { code, name = $"Style {code}", productType = "t-shirt", approvedSmv, operations = operations ?? Array.Empty<object>() });
+            new { code, name = $"Style {code}", productType = "t-shirt", approvedSmv, operations = operations ?? Array.Empty<object>(), factoryId = Main });
     }
 
     private static async Task<string> NewOrder(HttpClient op, string styleId, int quantity = 5000, DateOnly? due = null)
@@ -172,6 +172,20 @@ public sealed class DbProductionTests
         Assert.True(unnamed.GetProperty("errors").TryGetProperty("factoryId", out _));
         var outside = await Expect(HttpStatusCode.BadRequest, admin1, HttpMethod.Post, "/api/production/lines", new { id = U("ln"), name = "x", workstations = 5, factoryId = f2 });
         Assert.True(outside.GetProperty("errors").TryGetProperty("factoryId", out _));
+
+        // Styles belong to a factory too: the same code may exist in both; another factory's style is not found or usable.
+        using var admin2 = await TestAccess.ClientIn(Api, R.FactoryAdmin, f2);
+        var code = U("ST");
+        var style1 = (await Expect(HttpStatusCode.Created, admin1, HttpMethod.Post, "/api/production/styles", new { code, name = "Tee", approvedSmv = 10 })).GetProperty("id").GetString()!;
+        var style2 = (await Expect(HttpStatusCode.Created, admin2, HttpMethod.Post, "/api/production/styles", new { code, name = "Tee", approvedSmv = 10 })).GetProperty("id").GetString()!;
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/styles/{style2}");
+        await Expect(HttpStatusCode.NotFound, admin1, HttpMethod.Put, $"/api/production/styles/{style2}", new { name = "Taken over", expectedVersion = 0 });
+        var styles = (await Expect(HttpStatusCode.OK, manager1, HttpMethod.Get, "/api/production/styles")).EnumerateArray().Select(x => x.GetProperty("id").GetString()).ToList();
+        Assert.Contains(style1, styles);
+        Assert.DoesNotContain(style2, styles);
+        var order = await Expect(HttpStatusCode.BadRequest, manager1, HttpMethod.Post, "/api/production/orders",
+            new { orderNumber = U("PO"), styleId = style2, quantity = 100, dueDate = "2027-12-31", buyer = "Nordic", factoryId = f1 });
+        Assert.True(order.GetProperty("errors").TryGetProperty("styleId", out _));
     }
 
     [DockerFact]

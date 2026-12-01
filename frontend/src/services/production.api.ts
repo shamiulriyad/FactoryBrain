@@ -70,6 +70,8 @@ export type StyleOperationBody = { id?: string; sequence: number; name: string; 
 export type StyleBody = {
   code?: string; name?: string; productType?: string; approvedSmv?: number | null; clearApprovedSmv?: boolean; isActive?: boolean;
   operations?: StyleOperationBody[]; expectedVersion?: number;
+  /** The factory of a new style; may be left out when the user has exactly one. */
+  factoryId?: string;
 };
 export const createStyle = (body: StyleBody) => apiJson<ProductionStyle>(`${BASE}/styles`, { method: "POST", body });
 export const updateStyle = (id: string, body: StyleBody) => apiJson<ProductionStyle>(`${BASE}/styles/${encodeURIComponent(id)}`, { method: "PUT", body });

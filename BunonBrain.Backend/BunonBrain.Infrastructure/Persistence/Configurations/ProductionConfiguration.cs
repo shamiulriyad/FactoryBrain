@@ -70,7 +70,8 @@ public class ProductionStyleConfiguration : IEntityTypeConfiguration<ProductionS
         b.Property(x => x.CreatedAt).HasColumnType("timestamptz");
         b.Property(x => x.UpdatedAt).HasColumnType("timestamptz");
         b.Property(x => x.Version).IsRowVersion();
-        b.HasIndex(x => x.Code).IsUnique();
+        b.HasIndex(x => new { x.FactoryId, x.Code }).IsUnique();
+        b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Operations).WithOne().HasForeignKey(o => o.StyleId).OnDelete(DeleteBehavior.Cascade);
     }
 }

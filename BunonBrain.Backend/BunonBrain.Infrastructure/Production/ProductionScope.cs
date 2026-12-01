@@ -47,6 +47,25 @@ internal static class ProductionScope
     public static bool CanReachOrder(AccessContext caller, ProductionOrder order) =>
         caller.IsPlatform || (order.FactoryId is { } f && caller.FactoryIds.Contains(f));
 
+    /// <summary>
+    /// Styles the caller may reach: a platform caller every style, anyone else
+    /// the styles of their factories (a style is factory-wide, so a Production
+    /// Supervisor reads their factory's styles).
+    /// </summary>
+    public static IQueryable<ProductionStyle> Styles(BunonBrainDbContext db, AccessContext caller, Guid? factoryId = null)
+    {
+        var q = db.ProductionStyles.AsNoTracking();
+        if (factoryId is { } f) q = q.Where(s => s.FactoryId == f);
+        if (caller.IsPlatform) return q;
+        var factories = caller.FactoryIds.ToList();
+        return q.Where(s => factories.Contains(s.FactoryId));
+    }
+
+    /// <summary>Whether a style belongs to a line's factory (time studies, layouts and balancing use both).</summary>
+    public static Task<bool> StyleOfLineFactoryAsync(BunonBrainDbContext db, Guid styleId, string lineId, CancellationToken ct) =>
+        db.ProductionStyles.AsNoTracking().AnyAsync(s => s.Id == styleId
+            && db.ProductionLines.Any(l => l.Id == lineId && l.FactoryId == s.FactoryId), ct);
+
     /// <summary>A factory filter the caller can't use (it answers 404, like a record out of scope).</summary>
     public static bool OutOfScope(AccessContext caller, Guid? factoryId) => factoryId is { } f && !caller.CanAccessFactory(f);
 }

@@ -551,12 +551,12 @@ public sealed class DemoSeeder
         };
         var styles = await db.ProductionStyles.AsNoTracking().ToDictionaryAsync(s => s.Code, s => s.Id, ct);
         foreach (var s in styleRows.Where(s => !styles.ContainsKey(s.Code)))
-            styles[s.Code] = IdOf(Ok(await setup.CreateStyleAsync(J<Application.Dtos.Production.StyleWrite>(new
+            styles[s.Code] = IdOf(Ok(await setup.CreateStyleAsync(c.Admin, J<Application.Dtos.Production.StyleWrite>(new
             {
                 code = s.Code, name = s.Name, productType = s.Type, approvedSmv = s.Smv, isActive = true, operations = s.Ops,
                 garmentCategory = s.Cat, description = $"{s.Name} — bulk production style.", sizeRange = s.Sizes, colorVariants = s.Colors,
                 complexity = s.Cx, qualityCheckpoints = new[] { "Measurement check", "Stitch density", "Shade matching", "Final visual" },
-            }), c.Admin.Actor, null, ct), $"style {s.Code}"));
+            }), null, ct), $"style {s.Code}"));
 
         var orderRows = new (string Num, string Style, string Buyer, int Qty, int Due, bool Running, string Prio, string Desc)[]
         {

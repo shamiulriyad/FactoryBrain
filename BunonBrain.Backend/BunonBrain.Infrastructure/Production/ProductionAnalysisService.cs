@@ -402,6 +402,8 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         {
             op = await _db.StyleOperations.AsNoTracking().FirstOrDefaultAsync(o => o.Id == b.OperationId && o.StyleId == b.StyleId, ct);
             if (op is null) errors.Add("operationId", "The operation is not part of that style's bulletin.");
+            else if (lineId is not null && !await ProductionScope.StyleOfLineFactoryAsync(_db, b.StyleId.Value, lineId, ct))
+                errors.Add("styleId", "The style belongs to another factory than the line.");
         }
         var now = DateTime.UtcNow;
         var observedAt = b.ObservedAt is { } at ? ProductionCalendar.AsUtc(at) : now;
@@ -455,6 +457,8 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         if (line is null) errors.Add("lineId", "The line does not exist.");
         var ops = b.StyleId is { } sid ? await _db.StyleOperations.AsNoTracking().Where(o => o.StyleId == sid).ToListAsync(ct) : new List<StyleOperation>();
         if (b.StyleId is null || ops.Count == 0) errors.Add("styleId", "Choose a style that has an operation bulletin.");
+        else if (line is not null && !await ProductionScope.StyleOfLineFactoryAsync(_db, b.StyleId.Value, line.Id, ct))
+            errors.Add("styleId", "The style belongs to another factory than the line.");
         var stations = b.Stations ?? Array.Empty<LayoutStationWrite>();
         if (stations.Count == 0) errors.Add("stations", "Give at least one workstation.");
         if (line is not null && stations.Count > line.Workstations) errors.Add("stations", $"The line declares {line.Workstations} workstations; the layout uses {stations.Count}.");
@@ -532,7 +536,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         var line = lineId is null ? null : await ProductionScope.Lines(_db, caller).FirstOrDefaultAsync(l => l.Id == lineId, ct);
         if (line is null) errors.Add("lineId", "The line does not exist.");
         var style = b.StyleId is { } sid ? await _db.ProductionStyles.AsNoTracking().Include(s => s.Operations).FirstOrDefaultAsync(s => s.Id == sid, ct) : null;
-        if (style is null) errors.Add("styleId", "The style does not exist.");
+        if (style is null || (line is not null && line.FactoryId != style.FactoryId)) { style = null; errors.Add("styleId", "The style does not exist."); }
         var workstations = b.Workstations ?? line?.Workstations ?? 0;
         if (line is not null && (workstations < 1 || workstations > line.Workstations))
             errors.Add("workstations", $"Use from 1 to the line's declared {line.Workstations} workstations.");

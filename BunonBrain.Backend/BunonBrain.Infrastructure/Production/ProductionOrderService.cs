@@ -178,6 +178,9 @@ public sealed class ProductionOrderService : IProductionOrderService
         }
         var (factoryId, factoryError) = await ResolveFactoryAsync(body.FactoryId, caller, ct);
         if (factoryError is not null) errors.Add("factoryId", factoryError);
+        else if (body.StyleId is { } styleId && factoryId is { } of
+                 && await _db.ProductionStyles.AnyAsync(s => s.Id == styleId && s.FactoryId != of, ct))
+            errors.Add("styleId", "The style belongs to another factory.");
         ValidateDates(errors, start, planned, due);
 
         ProductionOrderStatus status;
@@ -265,6 +268,10 @@ public sealed class ProductionOrderService : IProductionOrderService
             else if (await _db.ProductionAllocations.AnyAsync(a => a.OrderId == id, ct)) errors.Add("factoryId", "The order has allocations, so its factory can't change.");
             else newFactory = f;
         }
+        var styleOfOrder = body.StyleId ?? order.StyleId;
+        if ((newFactory ?? order.FactoryId) is { } orderFactory && (body.StyleId is not null || newFactory is not null)
+            && await _db.ProductionStyles.AnyAsync(s => s.Id == styleOfOrder && s.FactoryId != orderFactory, ct))
+            errors.Add("styleId", "The style belongs to another factory than the order.");
         ValidateDates(errors, start, planned, due);
         if (body.Quantity is { } newQty && newQty < order.Quantity)
         {

@@ -312,7 +312,7 @@ public sealed class DbDocumentAutomationTests
         var yesterday = Today.AddDays(-1);
         await Db(api, async db =>
         {
-            var style = new ProductionStyle { Id = Guid.NewGuid(), Code = $"S-{Guid.NewGuid():N}"[..10], Name = "Tee" };
+            var style = new ProductionStyle { Id = Guid.NewGuid(), FactoryId = f, Code = $"S-{Guid.NewGuid():N}"[..10], Name = "Tee" };
             db.ProductionStyles.Add(style);
             var order = new ProductionOrder { Id = Guid.NewGuid(), OrderNumber = $"PO-{Guid.NewGuid():N}"[..12], StyleId = style.Id, Quantity = 1000, DueDate = Today.AddDays(30), FactoryId = f, CreatedByEmail = "t@t" };
             db.ProductionOrders.Add(order);

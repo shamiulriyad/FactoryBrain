@@ -6988,6 +6988,9 @@ namespace BunonBrain.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("GarmentCategory")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -7023,7 +7026,7 @@ namespace BunonBrain.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Code")
+                    b.HasIndex("FactoryId", "Code")
                         .IsUnique();
 
                     b.ToTable("production_styles", null, t =>
@@ -10409,6 +10412,15 @@ namespace BunonBrain.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("PlanId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ProductionStyle", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

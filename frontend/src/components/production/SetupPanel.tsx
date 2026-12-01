@@ -265,14 +265,16 @@ type OpRow = { id?: string; sequence: string; name: string; smv: string; machine
 function StyleModal({ value, onClose, onSaved }: { value: ProductionStyle | "new" | null; onClose: () => void; onSaved: () => void }) {
   const s = useSave();
   const editing = value && value !== "new" ? value : null;
-  const [f, setF] = useState({ code: "", name: "", productType: "", approvedSmv: "", isActive: true });
+  const [f, setF] = useState({ code: "", name: "", productType: "", approvedSmv: "", isActive: true, factoryId: "" });
+  // A style belongs to a factory: people with several factories choose it.
+  const { factories } = useMyFactories();
   const [ops, setOps] = useState<OpRow[]>([]);
   useEffect(() => {
     if (!value) return;
     s.clear();
     setF(editing
-      ? { code: editing.code, name: editing.name, productType: editing.productType ?? "", approvedSmv: editing.approvedSmv == null ? "" : String(editing.approvedSmv), isActive: editing.isActive }
-      : { code: "", name: "", productType: "", approvedSmv: "", isActive: true });
+      ? { code: editing.code, name: editing.name, productType: editing.productType ?? "", approvedSmv: editing.approvedSmv == null ? "" : String(editing.approvedSmv), isActive: editing.isActive, factoryId: "" }
+      : { code: "", name: "", productType: "", approvedSmv: "", isActive: true, factoryId: "" });
     setOps((editing?.operations ?? []).map((o) => ({ id: o.id, sequence: String(o.sequence), name: o.name, smv: String(o.smv), machineType: o.machineType ?? "", predecessors: o.predecessors.join(", ") })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
@@ -292,10 +294,20 @@ function StyleModal({ value, onClose, onSaved }: { value: ProductionStyle | "new
         e.preventDefault();
         void s.run(() => editing
           ? updateStyle(editing.id, { name: f.name, productType: f.productType, approvedSmv: smv ?? undefined, clearApprovedSmv: smv === null, isActive: f.isActive, operations, expectedVersion: editing.version })
-          : createStyle({ code: f.code.trim(), name: f.name.trim(), productType: f.productType.trim() || undefined, approvedSmv: smv, operations }),
+          : createStyle({ code: f.code.trim(), name: f.name.trim(), productType: f.productType.trim() || undefined, approvedSmv: smv, operations, factoryId: f.factoryId || undefined }),
         editing ? "Style updated" : "Style added", () => { onSaved(); onClose(); });
       }}>
         <ErrorBox error={s.error} />
+        {!editing && (factories?.length ?? 0) > 1 && (
+          <Field label="Factory" error={s.fe("factoryId")}>
+            {(a) => (
+              <Select id={a.id} value={f.factoryId} onChange={(e) => setF({ ...f, factoryId: e.target.value })} required data-testid="style-factory">
+                <option value="">Choose the factory…</option>
+                {factories!.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {!editing && <Field label="Code" error={s.fe("code")}>{(a) => <Input id={a.id} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} required maxLength={40} data-testid="style-code" />}</Field>}
           <Field label="Name" error={s.fe("name")}>{(a) => <Input id={a.id} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={120} data-testid="style-name" />}</Field>

@@ -58,7 +58,7 @@ public sealed class ProductionSetupService : IProductionSetupService
             _options.RiskSlackPct, _options.ObservationMaxAgeDays, _options.ConfigurationError,
             await _db.ProductionLines.CountAsync(l => l.IsActive && lines.Contains(l.Id), ct),
             await _db.ProductionShifts.CountAsync(s => s.IsActive, ct),
-            await _db.ProductionStyles.CountAsync(s => s.IsActive, ct),
+            await ProductionScope.Styles(_db, caller).CountAsync(s => s.IsActive, ct),
             await _db.ProductionOrders.CountAsync(o => (o.Status == ProductionOrderStatus.InProgress || o.Status == ProductionOrderStatus.Planned)
                 && (caller.IsPlatform || (o.FactoryId != null && caller.FactoryIds.Contains(o.FactoryId.Value))), ct),
             new[]
@@ -251,24 +251,30 @@ public sealed class ProductionSetupService : IProductionSetupService
 
     // ── Styles ──────────────────────────────────────────────────────────────
 
-    public async Task<IReadOnlyList<StyleDto>> ListStylesAsync(bool includeInactive, CancellationToken ct) =>
-        (await _db.ProductionStyles.AsNoTracking().Include(s => s.Operations).Where(s => includeInactive || s.IsActive)
+    public async Task<IReadOnlyList<StyleDto>> ListStylesAsync(AccessContext caller, bool includeInactive, Guid? factoryId, CancellationToken ct) =>
+        (await ProductionScope.Styles(_db, caller, factoryId).Include(s => s.Operations).Where(s => includeInactive || s.IsActive)
             .OrderBy(s => s.Code).ToListAsync(ct)).Select(ToDto).ToList();
 
-    public async Task<StyleDto?> GetStyleAsync(Guid id, CancellationToken ct)
+    public async Task<StyleDto?> GetStyleAsync(AccessContext caller, Guid id, CancellationToken ct)
     {
-        var s = await _db.ProductionStyles.AsNoTracking().Include(x => x.Operations).FirstOrDefaultAsync(x => x.Id == id, ct);
+        var s = await ProductionScope.Styles(_db, caller).Include(x => x.Operations).FirstOrDefaultAsync(x => x.Id == id, ct);
         return s is null ? null : ToDto(s);
     }
 
-    public async Task<ProductionResult<StyleDto>> CreateStyleAsync(StyleWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<StyleDto>> CreateStyleAsync(AccessContext caller, StyleWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = Errors();
-        var style = new ProductionStyle();
+        // A style belongs to a factory: the one given (in scope and active), else the caller's only factory.
+        var factoryId = body.FactoryId ?? (!caller.IsPlatform && caller.FactoryIds.Count == 1 ? caller.FactoryIds.First() : null);
+        if (factoryId is null) errors.Add("factoryId", "Choose the factory of the style.");
+        else if (!caller.CanAccessFactory(factoryId.Value) || !await _db.Factories.AnyAsync(f => f.Id == factoryId && f.IsActive, ct))
+            errors.Add("factoryId", "The factory does not exist or is outside your access.");
+        var style = new ProductionStyle { FactoryId = factoryId ?? Guid.Empty };
         ApplyStyleFields(errors, style, body, creating: true);
         var ops = ValidateOperations(errors, body.Operations ?? Array.Empty<StyleOperationWrite>(), existing: null);
         if (errors.Count > 0) return ProductionResult<StyleDto>.Invalid(errors);
-        if (await _db.ProductionStyles.AnyAsync(s => s.Code == style.Code, ct))
+        if (await _db.ProductionStyles.AnyAsync(s => s.FactoryId == style.FactoryId && s.Code == style.Code, ct))
             return ProductionResult<StyleDto>.Conflict("duplicate_style", $"A style with code '{style.Code}' already exists.");
 
         style.CreatedAt = style.UpdatedAt = DateTime.UtcNow;
@@ -278,10 +284,11 @@ public sealed class ProductionSetupService : IProductionSetupService
         return await SaveAsync(() => ProductionResult<StyleDto>.Created(ToDto(style)), "duplicate_style", "A style with this code already exists.", ct);
     }
 
-    public async Task<ProductionResult<StyleDto>> UpdateStyleAsync(Guid id, StyleWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<ProductionResult<StyleDto>> UpdateStyleAsync(AccessContext caller, Guid id, StyleWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var style = await _db.ProductionStyles.Include(s => s.Operations).FirstOrDefaultAsync(s => s.Id == id, ct);
-        if (style is null) return ProductionResult<StyleDto>.NotFound("style_not_found");
+        if (style is null || !caller.CanAccessFactory(style.FactoryId)) return ProductionResult<StyleDto>.NotFound("style_not_found");
         var errors = Errors();
         if (body.ExpectedVersion is null) errors.Add("expectedVersion", "expectedVersion is required.");
         var before = DescribeStyle(style);

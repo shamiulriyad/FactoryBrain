@@ -71,7 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "monitor",
     labelKey: "sidebar.monitor",
     items: [
-      { id: "overview", labelKey: "nav.overview", href: "/app", icon: LayoutGrid, perms: [P.ProductionView, P.MonitoringView, P.ReportsView, P.PlanningView, P.AttendanceView, P.DevicesView, P.UsersView, P.WorkersView], keywords: "home dashboard my work today summary" },
+      { id: "overview", labelKey: "nav.overview", href: "/app", icon: LayoutGrid, perms: [P.ProductionView, P.MonitoringView, P.ReportsView, P.PlanningView, P.AttendanceView, P.DevicesView, P.UsersView, P.WorkersView, P.DocumentsView, P.DocumentsMonitor, P.InventoryView, P.MerchandisingView, P.QcView], keywords: "home dashboard my work today summary" },
       { id: "floor-board", labelKey: "nav.floorBoard", href: "/app/overview", icon: Gauge, perms: [P.ProductionView, P.MonitoringView, P.ReportsView], keywords: "dashboard line board brief decisions floor sensors" },
       { id: "monitoring", labelKey: "nav.monitoring", href: "/app/monitoring", icon: MonitorDot, perms: [P.MonitoringView, P.DevicesView], keywords: "monitoring room control room central live realtime real-time signalr events timeline alerts acknowledge escalate resolve dismiss camera grid cctv feed track zone simulator simulated" },
       { id: "floor-map", labelKey: "nav.floorMap", href: "/app/floor-map", icon: Layers, perms: [P.MonitoringView, P.ProductionView], keywords: "building floors map live" },
@@ -203,20 +203,28 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "reports"] },
   ],
   Merchandiser: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "orders", "planning", "inventory"] },
   ],
   StoreOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory"] },
   ],
   QcOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "qc", "vision"] },
   ],
   ComplianceOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents"] },
     { id: "people", labelKey: "sidebar.people", items: ["workers"] },
   ],
   CommercialOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "orders"] },
+  ],
+  Worker: [
+    { id: "mine", labelKey: "sidebar.mine", items: ["me", "account"] },
   ],
 };
 

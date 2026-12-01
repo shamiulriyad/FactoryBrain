@@ -175,6 +175,7 @@ export const en = {
     floors: "Production floors",
     plan: "Plan",
     people: "People",
+    mine: "My work",
     system: "System",
     tools: "Tools",
     assistant: "AI Assistant",

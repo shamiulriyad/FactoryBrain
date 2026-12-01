@@ -492,11 +492,11 @@ public sealed class DocumentGenerators
         var end = clock.DayWindow(toDate).End.UtcDateTime;
         var rows = await (from i in _db.QcInspections.AsNoTracking().Include(i => i.Findings)
                           join l in _db.ProductionLines.AsNoTracking() on i.LineId equals l.Id
-                          where l.FactoryId == factoryId && i.CreatedAt >= start && i.CreatedAt < end && (stage == null || i.Stage == stage) && (lineId == null || i.LineId == lineId)
+                          where i.FactoryId == factoryId && l.FactoryId == factoryId && i.CreatedAt >= start && i.CreatedAt < end && (stage == null || i.Stage == stage) && (lineId == null || i.LineId == lineId)
                           orderby i.CreatedAt
                           select new QcRow(i, l.Name)).ToListAsync(ct);
         var withoutLine = lineId is null
-            ? await _db.QcInspections.AsNoTracking().CountAsync(i => i.LineId == null && i.CreatedAt >= start && i.CreatedAt < end && (stage == null || i.Stage == stage), ct)
+            ? await _db.QcInspections.AsNoTracking().CountAsync(i => i.FactoryId == factoryId && i.LineId == null && i.CreatedAt >= start && i.CreatedAt < end && (stage == null || i.Stage == stage), ct)
             : 0;
         return (rows, withoutLine);
     }

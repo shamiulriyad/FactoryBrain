@@ -74,7 +74,7 @@ export function CategoryManager({ admin }: { admin: boolean }) {
       flush
       testId="qc-taxonomy"
     >
-      {!admin && <p className="px-4 pt-3 text-caption text-fg-tertiary">Only an Admin can change the taxonomy.</p>}
+      {!admin && <p className="px-4 pt-3 text-caption text-fg-tertiary">The defect categories are shared by every factory; only a Super Admin can change them.</p>}
       {res.loading ? (
         <div className="p-4"><SkeletonRows rows={5} rowHeight="h-9" /></div>
       ) : res.error ? (

@@ -179,7 +179,7 @@ public sealed class QcInspectionProcessor : IQcInspectionProcessor
         _db.AuditLog.Add(QcInspectionService.Audit(SystemActor, null, "qc_inspection.analyzed", id,
             QcWire.Status(QcInspectionStatus.Processing), QcWire.Status(QcInspectionStatus.Completed),
             $"{result.Provider}/{result.Model}: {mapped.Count} prediction(s) at threshold {_options.MinConfidence:0.##} " +
-            $"({result.Defects.Count - mapped.Count} below threshold or invalid)"));
+            $"({result.Defects.Count - mapped.Count} below threshold or invalid)", inspection.FactoryId));
 
         try
         {
@@ -207,8 +207,9 @@ public sealed class QcInspectionProcessor : IQcInspectionProcessor
             .SetProperty(i => i.FailureMessage, QcInspectionService.Truncate(message, 500))
             .SetProperty(i => i.UpdatedAt, now), ct);
         if (changed == 0) return;
+        var factoryId = await _db.QcInspections.AsNoTracking().Where(i => i.Id == id).Select(i => i.FactoryId).FirstAsync(ct);
         _db.AuditLog.Add(QcInspectionService.Audit(SystemActor, null, "qc_inspection.failed", id,
-            QcWire.Status(QcInspectionStatus.Processing), QcWire.Status(QcInspectionStatus.Failed), $"{code}: {message}"));
+            QcWire.Status(QcInspectionStatus.Processing), QcWire.Status(QcInspectionStatus.Failed), $"{code}: {message}", factoryId));
         await _db.SaveChangesAsync(ct);
     }
 }

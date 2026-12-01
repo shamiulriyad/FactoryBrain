@@ -87,6 +87,40 @@ public static class TestAccess
         return new DbPerson(id, email, AccessCatalog.PrimaryRole(roles), token, client);
     }
 
+    /// <summary>A new active factory with one registered production line.</summary>
+    public static async Task<(Guid Factory, string Line)> NewFactory(DbApiFactory api, string prefix = "T")
+    {
+        var t = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var factory = Guid.NewGuid();
+        var line = $"{prefix.ToLowerInvariant()}-{t.ToLowerInvariant()}";
+        using var scope = api.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
+        db.Factories.Add(new Factory { Id = factory, Code = $"{prefix}{t}", Name = $"Factory {prefix}{t}" });
+        await db.SaveChangesAsync();
+        db.ProductionLines.Add(new ProductionLine { Id = line, Name = $"Line {t}", Workstations = 10, FactoryId = factory });
+        await db.SaveChangesAsync();
+        return (factory, line);
+    }
+
+    /// <summary>A real account holding one system role in one factory, and a client signed in as it.</summary>
+    public static async Task<HttpClient> ClientIn(DbApiFactory api, string role, Guid factory, string? line = null)
+    {
+        using var scope = api.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
+        var id = Guid.NewGuid();
+        var user = new User { Id = id, Email = $"{role.ToLowerInvariant()}-{id:N}@tests.local", PasswordHash = "not-a-real-hash" };
+        user.Roles.Add(new UserRole { UserId = id, RoleId = role });
+        user.Factories.Add(new UserFactoryAssignment { UserId = id, FactoryId = factory });
+        if (line is not null) user.Lines.Add(new UserProductionLineAssignment { UserId = id, LineId = line });
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        var snapshot = await scope.ServiceProvider.GetRequiredService<IAccessSnapshotLoader>().LoadAsync(id, default);
+        var token = scope.ServiceProvider.GetRequiredService<ITokenService>().IssueAccessToken(snapshot!, out _);
+        var client = api.RawClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
     /// <summary>The default factory, created if missing (tolerates a concurrent create).</summary>
     public static Factory MainFactory(BunonBrainDbContext db)
     {

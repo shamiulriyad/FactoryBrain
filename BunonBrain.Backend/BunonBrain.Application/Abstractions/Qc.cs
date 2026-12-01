@@ -1,3 +1,4 @@
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Qc;
 
 namespace BunonBrain.Application.Abstractions.Interfaces;
@@ -9,14 +10,15 @@ namespace BunonBrain.Application.Abstractions.Interfaces;
 /// </summary>
 public interface IQcInspectionService
 {
-    Task<QcCreateResult> CreateAsync(QcCreateInspectionInput input, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<QcInspectionPage> ListAsync(QcInspectionQuery query, CancellationToken ct);
-    Task<QcInspectionDetail?> GetAsync(Guid id, CancellationToken ct);
+    Task<QcCreateResult> CreateAsync(AccessContext caller, QcCreateInspectionInput input, string? traceId, CancellationToken ct);
+    /// <summary>The caller's inspections (a factory filter outside their scope is the controller's 404).</summary>
+    Task<QcInspectionPage> ListAsync(AccessContext caller, QcInspectionQuery query, CancellationToken ct);
+    Task<QcInspectionDetail?> GetAsync(AccessContext caller, Guid id, CancellationToken ct);
     /// <summary>The stored image; null when the inspection or its file is missing.</summary>
-    Task<QcImageContent?> OpenImageAsync(Guid id, CancellationToken ct);
-    Task<QcReviewResult> ReviewAsync(Guid id, QcReviewRequest request, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<QcRetryResult> RetryAsync(Guid id, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<QcSummaryResponse> SummaryAsync(QcSummaryQuery query, CancellationToken ct);
+    Task<QcImageContent?> OpenImageAsync(AccessContext caller, Guid id, CancellationToken ct);
+    Task<QcReviewResult> ReviewAsync(AccessContext caller, Guid id, QcReviewRequest request, string? traceId, CancellationToken ct);
+    Task<QcRetryResult> RetryAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct);
+    Task<QcSummaryResponse> SummaryAsync(AccessContext caller, QcSummaryQuery query, CancellationToken ct);
     QcVisionStatus VisionStatus();
 }
 

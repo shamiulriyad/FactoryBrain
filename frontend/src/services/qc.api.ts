@@ -78,6 +78,8 @@ export type NewInspection = {
   productionOrder?: string;
   notes?: string;
   categoryCodes: string[];
+  /** The factory, when the line isn't a registered line and the user has several factories. */
+  factoryId?: string;
 };
 
 /** Uploads can take longer than a JSON call on a slow factory connection. */
@@ -94,6 +96,7 @@ export async function createInspection(input: NewInspection, idempotencyKey: str
   form.append("productType", input.productType.trim());
   form.append("stage", input.stage);
   if (input.lineId?.trim()) form.append("lineId", input.lineId.trim());
+  if (input.factoryId) form.append("factoryId", input.factoryId);
   if (input.productionOrder?.trim()) form.append("productionOrder", input.productionOrder.trim());
   if (input.notes?.trim()) form.append("notes", input.notes.trim());
   for (const c of input.categoryCodes) form.append("categoryCodes", c);

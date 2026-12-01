@@ -7356,6 +7356,9 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("FailureCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -7494,6 +7497,8 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.HasIndex("CreatedByUserId", "IdempotencyKey")
                         .IsUnique()
                         .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("FactoryId", "CreatedAt");
 
                     b.HasIndex("LineId", "CreatedAt");
 
@@ -10501,6 +10506,15 @@ namespace BunonBrain.Infrastructure.Migrations
                         });
 
                     b.Navigation("Weeks");
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.QcInspection", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BunonBrain.Domain.Entities.QcInspectionFinding", b =>

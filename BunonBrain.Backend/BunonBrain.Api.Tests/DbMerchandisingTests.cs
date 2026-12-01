@@ -4,9 +4,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using BunonBrain.Api.Middleware;
 using BunonBrain.Application.Abstractions.Interfaces;
-using BunonBrain.Application.Abstractions;
-using BunonBrain.Domain.Entities;
-using BunonBrain.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using R = BunonBrain.Application.Access.SystemRoles;
@@ -644,44 +641,13 @@ public sealed class DbMerchandisingTests
 
     // ── Factory partition ──────────────────────────────────────────────────
 
-    private async Task<Guid> NewFactory()
-    {
-        var t = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
-        var id = Guid.NewGuid();
-        await Rag.WithDb(Api, async db =>
-        {
-            db.Factories.Add(new Factory { Id = id, Code = $"M{t}", Name = $"Merch {t}" });
-            await db.SaveChangesAsync();
-            return 0;
-        });
-        return id;
-    }
-
-    /// <summary>A real account holding <paramref name="role"/> in one factory, signed in.</summary>
-    private HttpClient PersonIn(string role, Guid factory)
-    {
-        using var scope = Api.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
-        var id = Guid.NewGuid();
-        var user = new User { Id = id, Email = $"{role.ToLowerInvariant()}-{id:N}@merch.test", PasswordHash = "not-a-real-hash" };
-        user.Roles.Add(new UserRole { UserId = id, RoleId = role });
-        user.Factories.Add(new UserFactoryAssignment { UserId = id, FactoryId = factory });
-        db.Users.Add(user);
-        db.SaveChanges();
-        var snapshot = scope.ServiceProvider.GetRequiredService<IAccessSnapshotLoader>().LoadAsync(id, default).GetAwaiter().GetResult();
-        var token = scope.ServiceProvider.GetRequiredService<ITokenService>().IssueAccessToken(snapshot!, out _);
-        var client = Api.RawClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return client;
-    }
-
     [DockerFact]
     public async Task Buyer_orders_are_partitioned_by_factory()
     {
-        var f1 = await NewFactory();
-        var f2 = await NewFactory();
-        using var m1 = PersonIn(R.Merchandiser, f1);
-        using var m2 = PersonIn(R.Merchandiser, f2);
+        var (f1, _) = await TestAccess.NewFactory(Api, "M");
+        var (f2, _) = await TestAccess.NewFactory(Api, "M");
+        using var m1 = await TestAccess.ClientIn(Api, R.Merchandiser, f1);
+        using var m2 = await TestAccess.ClientIn(Api, R.Merchandiser, f2);
         using var admin = Rag.Client(Api, Roles.Admin);
         var po = Unique("PO");
 

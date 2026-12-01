@@ -175,6 +175,10 @@ public static class SystemRoles
     public const string QcOfficer          = "QcOfficer";
     public const string ComplianceOfficer  = "ComplianceOfficer";
     public const string CommercialOfficer  = "CommercialOfficer";
+
+    // Management and engineering roles (factory scope).
+    public const string ManagementViewer = "ManagementViewer";
+    public const string PlanningOfficer  = "PlanningOfficer";
 }
 
 /// <summary>
@@ -455,6 +459,37 @@ public static class AccessCatalog
                 Permissions.MerchandisingView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatCommercial,
                 Permissions.NotificationsView,
+            }),
+
+        new RoleDefinition(SystemRoles.ManagementViewer, "Management Viewer",
+            "Read-only view of the whole factory for owners, directors and general managers: production, planning, quality, buyer orders, store, workforce, attendance, monitoring, documents and reports. Creates, changes, approves and decides nothing.",
+            RoleScope.Factory, 55, AdminTier, new[]
+            {
+                Permissions.FactoriesView, Permissions.LinesView,
+                Permissions.WorkersView, Permissions.WorkersDetailsView,
+                Permissions.AttendanceView, Permissions.OvertimeView,
+                Permissions.MonitoringView, Permissions.CamerasView, Permissions.DevicesView,
+                Permissions.ProductionView, Permissions.PlanningView, Permissions.QcView, Permissions.MerchandisingView,
+                Permissions.ApprovalsView, Permissions.InventoryView,
+                Permissions.ReportsView, Permissions.KnowledgeView, Permissions.NotificationsView,
+                // Reads the documents of every department and the status board; prepares, reviews and approves none.
+                Permissions.DocumentsView, Permissions.DocumentsMonitor,
+                Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices,
+            }),
+
+        new RoleDefinition(SystemRoles.PlanningOfficer, "IE / Planning Officer",
+            "Industrial engineering and production planning: production orders, garment styles and their operation bulletins (SMV), time studies, line layouts and balancing proposals, line capacity, order allocations, targets and daily plans. Prepares plans; the Factory Manager approves and publishes them.",
+            RoleScope.Factory, 45, AdminTier, new[]
+            {
+                Permissions.LinesView, Permissions.WorkersView, Permissions.AttendanceView,
+                Permissions.ProductionView, Permissions.ProductionManage, Permissions.QcView, Permissions.MerchandisingView,
+                Permissions.PlanningView, Permissions.PlanningOrdersManage, Permissions.PlanningStylesManage, Permissions.PlanningAllocationsManage,
+                Permissions.PlanningTargetsManage, Permissions.PlanningPlansManage, Permissions.PlanningExceptionsReview,
+                Permissions.PlanningSetup, Permissions.PlanningReportsExport,
+                Permissions.ApprovalsView, Permissions.ReportsView, Permissions.KnowledgeView, Permissions.NotificationsView,
+                // Daily production, line-wise and WIP reports.
+                Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatProduction,
             }),
     };
 

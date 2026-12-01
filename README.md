@@ -38,7 +38,7 @@ English.
 | 🔍 | **Quality inspection** | Upload garment photos, AI defect detection with boxes (configurable vision provider), inspector review and corrections, inspection history, defect rates and DHU from reviewed records |
 | 👷 | **Workforce (demo)** | Worker directory and profiles, manual roll-call attendance, leave and overtime, neutral performance, machine skills and training, grievances and confidential wellbeing on browser-only demo data |
 | 🚨 | **Floor alerts** | Alerts stored by the backend and broadcast over SignalR (`/hubs/factory`) |
-| 🔐 | **Access control** | Fourteen roles, permission-based, scoped to factories and production lines ([ACCESS_CONTROL.md](ACCESS_CONTROL.md)) |
+| 🔐 | **Access control** | Sixteen roles, permission-based, scoped to factories and production lines ([ACCESS_CONTROL.md](ACCESS_CONTROL.md)) |
 | 🧵 | **Workers & workstations** | Worker register, RFID cards, workstation assignments and transfers |
 | 🕒 | **Attendance & shifts** | Shifts, attendance, breaks and overtime with approvals |
 | 📷 | **Cameras & devices** | Camera registration, coverage, video sources (encrypted credentials), polygon zones; IoT devices with heartbeat health and a device simulator |
@@ -205,11 +205,12 @@ The Python keys carry a `PYRAG_` prefix so they never clash with the API's
 - Every API route except `/health` and `/api/auth/{login,refresh,logout}`
   needs a signed-in user. Create the first **Super Admin** with `SEED_ADMIN_EMAIL` /
   `SEED_ADMIN_PASSWORD`, then sign in at `/login`. Access is role-based with
-  factory and production-line scope: fourteen system roles (Super Admin, Factory
+  factory and production-line scope: sixteen system roles (Super Admin, Factory
   Admin, Factory Manager, Production Supervisor, Monitoring Operator, HR /
   Attendance Officer, IT / Device Administrator, Worker, and the documentation
   roles Document Controller, Merchandiser, Store / Inventory Officer, QC / QA
-  Officer, Compliance Officer, Commercial / Shipping Officer) grant module
+  Officer, Compliance Officer, Commercial / Shipping Officer, and Management
+  Viewer and IE / Planning Officer) grant module
   permissions, and the API checks a permission on every request. See
   [ACCESS_CONTROL.md](ACCESS_CONTROL.md) for the matrix, the rules and the
   user / role / factory APIs. `ADMIN_API_TOKEN` is retired and no longer read.

@@ -137,6 +137,30 @@ public sealed class DbProductionTests
     // ── Setup and permissions ───────────────────────────────────────────────
 
     [DockerFact]
+    public async Task The_planning_officer_prepares_and_the_management_viewer_only_reads()
+    {
+        var (f, line) = await TestAccess.NewFactory(Api, "R");
+        using var ie = await TestAccess.ClientIn(Api, R.PlanningOfficer, f);
+        using var viewer = await TestAccess.ClientIn(Api, R.ManagementViewer, f);
+
+        // The IE / planning officer keeps the operation bulletin and studies the line.
+        var style = (await Expect(HttpStatusCode.Created, ie, HttpMethod.Post, "/api/production/styles",
+            new { code = U("ST"), name = "Tee", approvedSmv = 10, operations = Bulletin })).GetProperty("id").GetString()!;
+        await Expect(HttpStatusCode.OK, ie, HttpMethod.Get, $"/api/production/lines/{line}/detail");
+        // …but decides nothing: approvals and the shared calendar stay with others.
+        await Expect(HttpStatusCode.Forbidden, ie, HttpMethod.Post, "/api/approvals/apr-none/approve", new { reason = "x" });
+        await Expect(HttpStatusCode.Forbidden, ie, HttpMethod.Post, "/api/production/lines", new { id = U("ln"), name = "x", workstations = 5 });
+
+        // The management viewer reads the factory and changes nothing.
+        await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, $"/api/production/styles/{style}");
+        await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, "/api/production/summary");
+        await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, "/api/approvals?status=all");
+        await Expect(HttpStatusCode.Forbidden, viewer, HttpMethod.Post, "/api/production/styles", new { code = U("ST"), name = "x" });
+        await Expect(HttpStatusCode.Forbidden, viewer, HttpMethod.Post, "/api/approvals/apr-none/approve", new { reason = "x" });
+        await Expect(HttpStatusCode.Forbidden, viewer, HttpMethod.Post, "/api/production/plans", new { lineId = line });
+    }
+
+    [DockerFact]
     public async Task Lines_and_line_records_are_partitioned_by_factory()
     {
         var (f1, line1) = await TestAccess.NewFactory(Api, "P");

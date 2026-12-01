@@ -25,7 +25,8 @@ public sealed class RoleMatrixTests
     {
         Assert.Equal(
             new[] { R.SuperAdmin, R.FactoryAdmin, R.FactoryManager, R.ProductionSupervisor, R.MonitoringOperator, R.HrOfficer, R.DeviceAdmin, R.Worker,
-                    R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer }.OrderBy(x => x),
+                    R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
+                    R.ManagementViewer, R.PlanningOfficer }.OrderBy(x => x),
             AccessCatalog.AllRoles.Select(r => r.Id).OrderBy(x => x));
         Assert.All(AccessCatalog.AllRoles, r => Assert.All(r.Permissions, p => Assert.NotNull(AccessCatalog.Permission(p))));
     }
@@ -137,10 +138,13 @@ public sealed class RoleMatrixTests
         Assert.Empty(Cats(R.MonitoringOperator));
         Assert.Contains(P.DocumentsMonitor, PermsOf(R.MonitoringOperator));
         Assert.Empty(Cats(R.Worker));
+        Assert.Equal(AccessCatalog.DocumentCategoryPermissions.OrderBy(x => x), Cats(R.ManagementViewer));
+        Assert.Equal(new[] { P.DocCatProduction }, Cats(R.PlanningOfficer));
 
         // Approval stays with management: preparers and the document controller can't approve.
         foreach (var role in new[] { R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
-                                     R.ProductionSupervisor, R.HrOfficer, R.DeviceAdmin, R.MonitoringOperator, R.Worker })
+                                     R.ProductionSupervisor, R.HrOfficer, R.DeviceAdmin, R.MonitoringOperator, R.Worker,
+                                     R.ManagementViewer, R.PlanningOfficer })
         {
             Assert.DoesNotContain(P.DocumentsApprove, PermsOf(role));
             Assert.DoesNotContain(P.DocumentsApproveHigh, PermsOf(role));
@@ -152,13 +156,48 @@ public sealed class RoleMatrixTests
     }
 
     [Fact]
+    public void The_management_viewer_reads_every_module_and_changes_nothing()
+    {
+        var perms = PermsOf(R.ManagementViewer);
+        Assert.Equal(RoleScope.Factory, AccessCatalog.Role(R.ManagementViewer)!.Scope);
+        foreach (var read in new[] { P.ProductionView, P.PlanningView, P.QcView, P.MerchandisingView, P.InventoryView, P.WorkersView,
+                                     P.AttendanceView, P.OvertimeView, P.MonitoringView, P.ApprovalsView, P.ReportsView, P.DocumentsView, P.DocumentsMonitor })
+            Assert.Contains(read, perms);
+        // Only reads: every permission is a view, the status board, a document category (read with documents.view) or notifications.
+        Assert.All(perms, p => Assert.True(
+            p.EndsWith(".view", StringComparison.Ordinal) || p.StartsWith("documents.cat.", StringComparison.Ordinal)
+            || p == P.DocumentsMonitor || p == P.WorkersDetailsView, $"{p} is not a read permission"));
+        Assert.DoesNotContain(P.ApprovalsDecide, perms);
+        Assert.DoesNotContain(P.DocumentsCreate, perms);
+        // Personal worker details stay with HR.
+        Assert.DoesNotContain(P.WorkersManage, perms);
+    }
+
+    [Fact]
+    public void The_planning_officer_prepares_plans_but_the_manager_approves_and_publishes()
+    {
+        var perms = PermsOf(R.PlanningOfficer);
+        Assert.Equal(RoleScope.Factory, AccessCatalog.Role(R.PlanningOfficer)!.Scope);
+        foreach (var work in new[] { P.PlanningStylesManage, P.PlanningAllocationsManage, P.PlanningTargetsManage, P.PlanningPlansManage,
+                                     P.PlanningSetup, P.ProductionView, P.ProductionManage })
+            Assert.Contains(work, perms);
+        Assert.Contains(P.PlanningOrdersManage, perms);
+        foreach (var decision in new[] { P.PlanningPlansApprove, P.PlanningPlansPublish, P.ApprovalsDecide,
+                                         P.ApprovalsDecideHigh, P.ProductionSetup, P.LinesManage, P.WorkersManage })
+            Assert.DoesNotContain(decision, perms);
+        Assert.Contains(P.PlanningPlansApprove, PermsOf(R.FactoryManager));
+        Assert.Contains(P.PlanningPlansPublish, PermsOf(R.FactoryManager));
+    }
+
+    [Fact]
     public void Super_admin_grants_every_role_factory_admin_grants_only_lower_roles_and_nobody_else_grants_anything()
     {
         string[] Grantable(string role) => AccessCatalog.GrantableBy(new[] { role }, PermsOf(role).ToArray()).OrderBy(x => x).ToArray();
 
         Assert.Equal(AccessCatalog.AllRoles.Select(r => r.Id).OrderBy(x => x), Grantable(R.SuperAdmin));
         var lower = new[] { R.FactoryManager, R.ProductionSupervisor, R.MonitoringOperator, R.HrOfficer, R.DeviceAdmin, R.Worker,
-            R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer };
+            R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
+            R.ManagementViewer, R.PlanningOfficer };
         Assert.Equal(lower.OrderBy(x => x), Grantable(R.FactoryAdmin));
         foreach (var role in lower)
             Assert.Empty(Grantable(role));

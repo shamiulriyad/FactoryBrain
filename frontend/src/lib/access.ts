@@ -101,7 +101,9 @@ export const ROLE_IDS = [
   "StoreOfficer",
   "QcOfficer",
   "ComplianceOfficer",
-  "CommercialOfficer"
+  "CommercialOfficer",
+  "ManagementViewer",
+  "PlanningOfficer"
 ] as const;
 
 export type RoleId = (typeof ROLE_IDS)[number];
@@ -120,7 +122,9 @@ export const ROLE_LABEL: Record<RoleId, string> = {
   StoreOfficer: "Store / Inventory Officer",
   QcOfficer: "QC / QA Officer",
   ComplianceOfficer: "Compliance Officer",
-  CommercialOfficer: "Commercial / Shipping Officer"
+  CommercialOfficer: "Commercial / Shipping Officer",
+  ManagementViewer: "Management Viewer",
+  PlanningOfficer: "IE / Planning Officer"
 };
 
 export function roleLabel(id: string): string {

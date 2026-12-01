@@ -153,6 +153,37 @@ function DeviceHome({ home }: { home: Home }) {
   );
 }
 
+/** Management Viewer (owner, director, GM): the whole factory, read-only. */
+function ViewerHome({ home }: { home: Home }) {
+  const overview = useOverview(home.factoryId);
+  return (
+    <>
+      <Hero home={home} subtitle="The whole factory at a glance: today's plan against output, delays, people, machines and quality. Read-only." />
+      <PlanToday factoryId={home.factoryId} />
+      <OpenExceptions factoryId={home.factoryId} />
+      <Section title="Factory now" hint={home.factory?.name}><OverviewGroups overview={overview} ids={["production", "workforce", "overtime", "machines", "alerts"]} testId="home-kpis" /></Section>
+      <Actions items={[A.analytics, A.reports, A.plans, A.monitoring, A.attendance, A.workers, A.approvals, A.floorBoard]} />
+    </>
+  );
+}
+
+/** IE / Planning Officer: styles and SMV, targets, allocations and the daily plans the manager approves. */
+function PlanningHome({ home }: { home: Home }) {
+  return (
+    <>
+      <Hero home={home} subtitle="Styles and SMV, line targets, allocations and daily plans. You prepare them; the Factory Manager approves and publishes." />
+      <PlanToday factoryId={home.factoryId} />
+      <OpenExceptions factoryId={home.factoryId} />
+      <Actions items={[
+        A.plans, A.orders, A.targets,
+        { href: "/app/planning/styles", icon: <ClipboardList size={I} />, title: "Styles & operation bulletins", body: "SMV per operation, machine types and sequence.", perms: [P.PlanningView] },
+        { href: "/app/production", icon: <Gauge size={I} />, title: "Time studies & line balancing", body: "Cycle times, bottlenecks and balancing proposals.", perms: [P.ProductionView] },
+        A.exceptions, A.reports, A.setup,
+      ]} />
+    </>
+  );
+}
+
 /** What each documentation role works on, for the dashboard's subtitle. */
 const DOC_ROLE_SUBTITLE: Record<string, string> = {
   DocumentController: "Every department's documents: what is waiting, missing or overdue, and what to verify or archive.",
@@ -210,6 +241,7 @@ export default function RoleHome() {
   const role = String(home.user?.role ?? "");
   const dashboard = role === "SuperAdmin" ? "admin-platform" : role === "FactoryAdmin" ? "admin" : role === "FactoryManager" ? "manager" : role === "ProductionSupervisor" ? "supervisor"
     : role === "MonitoringOperator" ? "operator" : role === "HrOfficer" ? "hr" : role === "DeviceAdmin" ? "device"
+    : role === "ManagementViewer" ? "viewer" : role === "PlanningOfficer" ? "planning"
     : role in DOC_ROLE_SUBTITLE ? "documents" : "generic";
   return (
     <div className="page" data-testid="role-home" data-dashboard={dashboard}>
@@ -223,6 +255,8 @@ export default function RoleHome() {
         : dashboard === "hr" ? <HrHome home={home} />
         : dashboard === "device" ? <DeviceHome home={home} />
         : dashboard === "documents" ? <DocsHome home={home} />
+        : dashboard === "viewer" ? <ViewerHome home={home} />
+        : dashboard === "planning" ? <PlanningHome home={home} />
         : <GenericHome home={home} />}
     </div>
   );

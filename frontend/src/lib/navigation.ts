@@ -226,6 +226,18 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   Worker: [
     { id: "mine", labelKey: "sidebar.mine", items: ["me", "account"] },
   ],
+  ManagementViewer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board", "monitoring", "floor-map"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "orders", "qc", "inventory", "documents", "analytics", "reports", "approvals"] },
+    { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "workers"] },
+    { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights"] },
+  ],
+  PlanningOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "qc", "documents", "reports"] },
+    { id: "people", labelKey: "sidebar.people", items: ["attendance", "workers"] },
+    { id: "ai", labelKey: "sidebar.assistant", items: ["ask"] },
+  ],
 };
 
 /**

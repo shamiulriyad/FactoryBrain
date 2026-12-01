@@ -4744,6 +4744,9 @@ namespace BunonBrain.Infrastructure.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("FieldSourcesJson")
                         .IsRequired()
                         .HasColumnType("jsonb");
@@ -4804,10 +4807,10 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.HasIndex("Reference")
                         .IsUnique();
 
-                    b.HasIndex("BuyerKey", "BuyerOrderNumber")
+                    b.HasIndex("FactoryId", "BuyerKey", "BuyerOrderNumber")
                         .IsUnique();
 
-                    b.HasIndex("Status", "DeliveryDate");
+                    b.HasIndex("FactoryId", "Status", "DeliveryDate");
 
                     b.ToTable("merch_orders", null, t =>
                         {
@@ -9961,6 +9964,12 @@ namespace BunonBrain.Infrastructure.Migrations
 
             modelBuilder.Entity("BunonBrain.Domain.Entities.MerchOrder", b =>
                 {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("BunonBrain.Domain.Entities.ProductionOrder", null)
                         .WithMany()
                         .HasForeignKey("ProductionOrderId")

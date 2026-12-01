@@ -221,7 +221,7 @@ public sealed class DocumentEnricher
             case "commercial.invoice":
             {
                 var po = DocJson.Str(d["poNumber"]);
-                var order = po is null ? null : await _db.MerchOrders.AsNoTracking().FirstOrDefaultAsync(o => o.BuyerOrderNumber == po, ct);
+                var order = po is null ? null : await _db.MerchOrders.AsNoTracking().FirstOrDefaultAsync(o => o.FactoryId == doc.FactoryId && o.BuyerOrderNumber == po, ct);
                 if (po is not null && order is null) c.Warn("poNumber", "po_not_found", "No buyer order with this PO number in merchandising: quantities can't be checked.");
                 if (order is not null)
                 {
@@ -269,7 +269,7 @@ public sealed class DocumentEnricher
             case "qc.aql":
             {
                 var po = DocJson.Str(d["orderReference"]);
-                if (po is not null && DocJson.Dec(d["lotSize"]) is { } lot && await _db.MerchOrders.AsNoTracking().FirstOrDefaultAsync(o => o.BuyerOrderNumber == po, ct) is { Quantity: { } oq } && lot > oq)
+                if (po is not null && DocJson.Dec(d["lotSize"]) is { } lot && await _db.MerchOrders.AsNoTracking().FirstOrDefaultAsync(o => o.FactoryId == doc.FactoryId && o.BuyerOrderNumber == po, ct) is { Quantity: { } oq } && lot > oq)
                     c.Warn("lotSize", "lot_exceeds_order", $"The lot ({lot}) is larger than the order quantity ({oq}).");
                 break;
             }

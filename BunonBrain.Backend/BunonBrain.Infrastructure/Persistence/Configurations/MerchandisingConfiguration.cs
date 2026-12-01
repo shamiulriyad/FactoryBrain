@@ -42,9 +42,11 @@ public class MerchOrderConfiguration : IEntityTypeConfiguration<MerchOrder>
         b.Property(x => x.Version).IsRowVersion();
 
         b.HasIndex(x => x.Reference).IsUnique();
-        b.HasIndex(x => new { x.BuyerKey, x.BuyerOrderNumber }).IsUnique();
-        b.HasIndex(x => new { x.Status, x.DeliveryDate });
+        // A buyer's PO number is unique within a factory (two tenants may share one).
+        b.HasIndex(x => new { x.FactoryId, x.BuyerKey, x.BuyerOrderNumber }).IsUnique();
+        b.HasIndex(x => new { x.FactoryId, x.Status, x.DeliveryDate });
         b.HasIndex(x => x.ProductionOrderId);
+        b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<ProductionOrder>().WithMany().HasForeignKey(x => x.ProductionOrderId).OnDelete(DeleteBehavior.SetNull);
     }
 }

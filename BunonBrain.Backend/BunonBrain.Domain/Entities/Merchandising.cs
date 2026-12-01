@@ -19,6 +19,8 @@ public enum MerchOrderStatus { Active, Shipped, Closed, Cancelled }
 public class MerchOrder
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>The factory the order belongs to; every read and write is limited to the caller's factories.</summary>
+    public Guid FactoryId { get; set; }
     /// <summary>Human-readable, e.g. <c>MO-20261027-1A2B3C4D</c>.</summary>
     public string Reference { get; set; } = default!;
     public string Buyer { get; set; } = default!;

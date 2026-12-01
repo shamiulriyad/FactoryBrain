@@ -1,3 +1,4 @@
+using BunonBrain.Application.Access;
 using System.Globalization;
 using System.Text.Json;
 using BunonBrain.Application.Abstractions;
@@ -30,8 +31,32 @@ internal static class MerchSupport
     /// <summary>Audit actor for work done by the background worker.</summary>
     public static readonly AuditActor SystemActor = new(null, "system:merch-worker", "System");
 
-    public static AuditLogEntry Audit(AuditActor actor, string? traceId, string action, Guid orderId, string? from, string? to, string? reason) =>
-        ProductionSupport.Audit(actor, traceId, action, EntityType, orderId.ToString(), from, to, reason);
+    public static AuditLogEntry Audit(AuditActor actor, string? traceId, string action, Guid orderId, string? from, string? to, string? reason, Guid? factoryId = null)
+    {
+        var entry = ProductionSupport.Audit(actor, traceId, action, EntityType, orderId.ToString(), from, to, reason);
+        entry.FactoryId = factoryId;
+        return entry;
+    }
+
+    /// <summary>
+    /// Buyer orders the caller may reach: every factory for a platform caller,
+    /// else only their own factories; optionally one factory.
+    /// </summary>
+    public static IQueryable<MerchOrder> Visible(BunonBrainDbContext db, AccessContext caller, Guid? factoryId = null)
+    {
+        var q = db.MerchOrders.AsNoTracking();
+        if (factoryId is { } f) q = q.Where(o => o.FactoryId == f);
+        if (caller.IsPlatform) return q;
+        var ids = caller.FactoryIds.ToList();
+        return q.Where(o => ids.Contains(o.FactoryId));
+    }
+
+    /// <summary>Whether the caller may reach this order's factory.</summary>
+    public static Task<bool> CanReachOrderAsync(BunonBrainDbContext db, AccessContext caller, Guid orderId, CancellationToken ct) =>
+        Visible(db, caller).AnyAsync(o => o.Id == orderId, ct);
+
+    /// <summary>A factory filter the caller can't use (it answers 404, like a record out of scope).</summary>
+    public static bool OutOfScope(AccessContext caller, Guid? factoryId) => factoryId is { } f && !caller.CanAccessFactory(f);
 
     /// <summary>Serialises merchandising writes to one order (conflict detection, confirmation, resolution) for the transaction.</summary>
     public static Task LockOrderAsync(BunonBrainDbContext db, Guid orderId, CancellationToken ct) =>

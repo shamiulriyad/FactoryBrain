@@ -736,7 +736,7 @@ public sealed class DemoSeeder
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<BunonBrainDbContext>();
         var merch = sp.GetRequiredService<IMerchOrderService>();
-        var actor = AccessContext.FromSnapshot((await sp.GetRequiredService<IAccessSnapshotLoader>().LoadAsync(DemoIdentities.ForRole(SystemRoles.Merchandiser)!.UserId, ct))!).Actor;
+        var merchandiser = AccessContext.FromSnapshot((await sp.GetRequiredService<IAccessSnapshotLoader>().LoadAsync(DemoIdentities.ForRole(SystemRoles.Merchandiser)!.UserId, ct))!);
         var rows = new (string Buyer, string Po, string Style, string Desc, int Qty, int Due, double Price, string Dest, string Prod)[]
         {
             ("H&M", "HM-778124", "BBD-TS-101", "Men's basic crew-neck T-shirt", 24000, 38, 2.85, "Hamburg, DE", "BBD-PO-24117"),
@@ -755,14 +755,14 @@ public sealed class DemoSeeder
                     var done = due < _today;
                     return new { name = m.Name, dueDate = due.ToString("yyyy-MM-dd"), status = done ? "done" : "pending", completedOn = done ? due.ToString("yyyy-MM-dd") : null };
                 }).ToArray();
-            Ok(await merch.CreateAsync(J<Application.Dtos.Merchandising.MerchOrderWrite>(new
+            Ok(await merch.CreateAsync(merchandiser, J<Application.Dtos.Merchandising.MerchOrderWrite>(new
             {
                 buyer = r.Buyer, buyerOrderNumber = r.Po, styleRef = r.Style, productDescription = r.Desc, quantity = r.Qty, unit = "pcs",
                 deliveryDate = D(r.Due), currency = "USD", unitPrice = r.Price, destination = r.Dest,
                 requiredDocumentTypes = new[] { "purchase_order", "tech_pack", "measurement_sheet" },
                 productionOrderId = prod.Orders.TryGetValue(r.Prod, out var po) ? po : (Guid?)null,
                 notes = $"{r.Buyer} order {r.Po}", milestones,
-            }), actor, null, ct), $"merch {r.Po}");
+            }), null, ct), $"merch {r.Po}");
         }
     }
 

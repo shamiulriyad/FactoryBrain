@@ -26,6 +26,7 @@ import { OrderFormModal } from "@/components/merchandising/forms";
 import { useOnDataChanged, useResource } from "@/lib/useResource";
 import { errorMessage } from "@/lib/api";
 import { useAuthStore, can } from "@/lib/auth";
+import { useMyFactories } from "@/components/workers/shared";
 import { P } from "@/lib/access";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -52,6 +53,10 @@ export default function MerchandisingPage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [registering, setRegistering] = useState(false);
   const config = useMerchConfig();
+  // Orders belong to a factory: people with several factories filter by one ("" = all of theirs).
+  const { factories } = useMyFactories();
+  const [factoryId, setFactoryId] = useState("");
+  const several = (factories?.length ?? 0) > 1;
 
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
@@ -72,9 +77,17 @@ export default function MerchandisingPage() {
         eyebrow="Operations"
         title="Merchandising"
         description="Buyer orders, their documents and milestones. Values read from documents are checked against their source text and only become order data when a merchandiser confirms them."
-        actions={operator && (
-          <Button variant="primary" iconLeft={<PlusCircle size={14} />} onClick={() => setRegistering(true)} data-testid="merch-register">Register order</Button>
-        )}
+        actions={<>
+          {several && (
+            <FilterSelect label="Factory" value={factoryId} onChange={setFactoryId} testId="merch-factory">
+              <option value="">All my factories</option>
+              {factories!.map((f) => <option key={f.id} value={f.id}>{f.code} · {f.name}</option>)}
+            </FilterSelect>
+          )}
+          {operator && (
+            <Button variant="primary" iconLeft={<PlusCircle size={14} />} onClick={() => setRegistering(true)} data-testid="merch-register">Register order</Button>
+          )}
+        </>}
       />
       {config.data && <ExtractionNotice extraction={config.data.extraction} className="mt-3" />}
       {config.error && !config.data && (
@@ -94,11 +107,12 @@ export default function MerchandisingPage() {
         ]}
       />
       <div className="mt-4" role="tabpanel">
-        {tab === "overview" && <Overview />}
-        {tab === "orders" && <OrdersList operator={operator} onRegister={() => setRegistering(true)} />}
-        {tab === "documents" && <DocumentsList />}
+        {tab === "overview" && <Overview factoryId={factoryId} />}
+        {tab === "orders" && <OrdersList factoryId={factoryId} operator={operator} onRegister={() => setRegistering(true)} />}
+        {tab === "documents" && <DocumentsList factoryId={factoryId} />}
       </div>
       <OrderFormModal open={registering} onClose={() => setRegistering(false)} config={config.data}
+        factories={factories ?? []} factoryId={factoryId}
         onSaved={(d) => router.push(`/app/merchandising/orders/${d.order.id}`)} />
     </div>
   );
@@ -106,8 +120,8 @@ export default function MerchandisingPage() {
 
 // ── Overview ────────────────────────────────────────────────────────────────
 
-function Overview() {
-  const res = useResource<MerchOverview>(merchPaths.overview, { pollMs: 15_000 });
+function Overview({ factoryId }: { factoryId: string }) {
+  const res = useResource<MerchOverview>(merchPaths.overview(factoryId || undefined), { pollMs: 15_000 });
   useOnDataChanged(() => void res.reload());
   const o = res.data;
   if (res.loading) return <SkeletonRows rows={5} rowHeight="h-20" />;
@@ -168,7 +182,7 @@ const ATTENTION_LABEL: Record<string, string> = {
   needs_review: "Documents to review", conflicts: "Open conflicts", overdue: "Overdue", missing_documents: "Missing documents", failed: "Failed processing"
 };
 
-function OrdersList({ operator, onRegister }: { operator: boolean; onRegister: () => void }) {
+function OrdersList({ factoryId, operator, onRegister }: { factoryId: string; operator: boolean; onRegister: () => void }) {
   const [filters, setFilters] = useState<MerchOrderFilters>({ page: 1, pageSize: PAGE_SIZE, status: "active" });
   const [search, setSearch] = useState("");
   const [buyer, setBuyer] = useState("");
@@ -176,7 +190,7 @@ function OrdersList({ operator, onRegister }: { operator: boolean; onRegister: (
     const t = setTimeout(() => setFilters((f) => (f.q === search && f.buyer === buyer ? f : { ...f, q: search, buyer, page: 1 })), 300);
     return () => clearTimeout(t);
   }, [search, buyer]);
-  const path = useMemo(() => merchPaths.orders(filters), [filters]);
+  const path = useMemo(() => merchPaths.orders({ ...filters, factoryId: factoryId || undefined }), [filters, factoryId]);
   const res = useResource<Paged<MerchOrderListItem>>(path);
   useOnDataChanged(() => void res.reload());
   const data = res.data;
@@ -287,7 +301,7 @@ const DOC_TYPE_LABEL: Record<string, string> = {
   purchase_order: "Purchase order", tech_pack: "Tech pack", measurement_sheet: "Measurement sheet", buyer_instruction: "Buyer instruction", other: "Other"
 };
 
-function DocumentsList() {
+function DocumentsList({ factoryId }: { factoryId: string }) {
   const [filters, setFilters] = useState<{ q?: string; status?: string; type?: string; page: number; pageSize: number }>({ page: 1, pageSize: PAGE_SIZE });
   const [search, setSearch] = useState("");
   useEffect(() => {
@@ -295,7 +309,7 @@ function DocumentsList() {
     return () => clearTimeout(t);
   }, [search]);
   const [poll, setPoll] = useState(false);
-  const res = useResource<Paged<MerchDocumentListItem>>(merchPaths.documents(filters), { pollMs: poll ? 4000 : undefined });
+  const res = useResource<Paged<MerchDocumentListItem>>(merchPaths.documents({ ...filters, factoryId: factoryId || undefined }), { pollMs: poll ? 4000 : undefined });
   useOnDataChanged(() => void res.reload());
   const data = res.data;
   useEffect(() => setPoll(!!data?.items.some((d) => d.currentVersion && isInProgress(d.currentVersion.status))), [data]);

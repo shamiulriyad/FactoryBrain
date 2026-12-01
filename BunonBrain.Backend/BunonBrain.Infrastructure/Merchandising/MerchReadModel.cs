@@ -42,7 +42,7 @@ internal sealed class MerchReadModel
     public static MerchOrderDto ToDto(MerchOrder o)
     {
         var rows = MerchFields.ParseBreakdown(o.BreakdownJson);
-        return new MerchOrderDto(o.Id, o.Reference, o.Buyer, o.BuyerOrderNumber, o.StyleRef, o.ProductDescription, o.Quantity, o.Unit,
+        return new MerchOrderDto(o.Id, o.FactoryId, o.Reference, o.Buyer, o.BuyerOrderNumber, o.StyleRef, o.ProductDescription, o.Quantity, o.Unit,
             o.DeliveryDate is { } d ? MerchWire.Date(d) : null, o.Currency, o.UnitPrice, o.Destination,
             rows?.Select(r => new BreakdownRowDto(r.Color, r.Size, r.Quantity)).ToList(), rows is null ? null : MerchFields.BreakdownTotal(rows),
             o.RequiredDocumentTypes, o.ProductionOrderId, MerchWire.OrderStatus(o.Status), o.Notes, o.CreatedAt, o.CreatedByEmail, o.UpdatedAt, o.Version);

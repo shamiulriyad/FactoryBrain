@@ -975,7 +975,7 @@ public sealed class DocumentService : IDocumentService
             }
             case "merch_order":
             {
-                var o = await _db.MerchOrders.AsNoTracking().Where(x => x.BuyerOrderNumber.ToUpper() == upper || x.Reference == upper).OrderByDescending(x => x.UpdatedAt).FirstOrDefaultAsync(ct);
+                var o = await _db.MerchOrders.AsNoTracking().Where(x => x.FactoryId == factoryId && (x.BuyerOrderNumber.ToUpper() == upper || x.Reference == upper)).OrderByDescending(x => x.UpdatedAt).FirstOrDefaultAsync(ct);
                 if (o is null) return new DocLookupResult(lookup, key, false, null, $"No buyer order with PO {key}.");
                 var v = new JsonObject
                 {

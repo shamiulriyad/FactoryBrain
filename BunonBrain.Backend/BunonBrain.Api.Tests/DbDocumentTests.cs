@@ -414,6 +414,81 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
+    {
+        var (f, _) = await NewFactory();
+        var commercial = await NewPerson(R.CommercialOfficer, f);
+        var controller = await NewPerson(R.DocumentController, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var lcNo = $"LC-{Guid.NewGuid():N}"[..12];
+
+        async Task<Reply> Create(string type, object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", commercial.Token, new { factoryId = f, typeCode = type, mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+        async Task Approve(Reply r, bool review = false)
+        {
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", commercial.Token, new { }));
+            if (review) Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/verify", controller.Token, new { }));
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+        }
+
+        // An export LC for USD 10,000 ± 5 %, no partial shipment, latest shipment two days ago.
+        var lc = await Create("commercial.export_lc", new
+        {
+            lcNumber = lcNo, issueDate = Iso(today.AddDays(-30)), buyer = "Nordic Wear AB", issuingBank = "Nordea", currency = "USD", lcValue = 10000, tolerancePct = 5,
+            latestShipmentDate = Iso(today.AddDays(-2)), expiryDate = Iso(today.AddDays(20)), presentationDays = 21, partialShipment = "NOT_ALLOWED",
+        });
+        Assert.Equal(10500m, lc.Body.GetProperty("data").GetProperty("maxValue").GetDecimal());
+        Assert.Contains("shipment_date_passed", Codes(lc, "warnings"));
+        await Approve(lc);
+
+        // Invoices drawing on it: currency and value beyond the tolerance are flagged.
+        var inv1No = $"INV-{Guid.NewGuid():N}"[..14];
+        var inv1 = await Create("commercial.invoice", new { invoiceNo = inv1No, invoiceDate = Iso(today), buyer = "Nordic Wear AB", poNumber = "PO-1", currency = "EUR", lcNumber = lcNo,
+            lines = new[] { new { description = "Tee", quantity = 2000, unitPrice = 5.5 } } });
+        Assert.Contains("currency_mismatch", Codes(inv1, "warnings"));
+        Assert.Contains("over_lc_value", Codes(inv1, "warnings"));
+        await Approve(inv1, review: true);
+        var inv2 = await Create("commercial.invoice", new { invoiceNo = $"INV-{Guid.NewGuid():N}"[..14], invoiceDate = Iso(today), buyer = "Nordic Wear AB", poNumber = "PO-1", currency = "USD", lcNumber = lcNo,
+            lines = new[] { new { description = "Tee", quantity = 10, unitPrice = 5 } } });
+
+        // A shipment after the latest shipment date, and a second invoice where partial shipment is forbidden.
+        var ship = await Create("commercial.shipment", new { invoiceNo = inv1No, packingListNo = "PL-1", mode = "SEA", blNumber = $"BL-{Guid.NewGuid():N}"[..12], etd = Iso(today.AddDays(-1)) });
+        Assert.Contains("late_shipment", Codes(ship, "warnings"));
+        Assert.Contains("partial_shipment_not_allowed", Codes(ship, "warnings"));
+
+        // Back-to-back LCs above 75 % of the master LC.
+        var btb = await Create("commercial.btb_lc", new { btbLcNumber = $"BTB-{Guid.NewGuid():N}"[..13], masterLcNumber = lcNo, openingDate = Iso(today), supplier = "ABC Textiles",
+            bank = "City Bank", currency = "USD", value = 8000 });
+        Assert.Contains("btb_over_limit", Codes(btb, "warnings"));
+        await Approve(btb);
+
+        // Bank submission: the bank's discrepancies and a short realization.
+        var sub = await Create("commercial.bank_submission", new { invoiceNo = inv1No, bank = "City Bank", submittedOn = Iso(today), currency = "USD", billValue = 11000,
+            discrepancies = "Late shipment", realizedOn = Iso(today), realizedAmount = 9000 });
+        Assert.Equal(2000m, sub.Body.GetProperty("data").GetProperty("shortfall").GetDecimal());
+        Assert.Contains("bank_discrepancy", Codes(sub, "warnings"));
+        Assert.Contains("short_realization", Codes(sub, "warnings"));
+        await Approve(sub);
+
+        // The LC position adds up the approved documents.
+        var pos = await Send(HttpMethod.Post, "/api/documents", commercial.Token, new { factoryId = f, typeCode = "commercial.lc_position", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, pos);
+        var row = pos.Body.GetProperty("data").GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("lcNumber").GetString() == lcNo);
+        Assert.Equal(11000m, row.GetProperty("invoiced").GetDecimal());
+        Assert.Equal(8000m, row.GetProperty("btbOpened").GetDecimal());
+        Assert.Equal(80m, row.GetProperty("btbPct").GetDecimal());
+        Assert.Equal(2000m, row.GetProperty("outstanding").GetDecimal());
+        Assert.Equal("FULLY DRAWN", row.GetProperty("status").GetString());
+        _ = inv2;
+    }
+
+    [DockerFact]
     public async Task High_risk_documents_are_verified_then_approved_by_different_people_and_rejections_need_a_reason()
     {
         var (f, _) = await NewFactory();

@@ -55,6 +55,7 @@ public sealed class DocumentGenerators
             "procurement.delivery_status" => await DeliveryStatusAsync(factoryId, to, ct),
             "compliance.expiry_register" => await ExpiryRegisterAsync(factoryId, to, ct),
             "store.gate_register" => await GateRegisterAsync(factoryId, to, ct),
+            "commercial.lc_position" => await LcPositionAsync(factoryId, to, ct),
             _ => throw new InvalidOperationException($"No generator for {type.Code}."),
         };
     }
@@ -424,6 +425,46 @@ public sealed class DocumentGenerators
     }
 
     // ── Store ───────────────────────────────────────────────────────────────
+
+    // ── Commercial: LC position ─────────────────────────────────────────────
+
+    private async Task<GeneratedContent> LcPositionAsync(Guid factoryId, DateOnly day, CancellationToken ct)
+    {
+        static string Key(string? s) => (s ?? "").Trim().ToUpperInvariant();
+        var lcs = (await ApprovedDataAsync(factoryId, "commercial.export_lc", ct))
+            .Where(l => DocJson.Date(l.Data["issueDate"]) is not { } i || i <= day).ToList();
+        var invoices = await ApprovedDataAsync(factoryId, "commercial.invoice", ct);
+        var btbs = await ApprovedDataAsync(factoryId, "commercial.btb_lc", ct);
+        var subs = await ApprovedDataAsync(factoryId, "commercial.bank_submission", ct);
+        var arr = new JsonArray();
+        var expired = 0;
+        foreach (var (reference, d) in lcs.OrderBy(l => DocJson.Date(l.Data["expiryDate"]) ?? DateOnly.MaxValue))
+        {
+            var no = Key(DocJson.Str(d["lcNumber"]));
+            var value = DocJson.Dec(d["lcValue"]) ?? 0;
+            var invoiced = invoices.Where(x => Key(DocJson.Str(x.Data["lcNumber"])) == no).Sum(x => DocJson.Dec(x.Data["totalAmount"]) ?? 0);
+            var btb = btbs.Where(x => Key(DocJson.Str(x.Data["masterLcNumber"])) == no).Sum(x => DocJson.Dec(x.Data["value"]) ?? 0);
+            var lcSubs = subs.Where(x => Key(DocJson.Str(x.Data["lcNumber"])) == no
+                || invoices.Any(i => Key(DocJson.Str(i.Data["lcNumber"])) == no && Key(DocJson.Str(i.Data["invoiceNo"])) == Key(DocJson.Str(x.Data["invoiceNo"])))).ToList();
+            var submitted = lcSubs.Sum(x => DocJson.Dec(x.Data["billValue"]) ?? 0);
+            var realized = lcSubs.Sum(x => DocJson.Dec(x.Data["realizedAmount"]) ?? 0);
+            var exp = DocJson.Date(d["expiryDate"]);
+            var status = invoiced >= value && value > 0 ? "FULLY DRAWN" : exp is { } e && e < day ? "EXPIRED" : "OPEN";
+            if (status == "EXPIRED") expired++;
+            arr.Add(new JsonObject
+            {
+                ["lcNumber"] = DocJson.Str(d["lcNumber"]), ["buyer"] = DocJson.Str(d["buyer"]), ["currency"] = DocJson.Str(d["currency"]),
+                ["lcValue"] = value, ["invoiced"] = invoiced, ["btbOpened"] = btb, ["btbPct"] = value > 0 ? Math.Round(btb / value * 100, 1) : null,
+                ["submitted"] = submitted, ["realized"] = realized, ["outstanding"] = Math.Max(0, submitted - realized),
+                ["expiryDate"] = exp?.ToString("yyyy-MM-dd", Inv), ["status"] = status,
+            });
+
+        }
+        var data = new JsonObject { ["lcs"] = lcs.Count, ["expired"] = expired, ["rows"] = arr };
+        var gaps = new List<DocumentIssue>();
+        if (lcs.Count == 0) gaps.Add(new DocumentIssue("rows", "no_export_lcs", "No approved export LC up to this day."));
+        return new GeneratedContent(data, gaps, lcs.Count > 0);
+    }
 
     // ── Store: gate ─────────────────────────────────────────────────────────
 

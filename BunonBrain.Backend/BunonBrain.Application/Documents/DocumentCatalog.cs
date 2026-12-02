@@ -562,6 +562,73 @@ public static class DocumentCatalog
                 D("etd", "ETD", true), D("eta", "ETA"), T("forwarder", "Forwarder"), Remarks,
             }),
 
+        new("commercial.export_lc", "Export LC (Master LC)", DocumentCategories.Commercial,
+            "The buyer's export letter of credit: value with tolerance, latest shipment and expiry dates and the presentation period. Invoices, shipments, back-to-back LCs and bank submissions quoting it are checked against it.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "lcNumber",
+            Keywords: new[] { "letter of credit", "export lc", "master lc", "documentary credit", "l/c no" },
+            Fields: new[]
+            {
+                T("lcNumber", "LC number", true), D("issueDate", "Issue date", true), T("buyer", "Buyer / applicant", true), T("issuingBank", "Issuing bank", true),
+                T("advisingBank", "Advising / negotiating bank"), T("currency", "Currency", true), N("lcValue", "LC value", true), N("tolerancePct", "Tolerance ±%"),
+                D("latestShipmentDate", "Latest shipment date", true), D("expiryDate", "Expiry date", true), I("presentationDays", "Presentation period (days)"),
+                S("partialShipment", "Partial shipment", false, "ALLOWED", "NOT_ALLOWED"), S("transhipment", "Transhipment", false, "ALLOWED", "NOT_ALLOWED"),
+                T("portOfLoading", "Port of loading"), T("portOfDischarge", "Port of discharge"), T("buyerPoNumbers", "Buyer POs covered"),
+                C("maxValue", "Value with tolerance"), Remarks,
+            }),
+        new("commercial.btb_lc", "Back-to-Back LC", DocumentCategories.Commercial,
+            "An import LC opened to a supplier against a master export LC. All back-to-back LCs of a master LC above 75 % of its value, and a value above the supplier's PI, are warned.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "btbLcNumber",
+            Keywords: new[] { "back to back", "back-to-back", "btb lc", "import lc" },
+            Fields: new[]
+            {
+                T("btbLcNumber", "BTB LC number", true), T("masterLcNumber", "Master LC number", true), D("openingDate", "Opening date", true),
+                T("supplier", "Supplier / beneficiary", true), T("bank", "Opening bank", true), T("piNumber", "Supplier PI number"),
+                T("currency", "Currency", true), N("value", "LC value", true), I("maturityDays", "Usance / maturity (days)"), D("expiryDate", "Expiry date"), Remarks,
+            }),
+        new("commercial.ud", "Utilization Declaration (UD / UP)", DocumentCategories.Commercial,
+            "The BGMEA utilization declaration (or permission) of a master LC: garments to export and the imported materials used, with the back-to-back LC of each.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "udNumber",
+            Keywords: new[] { "utilization declaration", "utilization permission", "ud no", "up no", "bgmea" },
+            Fields: new[]
+            {
+                T("udNumber", "UD / UP number", true), D("udDate", "Date", true), S("kind", "Kind", true, "UD", "UP"), T("masterLcNumber", "Master LC number", true),
+                T("bgmeaReference", "BGMEA reference"), I("garmentQuantity", "Garments to export (pcs)", true),
+                Tbl("materials", "Imported materials", false, T("material", "Material", true), T("unit", "Unit", true), N("quantity", "Quantity", true), T("btbLcNumber", "BTB LC")),
+                Remarks,
+            }),
+        new("commercial.exp", "EXP Form", DocumentCategories.Commercial,
+            "The Bangladesh Bank export form of a shipment; its value and currency are checked against the commercial invoice.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "expNumber",
+            Keywords: new[] { "exp form", "exp no", "export permit" },
+            Fields: new[]
+            {
+                T("expNumber", "EXP number", true), D("expDate", "EXP date", true), T("invoiceNo", "Invoice no.", true), T("lcNumber", "LC / contract number"),
+                T("currency", "Currency", true), N("invoiceValue", "Invoice value", true), T("bank", "Authorised dealer bank"), Remarks,
+            }),
+        new("commercial.bank_submission", "Bank Submission & Realization", DocumentCategories.Commercial,
+            "Export documents presented to the bank for an invoice and the proceeds realized: late presentation (after the LC's presentation period or expiry) and short realization are flagged.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "invoiceNo",
+            Keywords: new[] { "bank submission", "document submission", "realization", "proceeds realized", "fdbc" },
+            Fields: new[]
+            {
+                T("invoiceNo", "Invoice no.", true), T("lcNumber", "LC number"), T("bank", "Bank", true), D("submittedOn", "Submitted on", true),
+                T("bankReference", "Bank reference (FDBC no.)"), T("currency", "Currency", true), N("billValue", "Bill value", true),
+                A("discrepancies", "Discrepancies noted by the bank"), D("realizedOn", "Realized on"), N("realizedAmount", "Realized amount"),
+                C("shortfall", "Short realized"), C("daysToRealize", "Days to realize", FieldKind.Integer), Remarks,
+            }),
+        new("commercial.lc_position", "LC Position", DocumentCategories.Commercial,
+            "Every approved export LC on a day: value with tolerance, invoiced against it, back-to-back LCs opened (and their share of the LC value), presented to the bank, realized and outstanding, from the approved commercial documents.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "lc position", "lc status", "btb utilization" },
+            Fields: new[]
+            {
+                C("lcs", "Export LCs", FieldKind.Integer), C("expired", "Expired with value undrawn", FieldKind.Integer),
+                GTbl("rows", "Export LCs", CT("lcNumber", "LC"), CT("buyer", "Buyer"), CT("currency", "Cur."), C("lcValue", "LC value"), C("invoiced", "Invoiced"),
+                    C("btbOpened", "BTB opened"), C("btbPct", "BTB % of LC"), C("submitted", "Presented"), C("realized", "Realized"), C("outstanding", "Awaiting realization"),
+                    CT("expiryDate", "Expiry"), CT("status", "Status")),
+                Remarks,
+            }),
+
         // ── Devices ─────────────────────────────────────────────────────────
         // ── Procurement ──
         new("procurement.supplier_po", "Supplier Purchase Order", DocumentCategories.Procurement,

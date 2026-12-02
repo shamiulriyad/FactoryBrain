@@ -99,15 +99,21 @@ type OrderForm = {
 const COMMON_MILESTONES = ["Lab dip approval", "Fit sample approval", "PP sample approval", "Fabric in-house", "Trims in-house", "Cutting start", "Sewing start", "Final inspection", "Ex-factory"];
 
 /** Register a buyer order (no order given) or edit one. Typed values are recorded as manual and audited. */
-export function OrderFormModal({ open, onClose, order, config, onSaved }: {
+export function OrderFormModal({ open, onClose, order, config, onSaved, factories = [], factoryId = "" }: {
   open: boolean;
   onClose: () => void;
   order?: MerchOrder | null;
   config?: MerchConfig | null;
   onSaved: (d: MerchOrderDetail) => void;
+  /** The user's factories; a new order asks which one when there are several. */
+  factories?: { id: string; code: string; name: string }[];
+  /** Preselected factory for a new order ("" = none chosen yet). */
+  factoryId?: string;
 }) {
   const toast = useToast();
   const s = useSubmit();
+  const [factory, setFactory] = useState(factoryId);
+  useEffect(() => { if (open) setFactory(factoryId); }, [open, factoryId]);
   const empty: OrderForm = {
     buyer: "", buyerOrderNumber: "", styleRef: "", productDescription: "", quantity: "", unit: "", deliveryDate: "", destination: "", notes: "",
     status: "active", required: config?.defaultRequiredDocumentTypes ?? ["purchase_order", "tech_pack"], milestones: []
@@ -133,7 +139,8 @@ export function OrderFormModal({ open, onClose, order, config, onSaved }: {
         return createMerchOrder({
           buyer: f.buyer.trim(), buyerOrderNumber: f.buyerOrderNumber.trim(), styleRef: opt(f.styleRef), productDescription: opt(f.productDescription),
           quantity: f.quantity.trim() ? Number(f.quantity) : undefined, unit: opt(f.unit), deliveryDate: opt(f.deliveryDate), destination: opt(f.destination),
-          notes: opt(f.notes), requiredDocumentTypes: f.required, milestones: f.milestones.filter((m) => m.name.trim() || m.dueDate)
+          notes: opt(f.notes), requiredDocumentTypes: f.required, milestones: f.milestones.filter((m) => m.name.trim() || m.dueDate),
+          factoryId: factory || undefined
         });
       // Only changed fields are sent; an emptied field is cleared explicitly.
       const clear: string[] = [];
@@ -174,6 +181,16 @@ export function OrderFormModal({ open, onClose, order, config, onSaved }: {
       <form id="merch-order-form-el" onSubmit={submit} className="space-y-3">
         <FormError error={s.error} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {!order && factories.length > 1 && (
+            <Field label="Factory" error={s.fe("factoryId")} className="sm:col-span-2">
+              {(a) => (
+                <Select id={a.id} value={factory} onChange={(e) => setFactory(e.target.value)} required data-testid="merch-order-factory">
+                  <option value="">Choose the factory…</option>
+                  {factories.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+                </Select>
+              )}
+            </Field>
+          )}
           <Field label="Buyer" error={s.fe("buyer")}>
             {(a) => <Input id={a.id} value={f.buyer} onChange={set("buyer")} maxLength={120} required data-testid="merch-buyer" />}
           </Field>

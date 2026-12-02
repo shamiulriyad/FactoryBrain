@@ -282,6 +282,9 @@ public sealed class DocumentAutomationWorker : BackgroundService
             await notifier.NotifyAsync(users, factoryId, "document.missing", $"Missing: {m.TypeName} {m.Period}", m.Message, "/app/documents/monitor",
                 "document_type", m.TypeCode, $"missing:{factoryId}:{m.TypeCode}:{m.Period}", ct);
         }
+        // 4. Licenses and certificates about to expire or expired.
+        await LicenseRemindersAsync(db, notifier, factoryId, clock.Today(now), ct);
+
         foreach (var o in board.Items.Where(i => i.Kind == "OVERDUE_DECISION" && i.DocumentId is not null))
         {
             var doc = await db.FactoryDocuments.AsNoTracking().FirstAsync(d => d.Id == o.DocumentId, ct);
@@ -294,6 +297,30 @@ public sealed class DocumentAutomationWorker : BackgroundService
     }
 
     /// <summary>One schedule target: a type, its latest complete period and a scope (null line = factory).</summary>
+    /// <summary>
+    /// One notification per license and reminder step (30, 15, 7 days before, expired) to the people who keep
+    /// compliance documents and the ones who approve them, plus the factory's monitors. A renewed license replaces
+    /// the old one in the register, so the old one stops reminding.
+    /// </summary>
+    internal static async Task LicenseRemindersAsync(BunonBrainDbContext db, DocumentNotifier notifier, Guid factoryId, DateOnly today, CancellationToken ct)
+    {
+        var due = (await LicenseRegister.CurrentAsync(db, factoryId, today, ct)).Where(e => LicenseRegister.ReminderStep(e.DaysLeft) is not null).ToList();
+        if (due.Count == 0) return;
+        var users = (await notifier.ResponsibleAsync(factoryId, DocumentCategories.Compliance, null,
+                new[] { Permissions.DocumentsCreate, Permissions.DocumentsApprove, Permissions.DocumentsControl }, ct))
+            .Concat(await MonitorsAsync(db, factoryId, ct)).Distinct().ToList();
+        foreach (var e in due)
+        {
+            var step = LicenseRegister.ReminderStep(e.DaysLeft)!;
+            var title = step == "expired" ? $"Expired: {e.Name}" : $"{e.Name} expires in {e.DaysLeft} day(s)";
+            var body = step == "expired"
+                ? $"{e.Name}{(e.LicenseNo is null ? "" : $" ({e.LicenseNo})")} expired on {e.ExpiresOn:yyyy-MM-dd}. Renew it and record the new license."
+                : $"{e.Name}{(e.LicenseNo is null ? "" : $" ({e.LicenseNo})")} expires on {e.ExpiresOn:yyyy-MM-dd}. Start the renewal{(e.Responsible is null ? "" : $" ({e.Responsible})")}.";
+            await notifier.NotifyAsync(users, factoryId, "license.expiry", title, body, $"/app/documents/{e.DocumentId}",
+                "factory_document", e.DocumentId.ToString(), $"license:{e.DocumentId}:{step}", ct);
+        }
+    }
+
     internal sealed record ScheduleTarget(DocumentTypeDef Type, DateOnly From, DateOnly To, string? LineId, string? LineName);
 
     /// <summary>What is due now for a factory: every auto-generated type's latest complete period, for the factory or each active line.</summary>

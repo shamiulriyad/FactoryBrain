@@ -7,6 +7,7 @@ using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using R = BunonBrain.Application.Access.SystemRoles;
 
 namespace BunonBrain.Api.Tests;
 
@@ -88,6 +89,58 @@ public sealed class DbQcInspectionTests
     private static Task<string[]> AuditActions(DbApiFactory api, string id) =>
         Rag.WithDb(api, db => db.AuditLog.Where(a => a.EntityType == "qc_inspection" && a.EntityId == id)
             .OrderBy(a => a.Id).Select(a => a.Action).ToArrayAsync());
+
+    // ── Factory partition ──────────────────────────────────────────────────
+
+    [DockerFact]
+    public async Task Inspections_are_partitioned_by_factory()
+    {
+        var (f1, line1) = await TestAccess.NewFactory(Api, "Q");
+        var (f2, line2) = await TestAccess.NewFactory(Api, "Q");
+        using var q1 = await TestAccess.ClientIn(Api, R.QcOfficer, f1);
+        using var q2 = await TestAccess.ClientIn(Api, R.QcOfficer, f2);
+        using var admin = Rag.Client(Api, Roles.Admin);
+        var product = Unique("Iso");
+
+        // A registered line decides the factory.
+        var a = (await Created(q1, Form(TestImages.Png(8, 8), product, line: line1))).GetProperty("id").GetString()!;
+        var b = (await Created(q2, Form(TestImages.Png(9, 9), product, line: line2))).GetProperty("id").GetString()!;
+        Assert.Equal(f2, await Rag.WithDb(Api, db => db.QcInspections.Where(i => i.Id == Guid.Parse(b)).Select(i => i.FactoryId).SingleAsync()));
+
+        // Another factory's inspection is not found: detail, image, review, retry.
+        Assert.Equal(HttpStatusCode.NotFound, (await q1.GetAsync($"/api/qc/inspections/{b}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await q1.GetAsync($"/api/qc/inspections/{b}/image")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Review(q1, b, new { expectedVersion = 0, outcome = "pass", decisions = Array.Empty<object>() })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await q1.PostAsync($"/api/qc/inspections/{b}/retry", null)).StatusCode);
+
+        // Lists and the summary hold only the caller's factory; naming another factory answers 404.
+        using var mine = JsonDocument.Parse(await q1.GetStringAsync($"/api/qc/inspections?q={product}"));
+        Assert.Equal(1, mine.RootElement.GetProperty("total").GetInt32());
+        Assert.Equal(a, mine.RootElement.GetProperty("items")[0].GetProperty("id").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await q1.GetAsync($"/api/qc/inspections?factoryId={f2}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await q1.GetAsync($"/api/qc/summary?factoryId={f2}")).StatusCode);
+
+        // Another factory's registered line can't be used.
+        var (status, body, _) = await Submit(q1, Form(TestImages.Png(4, 4), product, line: line2));
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.True(body.GetProperty("errors").TryGetProperty("lineId", out _));
+
+        // A platform administrator sees both; without a registered line they must name the factory.
+        using var all = JsonDocument.Parse(await admin.GetStringAsync($"/api/qc/inspections?q={product}"));
+        Assert.Equal(2, all.RootElement.GetProperty("total").GetInt32());
+        (status, body, _) = await Submit(admin, Form(TestImages.Png(5, 5), product));
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.True(body.GetProperty("errors").TryGetProperty("factoryId", out _));
+
+        // Audit entries carry the factory.
+        Assert.Equal(new Guid?[] { f2 }, await Rag.WithDb(Api, db => db.AuditLog.AsNoTracking()
+            .Where(x => x.EntityId == b).Select(x => x.FactoryId).Distinct().ToListAsync()));
+
+        // The defect taxonomy is shared by every factory: a factory administrator can't change it.
+        using var factoryAdmin = await TestAccess.ClientIn(Api, R.FactoryAdmin, f1);
+        using var refused = await factoryAdmin.PostAsync("/api/qc/categories", Rag.Json(new { code = Unique("cat").ToLowerInvariant().Replace("-", "_"), name = Unique("Cat") }));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
 
     // ── Submission, analysis, persistence ───────────────────────────────────
 

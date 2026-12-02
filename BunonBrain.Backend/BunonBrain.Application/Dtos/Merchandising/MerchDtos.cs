@@ -24,7 +24,9 @@ public sealed record MerchOrderWrite(
     string? Notes,
     List<string>? ClearFields,
     List<MerchMilestoneWrite>? Milestones,
-    uint? ExpectedVersion);
+    uint? ExpectedVersion,
+    /// <summary>The factory of a new order; may be left out when the caller has exactly one. Ignored on update.</summary>
+    Guid? FactoryId = null);
 
 public sealed record MerchMilestoneWrite(string? Name, string? DueDate, string? Status, string? CompletedOn, string? Notes, uint? ExpectedVersion);
 
@@ -87,7 +89,7 @@ public sealed record MerchFieldSourceDto(
 public sealed record MerchFieldValueDto(string Key, string Label, string? Value, string Display, MerchFieldSourceDto? Source);
 
 public sealed record MerchOrderDto(
-    Guid Id, string Reference, string Buyer, string BuyerOrderNumber, string? StyleRef, string? ProductDescription,
+    Guid Id, Guid FactoryId, string Reference, string Buyer, string BuyerOrderNumber, string? StyleRef, string? ProductDescription,
     int? Quantity, string? Unit, string? DeliveryDate, string? Currency, decimal? UnitPrice, string? Destination,
     IReadOnlyList<BreakdownRowDto>? Breakdown, int? BreakdownTotal, IReadOnlyList<string> RequiredDocumentTypes,
     Guid? ProductionOrderId, string Status, string? Notes, DateTime CreatedAt, string CreatedByEmail, DateTime UpdatedAt, uint Version);
@@ -99,7 +101,7 @@ public sealed record MerchMilestoneDto(
 public sealed record MerchNextMilestoneDto(string Name, string DueDate, int DaysUntilDue);
 
 public sealed record MerchOrderListItem(
-    Guid Id, string Reference, string Buyer, string BuyerOrderNumber, string? StyleRef, int? Quantity, string? Unit,
+    Guid Id, Guid FactoryId, string Reference, string Buyer, string BuyerOrderNumber, string? StyleRef, int? Quantity, string? Unit,
     string? DeliveryDate, int? DaysToDelivery, string Status, int DocumentCount, int AwaitingReview, int FailedDocuments,
     int OpenConflicts, int OverdueMilestones, int MissingDocuments, MerchNextMilestoneDto? NextMilestone, DateTime UpdatedAt, uint Version);
 

@@ -6,6 +6,7 @@ using BunonBrain.Api.Middleware;
 using BunonBrain.Application.Abstractions.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using R = BunonBrain.Application.Access.SystemRoles;
 
 namespace BunonBrain.Api.Tests;
 
@@ -636,6 +637,65 @@ public sealed class DbMerchandisingTests
         Assert.DoesNotContain((await Ok(op, $"/api/merchandising/orders?attention=overdue&buyer={buyer}")).GetProperty("items").EnumerateArray(), i => Id(i) == orderId);
         var actions = await AuditActions(Api, orderId);
         Assert.Equal(new[] { "merch_order.created", "merch_milestone.created", "merch_milestone.updated" }, actions);
+    }
+
+    // ── Factory partition ──────────────────────────────────────────────────
+
+    [DockerFact]
+    public async Task Buyer_orders_are_partitioned_by_factory()
+    {
+        var (f1, _) = await TestAccess.NewFactory(Api, "M");
+        var (f2, _) = await TestAccess.NewFactory(Api, "M");
+        using var m1 = await TestAccess.ClientIn(Api, R.Merchandiser, f1);
+        using var m2 = await TestAccess.ClientIn(Api, R.Merchandiser, f2);
+        using var admin = Rag.Client(Api, Roles.Admin);
+        var po = Unique("PO");
+
+        // The same buyer PO can be registered in two factories; each lands in its creator's factory.
+        var first = (await CreateOrder(m1, po)).GetProperty("order");
+        var second = (await CreateOrder(m2, po)).GetProperty("order");
+        Assert.Equal(f1.ToString(), first.GetProperty("factoryId").GetString());
+        Assert.Equal(f2.ToString(), second.GetProperty("factoryId").GetString());
+        var o1 = Id(first);
+        var o2 = Id(second);
+        var v2 = Id(await Uploaded(m2, o2, PoText(po), "po.txt"));
+
+        // Another factory's order is not found: read, write, documents, milestones.
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Get, $"/api/merchandising/orders/{o2}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Put, $"/api/merchandising/orders/{o2}", new { notes = "x", expectedVersion = Ver(second) })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Post, $"/api/merchandising/orders/{o2}/milestones", new { name = "Ex-factory", dueDate = "2027-01-10" })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Upload(m1, $"/api/merchandising/orders/{o2}/documents", Form(TestDocuments.Text("x"), "x.txt"))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Get, $"/api/merchandising/versions/{v2}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Get, $"/api/merchandising/versions/{v2}/file")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Post, $"/api/merchandising/versions/{v2}/confirm", new { expectedVersion = 1 })).Status);
+
+        // Lists and the overview hold only the caller's factory; naming another factory answers 404.
+        var mine = await Ok(m1, $"/api/merchandising/orders?q={po}");
+        Assert.Equal(1, mine.GetProperty("total").GetInt32());
+        Assert.Equal(o1, Id(mine.GetProperty("items")[0]));
+        Assert.Equal(0, (await Ok(m1, "/api/merchandising/documents?pageSize=100")).GetProperty("items").EnumerateArray()
+            .Count(d => d.GetProperty("orderId").GetString() == o2));
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Get, $"/api/merchandising/orders?factoryId={f2}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Get, $"/api/merchandising/overview?factoryId={f2}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(m1, HttpMethod.Get, $"/api/merchandising/documents?factoryId={f2}")).Status);
+
+        // Nobody creates an order in a factory outside their access.
+        var (outside, outsideBody, _) = await Send(m1, HttpMethod.Post, "/api/merchandising/orders", new { buyer = "Nordic Wear AB", buyerOrderNumber = Unique("PO"), factoryId = f2 });
+        Assert.Equal(HttpStatusCode.BadRequest, outside);
+        Assert.True(outsideBody.GetProperty("errors").TryGetProperty("factoryId", out _));
+
+        // A platform administrator sees every factory, filters by one, and must say where a new order goes.
+        Assert.Equal(2, (await Ok(admin, $"/api/merchandising/orders?q={po}")).GetProperty("total").GetInt32());
+        Assert.Equal(1, (await Ok(admin, $"/api/merchandising/orders?q={po}&factoryId={f1}")).GetProperty("total").GetInt32());
+        var (noFactory, noFactoryBody, _) = await Send(admin, HttpMethod.Post, "/api/merchandising/orders", new { buyer = "Nordic Wear AB", buyerOrderNumber = Unique("PO") });
+        Assert.Equal(HttpStatusCode.BadRequest, noFactory);
+        Assert.True(noFactoryBody.GetProperty("errors").TryGetProperty("factoryId", out _));
+        await CreateOrder(admin, Unique("PO"), new { factoryId = f1 });
+
+        // Audit entries carry the order's factory, so factory-scoped auditors see them.
+        var factories = await Rag.WithDb(Api, db => db.AuditLog.AsNoTracking()
+            .Where(a => a.EntityId == o2).Select(a => a.FactoryId).Distinct().ToListAsync());
+        Assert.Equal(new Guid?[] { f2 }, factories);
     }
 
     [DockerFact]

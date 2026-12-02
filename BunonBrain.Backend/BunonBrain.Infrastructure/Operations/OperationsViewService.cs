@@ -33,10 +33,10 @@ public sealed class OperationsViewService : IOperationsViewService
     // Insights
     // ------------------------------------------------------------------
 
-    public async Task<InsightListResponse> InsightsAsync(string? agentId, string? risk, string? stage, int limit, CancellationToken ct)
+    public async Task<InsightListResponse> InsightsAsync(AccessContext caller, string? agentId, string? risk, string? stage, int limit, CancellationToken ct)
     {
         limit = Math.Clamp(limit, 1, MaxInsights);
-        var q = _db.Insights.AsNoTracking();
+        var q = BunonBrain.Infrastructure.Services.OpsScope.Insights(_db, caller);
         if (!string.IsNullOrWhiteSpace(agentId)) q = q.Where(i => i.AgentId == agentId);
         if (TryStage(stage, out var st)) q = q.Where(i => i.Stage == st);
         // The recommendation is an owned value; filter its risk in memory over a bounded window.
@@ -45,9 +45,9 @@ public sealed class OperationsViewService : IOperationsViewService
         return new InsightListResponse(rows.Count, rows.Take(limit).Select(ToDto).ToList());
     }
 
-    public async Task<InsightDto?> InsightAsync(string id, CancellationToken ct)
+    public async Task<InsightDto?> InsightAsync(AccessContext caller, string id, CancellationToken ct)
     {
-        var row = await _db.Insights.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct);
+        var row = await BunonBrain.Infrastructure.Services.OpsScope.Insights(_db, caller).FirstOrDefaultAsync(i => i.Id == id, ct);
         return row is null ? null : ToDto(row);
     }
 

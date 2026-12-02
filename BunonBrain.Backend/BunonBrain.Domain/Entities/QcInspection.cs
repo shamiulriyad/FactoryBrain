@@ -31,6 +31,8 @@ public enum QcInspectionOutcome { Pass, Rework, Reject }
 public class QcInspection
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>The factory the inspection belongs to; reads and writes are limited to the caller's factories.</summary>
+    public Guid FactoryId { get; set; }
     /// <summary>Human-readable reference, e.g. <c>QC-20261026-1A2B3C4D</c>. Unique.</summary>
     public string Reference { get; set; } = default!;
 

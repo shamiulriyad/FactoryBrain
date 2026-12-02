@@ -10,9 +10,11 @@ public sealed record Paged<T>(IReadOnlyList<T> Items, int Page, int PageSize, in
 
 // ── Setup (master data) ─────────────────────────────────────────────────────
 
-public sealed record ProductionLineDto(string Id, string Name, int Workstations, bool IsActive, uint Version, DateTime UpdatedAt);
+public sealed record ProductionLineDto(string Id, string Name, int Workstations, bool IsActive, uint Version, DateTime UpdatedAt, Guid? FactoryId = null);
 
-public sealed record ProductionLineWrite(string? Id, string? Name, int? Workstations, bool? IsActive, uint? ExpectedVersion);
+public sealed record ProductionLineWrite(string? Id, string? Name, int? Workstations, bool? IsActive, uint? ExpectedVersion,
+    /// <summary>The factory of a new line; may be left out when the caller has exactly one. Ignored on update.</summary>
+    Guid? FactoryId = null);
 
 public sealed record ShiftDto(
     string Code, string Name, string Start, string End, string? BreakStart, int BreakMinutes,
@@ -31,7 +33,8 @@ public sealed record StyleDto(
     /// <summary><c>approved</c>, <c>operation_bulletin</c> or <c>missing</c>.</summary>
     string SmvBasis, double OperationSmvTotal, bool IsActive, uint Version, IReadOnlyList<StyleOperationDto> Operations,
     string? GarmentCategory = null, string? Description = null, IReadOnlyList<string>? SizeRange = null, IReadOnlyList<string>? ColorVariants = null,
-    string? Complexity = null, IReadOnlyList<string>? QualityCheckpoints = null, IReadOnlyList<string>? RequiredMachineTypes = null);
+    string? Complexity = null, IReadOnlyList<string>? QualityCheckpoints = null, IReadOnlyList<string>? RequiredMachineTypes = null,
+    Guid? FactoryId = null);
 
 public sealed record StyleOperationWrite(Guid? Id, int Sequence, string? Name, double Smv, string? MachineType, IReadOnlyList<int>? Predecessors);
 
@@ -39,7 +42,9 @@ public sealed record StyleWrite(
     string? Code, string? Name, string? ProductType, double? ApprovedSmv, bool? ClearApprovedSmv, bool? IsActive,
     IReadOnlyList<StyleOperationWrite>? Operations, uint? ExpectedVersion,
     string? GarmentCategory = null, string? Description = null, IReadOnlyList<string>? SizeRange = null, IReadOnlyList<string>? ColorVariants = null,
-    string? Complexity = null, IReadOnlyList<string>? QualityCheckpoints = null);
+    string? Complexity = null, IReadOnlyList<string>? QualityCheckpoints = null,
+    /// <summary>The factory of a new style; may be left out when the caller has exactly one. Ignored on update.</summary>
+    Guid? FactoryId = null);
 
 public sealed record DataSourceStatus(string Source, string Status, string Description, int RecordsLast24h);
 

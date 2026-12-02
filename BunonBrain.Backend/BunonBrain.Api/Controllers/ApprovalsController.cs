@@ -37,7 +37,7 @@ public class ApprovalsController : ControllerBase
             {
                 ["status"] = new[] { "status must be one of: pending, approved, rejected, all" },
             }) { Status = StatusCodes.Status400BadRequest });
-        return Ok(await _svc.ListAsync(status ?? "pending", limit ?? 50, ct));
+        return Ok(await _svc.ListAsync(this.Caller(), status ?? "pending", limit ?? 50, ct));
     }
 
     [HttpPost("{id}/approve")]
@@ -52,7 +52,7 @@ public class ApprovalsController : ControllerBase
 
     private async Task<IActionResult> Decide(string id, bool approve, string? reason, CancellationToken ct)
     {
-        var result = await _svc.DecideAsync(id, approve, reason, Actor(User), TraceId(), ct);
+        var result = await _svc.DecideAsync(this.Caller(), id, approve, reason, Actor(User), TraceId(), ct);
         return result.Outcome switch
         {
             ApprovalDecisionOutcome.Ok => Ok(result.Approval),

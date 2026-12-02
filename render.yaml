@@ -132,8 +132,17 @@ services:
         value: Asia/Dhaka
       - key: SIMULATOR_ENABLED
         value: "false"
+      # Every 30 min: drafts the scheduled documents of the last complete period,
+      # reports missing daily documents and reminds overdue reviewers (DOCUMENTS.md §5).
+      # It never submits or approves anything.
       - key: DOCUMENT_AUTOMATION_ENABLED
-        value: "false"
+        value: "true"
+      # Reads the factory mailboxes (IMAP, read-only; nothing is ever sent) every
+      # INBOX_POLL_MINUTES. Mailbox passwords need AI_SETTINGS_ENCRYPTION_KEY.
+      - key: INBOX_POLLING_ENABLED
+        value: "true"
+      - key: INBOX_POLL_MINUTES
+        value: "5"
 
       # Interactive demo at /explore-demo (DEMO.md). Requests of a demo session use
       # DEMO_BUNONBRAIN_DB, a SEPARATE database that is reset daily; everything else

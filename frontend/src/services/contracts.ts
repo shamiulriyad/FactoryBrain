@@ -1209,7 +1209,7 @@ export type MerchFieldSourceInfo = {
 export type MerchFieldValue = { key: string; label: string; value?: string; display: string; source?: MerchFieldSourceInfo };
 
 export type MerchOrder = {
-  id: string; reference: string; buyer: string; buyerOrderNumber: string; styleRef?: string; productDescription?: string;
+  id: string; factoryId: string; reference: string; buyer: string; buyerOrderNumber: string; styleRef?: string; productDescription?: string;
   quantity?: number; unit?: string; deliveryDate?: string; currency?: string; unitPrice?: number; destination?: string;
   breakdown?: MerchBreakdownRow[]; breakdownTotal?: number; requiredDocumentTypes: MerchDocumentType[];
   productionOrderId?: string; status: MerchOrderStatus; notes?: string; createdAt: string; createdByEmail: string; updatedAt: string; version: number;
@@ -1221,7 +1221,7 @@ export type MerchMilestone = {
 };
 
 export type MerchOrderListItem = {
-  id: string; reference: string; buyer: string; buyerOrderNumber: string; styleRef?: string; quantity?: number; unit?: string;
+  id: string; factoryId: string; reference: string; buyer: string; buyerOrderNumber: string; styleRef?: string; quantity?: number; unit?: string;
   deliveryDate?: string; daysToDelivery?: number; status: MerchOrderStatus; documentCount: number; awaitingReview: number; failedDocuments: number;
   openConflicts: number; overdueMilestones: number; missingDocuments: number; nextMilestone?: { name: string; dueDate: string; daysUntilDue: number };
   updatedAt: string; version: number;
@@ -1326,6 +1326,8 @@ export type MerchConfirmRequest = {
 };
 
 export type MerchOrderWrite = {
+  /** The factory of a new order; may be left out when the user has exactly one. */
+  factoryId?: string;
   buyer?: string; buyerOrderNumber?: string; styleRef?: string; productDescription?: string; quantity?: number; unit?: string;
   deliveryDate?: string; currency?: string; unitPrice?: number; destination?: string; requiredDocumentTypes?: MerchDocumentType[];
   productionOrderId?: string; unlinkProductionOrder?: boolean; status?: MerchOrderStatus; notes?: string; clearFields?: string[];

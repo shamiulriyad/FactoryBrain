@@ -1,5 +1,6 @@
 using System.Globalization;
 using BunonBrain.Application.Abstractions;
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Merchandising;
 using BunonBrain.Application.Dtos.Production;
@@ -36,16 +37,18 @@ public sealed class MerchOrderService : IMerchOrderService
 
     // ── Overview ────────────────────────────────────────────────────────────
 
-    public async Task<MerchOverviewDto> OverviewAsync(CancellationToken ct)
+    public async Task<MerchResult<MerchOverviewDto>> OverviewAsync(AccessContext caller, Guid? factoryId, CancellationToken ct)
     {
+        if (MerchSupport.OutOfScope(caller, factoryId)) return MerchResult<MerchOverviewDto>.NotFound("factory_not_found");
         var today = _read.Today;
         var horizon = today.AddDays(DeadlineHorizonDays);
-        var active = _db.MerchOrders.AsNoTracking().Where(o => o.Status == MerchOrderStatus.Active);
+        var scope = MerchSupport.Visible(_db, caller, factoryId);
+        var active = scope.Where(o => o.Status == MerchOrderStatus.Active);
         var activeCount = await active.CountAsync(ct);
-        var currentVersions = _db.MerchDocumentVersions.AsNoTracking().Where(v => v.IsCurrent);
+        var currentVersions = _db.MerchDocumentVersions.AsNoTracking().Where(v => v.IsCurrent && scope.Any(o => o.Id == v.OrderId));
         var awaiting = await currentVersions.CountAsync(v => v.Status == MerchVersionStatus.NeedsReview, ct);
         var failed = await currentVersions.CountAsync(v => v.Status == MerchVersionStatus.Failed, ct);
-        var conflicts = await _db.MerchConflicts.AsNoTracking().CountAsync(c => c.Status == MerchConflictStatus.Open, ct);
+        var conflicts = await _db.MerchConflicts.AsNoTracking().CountAsync(c => c.Status == MerchConflictStatus.Open && scope.Any(o => o.Id == c.OrderId), ct);
         var overdue = await _db.MerchMilestones.AsNoTracking()
             .CountAsync(m => m.Status == MerchMilestoneStatus.Pending && m.DueDate < today && active.Any(o => o.Id == m.OrderId), ct);
 
@@ -71,15 +74,16 @@ public sealed class MerchOrderService : IMerchOrderService
             .Take(25).ToList();
 
         var reviewDocs = await _db.MerchDocuments.AsNoTracking()
-            .Where(d => _db.MerchDocumentVersions.Any(v => v.Id == d.CurrentVersionId && (v.Status == MerchVersionStatus.NeedsReview || v.Status == MerchVersionStatus.Failed)))
+            .Where(d => scope.Any(o => o.Id == d.OrderId)
+                && _db.MerchDocumentVersions.Any(v => v.Id == d.CurrentVersionId && (v.Status == MerchVersionStatus.NeedsReview || v.Status == MerchVersionStatus.Failed)))
             .OrderBy(d => d.UpdatedAt).Take(10).ToListAsync(ct);
-        var openConflicts = await _db.MerchConflicts.AsNoTracking().Where(c => c.Status == MerchConflictStatus.Open)
+        var openConflicts = await _db.MerchConflicts.AsNoTracking().Where(c => c.Status == MerchConflictStatus.Open && scope.Any(o => o.Id == c.OrderId))
             .OrderByDescending(c => c.DetectedAt).Take(10).ToListAsync(ct);
         var refs = await ReferencesAsync(openConflicts.Select(c => c.OrderId), ct);
 
-        return new MerchOverviewDto(activeCount, awaiting, conflicts, overdue, failed, missing, deadlines,
+        return MerchResult<MerchOverviewDto>.Ok(new MerchOverviewDto(activeCount, awaiting, conflicts, overdue, failed, missing, deadlines,
             await _read.DocumentItemsAsync(reviewDocs, ct), openConflicts.Select(c => MerchReadModel.ToDto(c, refs.GetValueOrDefault(c.OrderId, "?"))).ToList(),
-            _read.Extraction(), MerchWire.Date(today), DeadlineHorizonDays);
+            _read.Extraction(), MerchWire.Date(today), DeadlineHorizonDays));
     }
 
     private Task<Dictionary<Guid, string>> ReferencesAsync(IEnumerable<Guid> ids, CancellationToken ct)
@@ -90,8 +94,9 @@ public sealed class MerchOrderService : IMerchOrderService
 
     // ── List ────────────────────────────────────────────────────────────────
 
-    public async Task<MerchResult<Paged<MerchOrderListItem>>> ListAsync(MerchOrderQuery q, CancellationToken ct)
+    public async Task<MerchResult<Paged<MerchOrderListItem>>> ListAsync(AccessContext caller, MerchOrderQuery q, CancellationToken ct)
     {
+        if (MerchSupport.OutOfScope(caller, q.FactoryId)) return MerchResult<Paged<MerchOrderListItem>>.NotFound("factory_not_found");
         var errors = ProductionSupport.Errors();
         MerchOrderStatus? status = null;
         if (q.Status is not null)
@@ -110,7 +115,7 @@ public sealed class MerchOrderService : IMerchOrderService
         if (errors.Count > 0) return MerchResult<Paged<MerchOrderListItem>>.Invalid(errors);
 
         var today = _read.Today;
-        var query = _db.MerchOrders.AsNoTracking();
+        var query = MerchSupport.Visible(_db, caller, q.FactoryId);
         if (status is { } st) query = query.Where(o => o.Status == st);
         if (MerchSupport.Clean(q.Buyer) is { } buyer)
         {
@@ -170,7 +175,7 @@ public sealed class MerchOrderService : IMerchOrderService
             var types = docs.Where(d => d.OrderId == o.Id).Select(d => MerchWire.DocumentType(d.Type)).ToHashSet();
             var ms = pending.Where(m => m.OrderId == o.Id).ToList();
             var next = ms.FirstOrDefault(m => m.DueDate >= today) ?? ms.FirstOrDefault();
-            return new MerchOrderListItem(o.Id, o.Reference, o.Buyer, o.BuyerOrderNumber, o.StyleRef, o.Quantity, o.Unit,
+            return new MerchOrderListItem(o.Id, o.FactoryId, o.Reference, o.Buyer, o.BuyerOrderNumber, o.StyleRef, o.Quantity, o.Unit,
                 o.DeliveryDate is { } d ? MerchWire.Date(d) : null, o.DeliveryDate is { } dd ? dd.DayNumber - today.DayNumber : null,
                 MerchWire.OrderStatus(o.Status), docs.Count(x => x.OrderId == o.Id),
                 versions.Count(v => v.OrderId == o.Id && v.Status == MerchVersionStatus.NeedsReview),
@@ -193,7 +198,37 @@ public sealed class MerchOrderService : IMerchOrderService
         return orders.Where(o => o.RequiredDocumentTypes.Any(t => !present.Contains((o.Id, t)))).Select(o => o.Id).ToList();
     }
 
-    public Task<MerchOrderDetail?> GetAsync(Guid id, CancellationToken ct) => _read.OrderDetailAsync(id, ct);
+    public async Task<MerchOrderDetail?> GetAsync(AccessContext caller, Guid id, CancellationToken ct) =>
+        await MerchSupport.CanReachOrderAsync(_db, caller, id, ct) ? await _read.OrderDetailAsync(id, ct) : null;
+
+    /// <summary>
+    /// The factory of a new order: the one given (it must be in the caller's
+    /// scope and active), else the caller's only factory.
+    /// </summary>
+    private async Task<Guid?> ResolveFactoryAsync(AccessContext caller, Guid? requested, Dictionary<string, string[]> errors, CancellationToken ct)
+    {
+        if (requested is { } f)
+        {
+            if (!caller.CanAccessFactory(f) || !await _db.Factories.AnyAsync(x => x.Id == f && x.IsActive, ct))
+            {
+                errors.Add("factoryId", "The factory does not exist or is outside your access.");
+                return null;
+            }
+            return f;
+        }
+        if (!caller.IsPlatform && caller.FactoryIds.Count == 1) return caller.FactoryIds.First();
+        errors.Add("factoryId", "Choose the factory of the order.");
+        return null;
+    }
+
+    /// <summary>A linked production order must belong to the same factory as the buyer order.</summary>
+    private async Task CheckProductionOrderAsync(Guid? productionOrderId, Guid? factoryId, Dictionary<string, string[]> errors, CancellationToken ct)
+    {
+        if (productionOrderId is not { } pid || factoryId is not { } f) return;
+        var po = await _db.ProductionOrders.AsNoTracking().Where(p => p.Id == pid).Select(p => new { p.FactoryId }).FirstOrDefaultAsync(ct);
+        if (po is null || (po.FactoryId is { } pf && pf != f))
+            errors.Add("productionOrderId", "The production order does not exist in this factory.");
+    }
 
     // ── Create / update ─────────────────────────────────────────────────────
 
@@ -235,17 +270,18 @@ public sealed class MerchOrderService : IMerchOrderService
         if (b.Milestones is { Count: > 50 }) errors.Add("milestones", "At most 50 milestones per request.");
     }
 
-    public async Task<MerchResult<MerchOrderDetail>> CreateAsync(MerchOrderWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchOrderDetail>> CreateAsync(AccessContext caller, MerchOrderWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = ProductionSupport.Errors();
+        var factoryId = await ResolveFactoryAsync(caller, body.FactoryId, errors, ct);
         var today = _read.Today;
         if (string.IsNullOrWhiteSpace(body.Buyer)) errors.Add("buyer", "The buyer is required.");
         if (string.IsNullOrWhiteSpace(body.BuyerOrderNumber)) errors.Add("buyerOrderNumber", "The buyer's PO number is required.");
         var values = ReadFields(body, errors, today);
         ValidateCommon(body, errors);
         if (body.Status is not null && body.Status != "active") errors.Add("status", "A new order is active.");
-        if (body.ProductionOrderId is { } pid && !await _db.ProductionOrders.AnyAsync(p => p.Id == pid, ct))
-            errors.Add("productionOrderId", "The production order does not exist.");
+        await CheckProductionOrderAsync(body.ProductionOrderId, factoryId, errors, ct);
         var milestones = new List<MerchMilestone>();
         foreach (var (m, i) in (body.Milestones ?? new()).Select((m, i) => (m, i)))
             if (ParseMilestone(m, $"milestones[{i}]", errors, today, isNew: true) is { } parsed) milestones.Add(parsed);
@@ -253,14 +289,14 @@ public sealed class MerchOrderService : IMerchOrderService
 
         var buyer = values[MerchFields.Buyer]!;
         var number = values[MerchFields.OrderNumber]!;
-        if (await _db.MerchOrders.AnyAsync(o => o.BuyerKey == MerchSupport.BuyerKey(buyer) && o.BuyerOrderNumber == number, ct))
+        if (await _db.MerchOrders.AnyAsync(o => o.FactoryId == factoryId && o.BuyerKey == MerchSupport.BuyerKey(buyer) && o.BuyerOrderNumber == number, ct))
             return MerchResult<MerchOrderDetail>.Conflict("duplicate_order", $"{buyer} PO {number} is already registered.");
 
         var now = DateTime.UtcNow;
         var id = Guid.NewGuid();
         var order = new MerchOrder
         {
-            Id = id, Reference = ProductionSupport.NewReference("MO", id, now), Buyer = buyer, BuyerKey = MerchSupport.BuyerKey(buyer), BuyerOrderNumber = number,
+            Id = id, FactoryId = factoryId!.Value, Reference = ProductionSupport.NewReference("MO", id, now), Buyer = buyer, BuyerKey = MerchSupport.BuyerKey(buyer), BuyerOrderNumber = number,
             RequiredDocumentTypes = (body.RequiredDocumentTypes ?? DefaultRequiredDocuments.ToList()).Distinct().ToList(),
             ProductionOrderId = body.ProductionOrderId, Notes = MerchSupport.Clean(body.Notes),
             CreatedAt = now, UpdatedAt = now, CreatedByUserId = actor.UserId, CreatedByEmail = actor.Email,
@@ -281,7 +317,7 @@ public sealed class MerchOrderService : IMerchOrderService
             _db.MerchMilestones.Add(m);
         }
         _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_order.created", id, null, "active",
-            $"{order.Reference} · {Describe(order)} · {milestones.Count} milestone(s) · requires {string.Join(",", order.RequiredDocumentTypes)}"));
+            $"{order.Reference} · {Describe(order)} · {milestones.Count} milestone(s) · requires {string.Join(",", order.RequiredDocumentTypes)}", order.FactoryId));
         try { await _db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ProductionSupport.IsUniqueViolation(ex))
         {
@@ -290,8 +326,11 @@ public sealed class MerchOrderService : IMerchOrderService
         return MerchResult<MerchOrderDetail>.Created((await _read.OrderDetailAsync(id, ct))!);
     }
 
-    public async Task<MerchResult<MerchOrderDetail>> UpdateAsync(Guid id, MerchOrderWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchOrderDetail>> UpdateAsync(AccessContext caller, Guid id, MerchOrderWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        var factoryId = await MerchSupport.Visible(_db, caller).Where(o => o.Id == id).Select(o => (Guid?)o.FactoryId).FirstOrDefaultAsync(ct);
+        if (factoryId is null) return MerchResult<MerchOrderDetail>.NotFound("order_not_found");
         var errors = ProductionSupport.Errors();
         var today = _read.Today;
         if (body.ExpectedVersion is null) errors.Add("expectedVersion", "expectedVersion is required.");
@@ -311,8 +350,7 @@ public sealed class MerchOrderService : IMerchOrderService
             else if (k is MerchFields.Buyer or MerchFields.OrderNumber) errors.Add("clearFields", "The buyer and PO number can't be cleared.");
             else if (values.ContainsKey(k)) errors.Add("clearFields", $"{MerchFields.Get(k).Label} is both set and cleared.");
         }
-        if (body.ProductionOrderId is { } pid && !await _db.ProductionOrders.AnyAsync(p => p.Id == pid, ct))
-            errors.Add("productionOrderId", "The production order does not exist.");
+        await CheckProductionOrderAsync(body.ProductionOrderId, factoryId, errors, ct);
         if (errors.Count > 0) return MerchResult<MerchOrderDetail>.Invalid(errors);
 
         var strategy = _db.Database.CreateExecutionStrategy();
@@ -354,7 +392,7 @@ public sealed class MerchOrderService : IMerchOrderService
                 else if (body.ProductionOrderId is { } link) order.ProductionOrderId = link;
                 order.UpdatedAt = now;
                 _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_order.updated", id, fromStatus, MerchWire.OrderStatus(order.Status),
-                    $"changed [{string.Join(",", changed)}] · before: {before} · after: {Describe(order)}"));
+                    $"changed [{string.Join(",", changed)}] · before: {before} · after: {Describe(order)}", order.FactoryId));
                 try { await _db.SaveChangesAsync(ct); }
                 catch (DbUpdateConcurrencyException)
                 {
@@ -412,9 +450,11 @@ public sealed class MerchOrderService : IMerchOrderService
         };
     }
 
-    public async Task<MerchResult<MerchMilestoneDto>> AddMilestoneAsync(Guid orderId, MerchMilestoneWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchMilestoneDto>> AddMilestoneAsync(AccessContext caller, Guid orderId, MerchMilestoneWrite body, string? traceId, CancellationToken ct)
     {
-        if (!await _db.MerchOrders.AnyAsync(o => o.Id == orderId, ct)) return MerchResult<MerchMilestoneDto>.NotFound("order_not_found");
+        var actor = caller.Actor;
+        var factoryId = await MerchSupport.Visible(_db, caller).Where(o => o.Id == orderId).Select(o => (Guid?)o.FactoryId).FirstOrDefaultAsync(ct);
+        if (factoryId is null) return MerchResult<MerchMilestoneDto>.NotFound("order_not_found");
         var errors = ProductionSupport.Errors();
         var today = _read.Today;
         var m = ParseMilestone(body, "milestone", errors, today, isNew: true);
@@ -427,15 +467,18 @@ public sealed class MerchOrderService : IMerchOrderService
         m.CreatedByEmail = actor.Email;
         _db.MerchMilestones.Add(m);
         _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_milestone.created", orderId, null, MerchWire.MilestoneStatus(m.Status),
-            $"{m.Name} due {MerchWire.Date(m.DueDate)}"));
+            $"{m.Name} due {MerchWire.Date(m.DueDate)}", factoryId));
         await _db.SaveChangesAsync(ct);
         return MerchResult<MerchMilestoneDto>.Created(MerchReadModel.ToDto(m, today));
     }
 
-    public async Task<MerchResult<MerchMilestoneDto>> UpdateMilestoneAsync(Guid id, MerchMilestoneWrite body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchMilestoneDto>> UpdateMilestoneAsync(AccessContext caller, Guid id, MerchMilestoneWrite body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var m = await _db.MerchMilestones.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (m is null) return MerchResult<MerchMilestoneDto>.NotFound("milestone_not_found");
+        var factoryId = m is null ? null
+            : await MerchSupport.Visible(_db, caller).Where(o => o.Id == m.OrderId).Select(o => (Guid?)o.FactoryId).FirstOrDefaultAsync(ct);
+        if (m is null || factoryId is null) return MerchResult<MerchMilestoneDto>.NotFound("milestone_not_found");
         var errors = ProductionSupport.Errors();
         var today = _read.Today;
         if (body.ExpectedVersion is null) errors.Add("expectedVersion", "expectedVersion is required.");
@@ -457,7 +500,7 @@ public sealed class MerchOrderService : IMerchOrderService
         m.UpdatedAt = DateTime.UtcNow;
         m.UpdatedByEmail = actor.Email;
         _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_milestone.updated", m.OrderId, from, MerchWire.MilestoneStatus(m.Status),
-            $"before: {before} · after: {m.Name} due {MerchWire.Date(m.DueDate)}{(m.CompletedOn is { } c ? $" done {MerchWire.Date(c)}" : "")}"));
+            $"before: {before} · after: {m.Name} due {MerchWire.Date(m.DueDate)}{(m.CompletedOn is { } c ? $" done {MerchWire.Date(c)}" : "")}", factoryId));
         try { await _db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return MerchResult<MerchMilestoneDto>.Conflict("version_conflict", "The milestone changed since you loaded it. Reload and try again."); }
         return MerchResult<MerchMilestoneDto>.Ok(MerchReadModel.ToDto(m, today));
@@ -465,10 +508,11 @@ public sealed class MerchOrderService : IMerchOrderService
 
     // ── Conflict resolution ─────────────────────────────────────────────────
 
-    public async Task<MerchResult<MerchConflictDto>> ResolveConflictAsync(Guid id, MerchConflictResolution body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchConflictDto>> ResolveConflictAsync(AccessContext caller, Guid id, MerchConflictResolution body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var orderId = await _db.MerchConflicts.AsNoTracking().Where(c => c.Id == id).Select(c => (Guid?)c.OrderId).FirstOrDefaultAsync(ct);
-        if (orderId is null) return MerchResult<MerchConflictDto>.NotFound("conflict_not_found");
+        if (orderId is null || !await MerchSupport.CanReachOrderAsync(_db, caller, orderId.Value, ct)) return MerchResult<MerchConflictDto>.NotFound("conflict_not_found");
         var errors = ProductionSupport.Errors();
         if (body.ExpectedVersion is null) errors.Add("expectedVersion", "expectedVersion is required.");
         if (string.IsNullOrWhiteSpace(body.ChosenValue)) errors.Add("chosenValue", "Choose or enter the correct value.");
@@ -516,7 +560,7 @@ public sealed class MerchOrderService : IMerchOrderService
                 if (after is not null) conflict.Fingerprint = after.Fingerprint;
                 _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_conflict.resolved", order.Id, "open", "resolved",
                     $"conflict {conflict.Id} · {MerchFields.Get(conflict.FieldKey).Label}: {MerchFields.Display(conflict.FieldKey, before)} → " +
-                    $"{MerchFields.Display(conflict.FieldKey, norm.Normalized)} · {conflict.ResolutionNote}"));
+                    $"{MerchFields.Display(conflict.FieldKey, norm.Normalized)} · {conflict.ResolutionNote}", order.FactoryId));
                 try { await _db.SaveChangesAsync(ct); }
                 catch (DbUpdateConcurrencyException)
                 {

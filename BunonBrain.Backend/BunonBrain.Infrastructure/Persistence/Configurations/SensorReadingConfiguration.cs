@@ -24,6 +24,8 @@ public class FloorAlertConfiguration : IEntityTypeConfiguration<FloorAlert>
         b.HasKey(x => x.Id);
         b.Property(x => x.CreatedAt).HasColumnType("timestamptz");
         b.HasIndex(x => x.CreatedAt);
+        b.HasIndex(x => new { x.FactoryId, x.CreatedAt });
+        b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -61,6 +63,8 @@ public class InsightConfiguration : IEntityTypeConfiguration<Insight>
         b.HasKey(x => x.Id);
         b.Property(x => x.CreatedAt).HasColumnType("timestamptz");
         b.Property(x => x.UpdatedAt).HasColumnType("timestamptz");
+        b.HasIndex(x => new { x.FactoryId, x.CreatedAt });
+        b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Restrict);
         b.OwnsMany(x => x.Factors, fb =>
         {
             fb.ToTable("insight_factors");
@@ -124,6 +128,8 @@ public class ApprovalRequestConfiguration : IEntityTypeConfiguration<ApprovalReq
         b.Property(x => x.DecidedByEmail).HasMaxLength(256);
         b.Property(x => x.DecisionReason).HasMaxLength(1000);
         b.HasIndex(x => x.Stage);
+        b.HasIndex(x => new { x.FactoryId, x.Stage });
+        b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

@@ -80,12 +80,13 @@ internal static class ProductionSupport
     /// authorised user then activates / applies it.
     /// </summary>
     public static string QueueApproval(BunonBrainDbContext db, string kind, string title, string finding, string action,
-        RiskTier risk, string evidenceDomain, string entityId, AuditActor actor, DateTime now)
+        RiskTier risk, string evidenceDomain, string entityId, AuditActor actor, DateTime now, Guid? factoryId)
     {
         var stamp = Guid.NewGuid().ToString("N");
         var insight = new Insight
         {
             Id = $"ins-{kind}-{stamp}",
+            FactoryId = factoryId,
             AgentId = "production-planning",
             AgentLabel = "Production planning",
             Title = Truncate(title, 300)!,
@@ -110,6 +111,7 @@ internal static class ProductionSupport
         };
         var approval = new ApprovalRequest
         {
+            FactoryId = factoryId,
             Id = $"apr-{kind}-{stamp}",
             InsightId = insight.Id,
             Title = insight.Title,
@@ -153,7 +155,7 @@ internal static class ProductionSupport
 
     public static ShiftSpec Spec(ProductionShift s) => new(s.Code, s.StartLocal, s.EndLocal, s.BreakStartLocal, s.BreakMinutes, s.Weekdays);
 
-    public static ProductionLineDto ToDto(ProductionLine l) => new(l.Id, l.Name, l.Workstations, l.IsActive, l.Version, l.UpdatedAt);
+    public static ProductionLineDto ToDto(ProductionLine l) => new(l.Id, l.Name, l.Workstations, l.IsActive, l.Version, l.UpdatedAt, l.FactoryId);
 
     public static StyleDto ToDto(ProductionStyle s)
     {
@@ -164,7 +166,7 @@ internal static class ProductionSupport
             ops.Select(o => new StyleOperationDto(o.Id, o.Sequence, o.Name, o.Smv, o.MachineType, o.Predecessors)).ToList(),
             s.GarmentCategory, s.Description, s.SizeRange, s.ColorVariants, s.Complexity, s.QualityCheckpoints,
             ops.Select(o => o.MachineType).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m!).Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList());
+                .OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList(), s.FactoryId);
     }
 
     public static BalanceOperation ToBalance(StyleOperation o) => new(o.Id, o.Sequence, o.Name, o.Smv, o.MachineType, o.Predecessors);

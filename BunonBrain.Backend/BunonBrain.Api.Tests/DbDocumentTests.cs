@@ -145,6 +145,349 @@ public sealed class DbDocumentTests
         });
     }
 
+    private static string[] Warnings(Reply r) =>
+        r.Body.GetProperty("checks").GetProperty("warnings").EnumerateArray().Select(w => w.GetProperty("code").GetString()!).ToArray();
+
+    [DockerFact]
+    public async Task Procurement_documents_are_calculated_checked_against_each_other_and_approved_by_management()
+    {
+        var (f, _) = await NewFactory();
+        var buyer = await NewPerson(R.ProcurementOfficer, f);
+        var store = await NewPerson(R.StoreOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var poNo = $"SPO-{Guid.NewGuid():N}"[..14];
+
+        // A supplier PO: amounts and totals are the server's.
+        var po = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new
+        {
+            factoryId = f, typeCode = "procurement.supplier_po", mode = "form",
+            data = new
+            {
+                supplier = "ABC Textiles", poNumber = poNo, poDate = Today, currency = "USD", deliveryDate = Today,
+                items = new[]
+                {
+                    new { itemCode = "FAB-01", description = "Single jersey", unit = "kg", quantity = 100, unitPrice = 3.5, amount = 1 },
+                    new { itemCode = "FAB-02", description = "Rib", unit = "kg", quantity = 50, unitPrice = 4.0, amount = 0 },
+                },
+            },
+        });
+        Is(HttpStatusCode.Created, po);
+        var data = po.Body.GetProperty("data");
+        Assert.Equal(350m, data.GetProperty("items")[0].GetProperty("amount").GetDecimal());
+        Assert.Equal(550m, data.GetProperty("totalValue").GetDecimal());
+        Assert.Equal("HIGH", po.Body.GetProperty("document").GetProperty("risk").GetString());
+        var poId = Id(po);
+
+        // The purchase officer prepares; a manager approves (never the preparer).
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{poId}/submit", buyer.Token, new { }));
+        Is(HttpStatusCode.Forbidden, await Send(HttpMethod.Post, $"/api/documents/{poId}/approve", buyer.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{poId}/approve", manager.Token, new { }));
+
+        // A PI above the PO's value, in another currency, is flagged.
+        var pi = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new
+        {
+            factoryId = f, typeCode = "procurement.pi", mode = "form",
+            data = new
+            {
+                supplier = "ABC Textiles", piNumber = $"PI-{Guid.NewGuid():N}"[..12], piDate = Today, supplierPoNumber = poNo, currency = "EUR",
+                lines = new[] { new { description = "Single jersey", quantity = 150, unitPrice = 4 } },
+            },
+        });
+        Is(HttpStatusCode.Created, pi);
+        Assert.Contains("over_po_value", Warnings(pi));
+        Assert.Contains("currency_mismatch", Warnings(pi));
+
+        // Goods received against the PO beyond what was ordered are flagged on the GRN.
+        var grn = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+        {
+            factoryId = f, typeCode = "store.grn", mode = "form",
+            data = new
+            {
+                supplier = "ABC Textiles", challanNo = $"CH-{Guid.NewGuid():N}"[..12], poReference = poNo, receivedOn = Today,
+                items = new[] { new { itemCode = "FAB-01", itemName = "Single jersey", category = "FABRIC", unit = "kg", receivedQty = 120, acceptedQty = 120, rejectedQty = 0 } },
+            },
+        });
+        Is(HttpStatusCode.Created, grn);
+        Assert.Contains("over_supplier_po", Warnings(grn));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(grn)}/submit", store.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(grn)}/approve", manager.Token, new { }));
+
+        // The delivery status follows every approved PO line against the approved GRNs.
+        var status = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new { factoryId = f, typeCode = "procurement.delivery_status", periodFrom = Today });
+        Is(HttpStatusCode.Created, status);
+        var lines = status.Body.GetProperty("data").GetProperty("rows").EnumerateArray().Where(x => x.GetProperty("poNumber").GetString() == poNo).ToList();
+        var fab1 = lines.Single(x => x.GetProperty("itemCode").GetString() == "FAB-01");
+        Assert.Equal("OVER RECEIVED", fab1.GetProperty("status").GetString());
+        Assert.Equal(120m, fab1.GetProperty("received").GetDecimal());
+        var fab2 = lines.Single(x => x.GetProperty("itemCode").GetString() == "FAB-02");
+        Assert.Equal("PENDING", fab2.GetProperty("status").GetString());
+        Assert.Equal(50m, fab2.GetProperty("pending").GetDecimal());
+
+        // Bookings flag under-booking; the purchase officer can't prepare another department's documents.
+        var booking = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new
+        {
+            factoryId = f, typeCode = "procurement.booking", mode = "form",
+            data = new
+            {
+                supplier = "XYZ Trims", bookingNo = $"BK-{Guid.NewGuid():N}"[..12], bookedOn = Today, requiredBy = Today,
+                items = new[] { new { material = "Main label", unit = "pcs", requiredQty = 1000, bookedQty = 900, unitPrice = 0.02 } },
+            },
+        });
+        Is(HttpStatusCode.Created, booking);
+        Assert.Contains("under_booked", Warnings(booking));
+        Assert.Equal(18m, booking.Body.GetProperty("data").GetProperty("totalAmount").GetDecimal());
+        Assert.True((await Send(HttpMethod.Post, "/api/documents", buyer.Token, new { factoryId = f, typeCode = "store.grn", mode = "form", data = new { } })).Status
+            is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
+    }
+
+    private static string[] Codes(Reply r, string kind) =>
+        r.Body.GetProperty("checks").GetProperty(kind).EnumerateArray().Select(w => w.GetProperty("code").GetString()!).ToArray();
+
+    [DockerFact]
+    public async Task Accounts_bills_are_matched_three_ways_and_vouchers_and_salaries_are_checked()
+    {
+        var (f, _) = await NewFactory();
+        var buyer = await NewPerson(R.ProcurementOfficer, f);
+        var store = await NewPerson(R.StoreOfficer, f);
+        var accounts = await NewPerson(R.AccountsOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var poNo = $"SPO-{Guid.NewGuid():N}"[..14];
+
+        // An approved supplier PO for 100 kg, of which 80 kg were accepted on an approved GRN.
+        var po = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new
+        {
+            factoryId = f, typeCode = "procurement.supplier_po", mode = "form",
+            data = new { supplier = "ABC Textiles", poNumber = poNo, poDate = Today, currency = "USD", deliveryDate = Today,
+                items = new[] { new { itemCode = "FAB-07", description = "Fleece", unit = "kg", quantity = 100, unitPrice = 5 } } },
+        });
+        Is(HttpStatusCode.Created, po);
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(po)}/submit", buyer.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(po)}/approve", manager.Token, new { }));
+        var grn = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+        {
+            factoryId = f, typeCode = "store.grn", mode = "form",
+            data = new { supplier = "ABC Textiles", challanNo = $"CH-{Guid.NewGuid():N}"[..12], poReference = poNo, receivedOn = Today,
+                items = new[] { new { itemCode = "FAB-07", itemName = "Fleece", category = "FABRIC", unit = "kg", receivedQty = 90, acceptedQty = 80, rejectedQty = 10 } } },
+        });
+        Is(HttpStatusCode.Created, grn);
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(grn)}/submit", store.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(grn)}/approve", manager.Token, new { }));
+
+        // A bill for all 100 kg: more than was accepted, so it is flagged before payment.
+        var billNo = $"BILL-{Guid.NewGuid():N}"[..14];
+        var bill = await Send(HttpMethod.Post, "/api/documents", accounts.Token, new
+        {
+            factoryId = f, typeCode = "accounts.supplier_bill", mode = "form",
+            data = new { supplier = "ABC Textiles", billNo, billDate = Today, supplierPoNumber = poNo, currency = "USD",
+                lines = new[] { new { itemCode = "FAB-07", description = "Fleece", unit = "kg", quantity = 100, unitPrice = 5 } } },
+        });
+        Is(HttpStatusCode.Created, bill);
+        Assert.Equal(500m, bill.Body.GetProperty("data").GetProperty("totalValue").GetDecimal());
+        Assert.Contains("billed_over_received", Codes(bill, "warnings"));
+        Assert.DoesNotContain("over_po_value", Codes(bill, "warnings"));
+
+        // A cheque voucher above the bill, without a cheque number.
+        var voucher = await Send(HttpMethod.Post, "/api/documents", accounts.Token, new
+        {
+            factoryId = f, typeCode = "accounts.payment_voucher", mode = "form",
+            data = new { voucherNo = $"PV-{Guid.NewGuid():N}"[..12], voucherDate = Today, payee = "ABC Textiles", paymentMethod = "CHEQUE",
+                currency = "USD", amount = 600, purpose = "Fleece for order X", billReference = billNo, bankAccount = "City Bank 0123" },
+        });
+        Is(HttpStatusCode.Created, voucher);
+        Assert.Contains("over_bill", Codes(voucher, "warnings"));
+        Assert.Contains("bill_not_approved", Codes(voucher, "warnings"));
+        Assert.Contains(voucher.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "chequeNo");
+        Assert.Equal("REVIEW_AND_APPROVE", voucher.Body.GetProperty("document").GetProperty("approvalLevel").GetString());
+
+        // A salary sheet: gross and net calculated; an unknown worker and the missing payroll input are reported.
+        var salary = await Send(HttpMethod.Post, "/api/documents", accounts.Token, new
+        {
+            factoryId = f, typeCode = "accounts.salary_sheet", mode = "form", periodFrom = Today, periodTo = Today,
+            data = new { rows = new[] { new { workerCode = "W-NOBODY", presentDays = 1, basic = 500, allowances = 50, otHours = 2, otRate = 25, deductions = 20 } } },
+        });
+        Is(HttpStatusCode.Created, salary);
+        var row = salary.Body.GetProperty("data").GetProperty("rows")[0];
+        Assert.Equal(600m, row.GetProperty("gross").GetDecimal());
+        Assert.Equal(580m, row.GetProperty("net").GetDecimal());
+        Assert.Contains("unknown_worker", Codes(salary, "errors"));
+        Assert.Contains("no_payroll_input", Codes(salary, "warnings"));
+
+        // The accounts officer approves nothing and prepares no other department's documents.
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(bill)}/submit", accounts.Token, new { }));
+        Is(HttpStatusCode.Forbidden, await Send(HttpMethod.Post, $"/api/documents/{Id(bill)}/approve", accounts.Token, new { }));
+        Assert.True((await Send(HttpMethod.Post, "/api/documents", accounts.Token, new { factoryId = f, typeCode = "procurement.supplier_po", mode = "form", data = new { } })).Status
+            is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
+    }
+
+    [DockerFact]
+    public async Task Licenses_are_registered_flagged_before_expiry_and_reminders_go_out_once_per_step()
+    {
+        var (f, _) = await NewFactory();
+        var compliance = await NewPerson(R.ComplianceOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        async Task<string> License(string name, DateOnly expires, string no)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", compliance.Token, new
+            {
+                factoryId = f, typeCode = "compliance.license", mode = "form",
+                data = new { licenseType = "FIRE_LICENSE", name, licenseNo = no, issuingAuthority = "Fire Service & Civil Defence",
+                    issuedOn = Iso(expires.AddYears(-1) < today ? expires.AddYears(-1) : today.AddDays(-1)), expiresOn = Iso(expires), responsible = "Admin office" },
+            });
+            Is(HttpStatusCode.Created, r);
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", compliance.Token, new { }));
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+            return Id(r);
+        }
+
+        // A fire license 10 days from expiry is flagged on the document itself.
+        var soon = await License("Fire license", today.AddDays(10), "FL-1001");
+        var expired = await License("Boiler certificate", today.AddDays(-3), "BC-77");
+        Assert.Contains("license_due_soon", Codes(await Send(HttpMethod.Get, $"/api/documents/{soon}", compliance.Token), "warnings"));
+
+        // The automation reminds compliance and the approvers once per step (here: the 15-day step and expired).
+        await Db(async db =>
+        {
+            using var scope = Api.Services.CreateScope();
+            var sp = scope.ServiceProvider;
+            await BunonBrain.Infrastructure.Documents.DocumentAutomationWorker.LicenseRemindersAsync(
+                sp.GetRequiredService<BunonBrainDbContext>(), sp.GetRequiredService<BunonBrain.Infrastructure.Documents.DocumentNotifier>(), f, today, default);
+            await BunonBrain.Infrastructure.Documents.DocumentAutomationWorker.LicenseRemindersAsync(
+                sp.GetRequiredService<BunonBrainDbContext>(), sp.GetRequiredService<BunonBrain.Infrastructure.Documents.DocumentNotifier>(), f, today, default);
+            Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == compliance.Id && n.DedupKey == $"license:{soon}:15"));
+            Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == manager.Id && n.DedupKey == $"license:{expired}:expired"));
+        });
+
+        // A renewal replaces the old license in the register; the register shows days left and status.
+        await License("Fire license", today.AddYears(1), "FL-1001");
+        var register = await Send(HttpMethod.Post, "/api/documents", compliance.Token, new { factoryId = f, typeCode = "compliance.expiry_register", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var rows = register.Body.GetProperty("data").GetProperty("rows").EnumerateArray().ToList();
+        var fire = Assert.Single(rows, r => r.GetProperty("name").GetString() == "Fire license");
+        Assert.Equal("VALID", fire.GetProperty("status").GetString());
+        Assert.Equal("EXPIRED", rows.Single(r => r.GetProperty("name").GetString() == "Boiler certificate").GetProperty("status").GetString());
+        Assert.Equal(1, register.Body.GetProperty("data").GetProperty("expired").GetInt32());
+    }
+
+    [DockerFact]
+    public async Task Gate_passes_track_returnable_goods_and_the_register_lists_what_is_still_out()
+    {
+        var (f, _) = await NewFactory();
+        var store = await NewPerson(R.StoreOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        object Items(int qty, int returned) => new[] { new { description = "Sewing machine for repair", unit = "pcs", quantity = qty, returnedQty = returned } };
+
+        // A returnable pass needs a return date; more can't come back than went out.
+        var noDate = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+        {
+            factoryId = f, typeCode = "store.gate_pass", mode = "form",
+            data = new { passNo = $"GP-{Guid.NewGuid():N}"[..12], passDate = Iso(today), direction = "OUT", passType = "RETURNABLE", party = "Juki service centre",
+                purpose = "Repair", items = Items(2, 3) },
+        });
+        Is(HttpStatusCode.Created, noDate);
+        Assert.Contains(noDate.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "expectedReturnDate");
+        Assert.Contains("returned_exceeds_sent", Codes(noDate, "errors"));
+
+        // Two machines went out five days ago, due back yesterday; one is back.
+        var late = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+        {
+            factoryId = f, typeCode = "store.gate_pass", mode = "form",
+            data = new { passNo = $"GP-{Guid.NewGuid():N}"[..12], passDate = Iso(today.AddDays(-5)), direction = "OUT", passType = "RETURNABLE", party = "Juki service centre",
+                purpose = "Repair", expectedReturnDate = Iso(today.AddDays(-1)), items = Items(2, 1), checkedAtGate = true, checkedBy = "Guard Rahim" },
+        });
+        Is(HttpStatusCode.Created, late);
+        Assert.Equal(1m, late.Body.GetProperty("data").GetProperty("outstanding").GetDecimal());
+        Assert.Contains("return_overdue", Codes(late, "warnings"));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(late)}/submit", store.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(late)}/approve", manager.Token, new { }));
+
+        // The gate register shows it as overdue.
+        var register = await Send(HttpMethod.Post, "/api/documents", store.Token, new { factoryId = f, typeCode = "store.gate_register", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var data = register.Body.GetProperty("data");
+        Assert.Equal(1, data.GetProperty("overdue").GetInt32());
+        Assert.Equal("OVERDUE", data.GetProperty("rows")[0].GetProperty("status").GetString());
+    }
+
+    [DockerFact]
+    public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
+    {
+        var (f, _) = await NewFactory();
+        var commercial = await NewPerson(R.CommercialOfficer, f);
+        var controller = await NewPerson(R.DocumentController, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var lcNo = $"LC-{Guid.NewGuid():N}"[..12];
+
+        async Task<Reply> Create(string type, object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", commercial.Token, new { factoryId = f, typeCode = type, mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+        async Task Approve(Reply r, bool review = false)
+        {
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", commercial.Token, new { }));
+            if (review) Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/verify", controller.Token, new { }));
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+        }
+
+        // An export LC for USD 10,000 ± 5 %, no partial shipment, latest shipment two days ago.
+        var lc = await Create("commercial.export_lc", new
+        {
+            lcNumber = lcNo, issueDate = Iso(today.AddDays(-30)), buyer = "Nordic Wear AB", issuingBank = "Nordea", currency = "USD", lcValue = 10000, tolerancePct = 5,
+            latestShipmentDate = Iso(today.AddDays(-2)), expiryDate = Iso(today.AddDays(20)), presentationDays = 21, partialShipment = "NOT_ALLOWED",
+        });
+        Assert.Equal(10500m, lc.Body.GetProperty("data").GetProperty("maxValue").GetDecimal());
+        Assert.Contains("shipment_date_passed", Codes(lc, "warnings"));
+        await Approve(lc);
+
+        // Invoices drawing on it: currency and value beyond the tolerance are flagged.
+        var inv1No = $"INV-{Guid.NewGuid():N}"[..14];
+        var inv1 = await Create("commercial.invoice", new { invoiceNo = inv1No, invoiceDate = Iso(today), buyer = "Nordic Wear AB", poNumber = "PO-1", currency = "EUR", lcNumber = lcNo,
+            lines = new[] { new { description = "Tee", quantity = 2000, unitPrice = 5.5 } } });
+        Assert.Contains("currency_mismatch", Codes(inv1, "warnings"));
+        Assert.Contains("over_lc_value", Codes(inv1, "warnings"));
+        await Approve(inv1, review: true);
+        var inv2 = await Create("commercial.invoice", new { invoiceNo = $"INV-{Guid.NewGuid():N}"[..14], invoiceDate = Iso(today), buyer = "Nordic Wear AB", poNumber = "PO-1", currency = "USD", lcNumber = lcNo,
+            lines = new[] { new { description = "Tee", quantity = 10, unitPrice = 5 } } });
+
+        // A shipment after the latest shipment date, and a second invoice where partial shipment is forbidden.
+        var ship = await Create("commercial.shipment", new { invoiceNo = inv1No, packingListNo = "PL-1", mode = "SEA", blNumber = $"BL-{Guid.NewGuid():N}"[..12], etd = Iso(today.AddDays(-1)) });
+        Assert.Contains("late_shipment", Codes(ship, "warnings"));
+        Assert.Contains("partial_shipment_not_allowed", Codes(ship, "warnings"));
+
+        // Back-to-back LCs above 75 % of the master LC.
+        var btb = await Create("commercial.btb_lc", new { btbLcNumber = $"BTB-{Guid.NewGuid():N}"[..13], masterLcNumber = lcNo, openingDate = Iso(today), supplier = "ABC Textiles",
+            bank = "City Bank", currency = "USD", value = 8000 });
+        Assert.Contains("btb_over_limit", Codes(btb, "warnings"));
+        await Approve(btb);
+
+        // Bank submission: the bank's discrepancies and a short realization.
+        var sub = await Create("commercial.bank_submission", new { invoiceNo = inv1No, bank = "City Bank", submittedOn = Iso(today), currency = "USD", billValue = 11000,
+            discrepancies = "Late shipment", realizedOn = Iso(today), realizedAmount = 9000 });
+        Assert.Equal(2000m, sub.Body.GetProperty("data").GetProperty("shortfall").GetDecimal());
+        Assert.Contains("bank_discrepancy", Codes(sub, "warnings"));
+        Assert.Contains("short_realization", Codes(sub, "warnings"));
+        await Approve(sub);
+
+        // The LC position adds up the approved documents.
+        var pos = await Send(HttpMethod.Post, "/api/documents", commercial.Token, new { factoryId = f, typeCode = "commercial.lc_position", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, pos);
+        var row = pos.Body.GetProperty("data").GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("lcNumber").GetString() == lcNo);
+        Assert.Equal(11000m, row.GetProperty("invoiced").GetDecimal());
+        Assert.Equal(8000m, row.GetProperty("btbOpened").GetDecimal());
+        Assert.Equal(80m, row.GetProperty("btbPct").GetDecimal());
+        Assert.Equal(2000m, row.GetProperty("outstanding").GetDecimal());
+        Assert.Equal("FULLY DRAWN", row.GetProperty("status").GetString());
+        _ = inv2;
+    }
+
     [DockerFact]
     public async Task High_risk_documents_are_verified_then_approved_by_different_people_and_rejections_need_a_reason()
     {
@@ -215,7 +558,7 @@ public sealed class DbDocumentTests
         var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).AddDays(-1);
         await Db(async db =>
         {
-            var style = new ProductionStyle { Id = Guid.NewGuid(), Code = $"S-{Guid.NewGuid():N}"[..10], Name = "Tee" };
+            var style = new ProductionStyle { Id = Guid.NewGuid(), FactoryId = f, Code = $"S-{Guid.NewGuid():N}"[..10], Name = "Tee" };
             db.ProductionStyles.Add(style);
             var order = new ProductionOrder { Id = Guid.NewGuid(), OrderNumber = $"PO-{Guid.NewGuid():N}"[..12], StyleId = style.Id, Quantity = 1000, DueDate = day.AddDays(30), FactoryId = f, CreatedByEmail = "t@t" };
             db.ProductionOrders.Add(order);

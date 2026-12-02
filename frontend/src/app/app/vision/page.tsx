@@ -24,11 +24,12 @@ import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { SAFE_TOKEN, STAGE_LABEL, formatBytes, sniffImageType, validateImageFile } from "@/lib/qcInspection";
 import { createInspection } from "@/services/qc.api";
+import { useMyFactories } from "@/components/workers/shared";
 import { QC_STAGES, type LineBoard, type QcCategory, type QcStage, type QcVisionStatus } from "@/services/contracts";
 
 const PRODUCT_SUGGESTIONS = ["T-shirt", "Polo shirt", "Shirt", "Trousers", "Denim jeans", "Hoodie", "Jacket", "Dress", "Knit fabric", "Woven fabric"];
 
-type Errors = Partial<Record<"image" | "productType" | "stage" | "lineId" | "productionOrder" | "notes" | "categoryCodes" | "form", string>>;
+type Errors = Partial<Record<"image" | "productType" | "stage" | "lineId" | "factoryId" | "productionOrder" | "notes" | "categoryCodes" | "form", string>>;
 
 export default function VisionInspectPage() {
   const router = useRouter();
@@ -43,6 +44,9 @@ export default function VisionInspectPage() {
   const [productType, setProductType] = useState("");
   const [stage, setStage] = useState<QcStage>("end_of_line");
   const [lineId, setLineId] = useState("");
+  // A registered line decides the factory; otherwise people with several factories choose one.
+  const { factories } = useMyFactories();
+  const [factoryId, setFactoryId] = useState("");
   const [productionOrder, setProductionOrder] = useState("");
   const [notes, setNotes] = useState("");
   const [selected, setSelected] = useState<string[] | null>(null);
@@ -109,7 +113,7 @@ export default function VisionInspectPage() {
     idempotencyKey.current ??= crypto.randomUUID();
     try {
       const { inspection, replayed } = await createInspection(
-        { image: file!, productType, stage, lineId, productionOrder, notes, categoryCodes: selected === null ? [] : chosen },
+        { image: file!, productType, stage, lineId, productionOrder, notes, categoryCodes: selected === null ? [] : chosen, factoryId: factoryId || undefined },
         idempotencyKey.current
       );
       announceDataChanged();
@@ -122,7 +126,7 @@ export default function VisionInspectPage() {
     } catch (err) {
       if (isApiError(err) && Object.keys(err.fieldErrors).length) {
         const fe: Errors = {};
-        for (const [k, v] of Object.entries(err.fieldErrors)) fe[(k in { image: 1, productType: 1, stage: 1, lineId: 1, productionOrder: 1, notes: 1, categoryCodes: 1 } ? k : "form") as keyof Errors] = v[0];
+        for (const [k, v] of Object.entries(err.fieldErrors)) fe[(k in { image: 1, productType: 1, stage: 1, lineId: 1, factoryId: 1, productionOrder: 1, notes: 1, categoryCodes: 1 } ? k : "form") as keyof Errors] = v[0];
         setErrors(fe);
       } else {
         setErrors({ form: errorMessage(err) });
@@ -226,6 +230,17 @@ export default function VisionInspectPage() {
                 </>
               )}
             </Field>
+            {(factories?.length ?? 0) > 1 && (
+              <Field label="Factory" hint="Needed when the line isn't one of your registered lines." error={errors.factoryId}>
+                {(p) => (
+                  <Select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} value={factoryId}
+                    onChange={(e) => { setFactoryId(e.target.value); changed(); }} disabled={!operator || busy} data-testid="qc-factory">
+                    <option value="">From the line</option>
+                    {factories!.map((f) => <option key={f.id} value={f.id}>{f.code} · {f.name}</option>)}
+                  </Select>
+                )}
+              </Field>
+            )}
             <Field label="Production order (optional)" error={errors.productionOrder}>
               {(p) => (
                 <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} value={productionOrder}

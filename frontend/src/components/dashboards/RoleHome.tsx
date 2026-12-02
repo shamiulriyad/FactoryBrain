@@ -5,7 +5,7 @@
 // line scope the API enforces. A person with several roles gets the dashboard of
 // their highest-ranked one.
 
-import { Activity, AlertTriangle, BarChart3, Building2, CalendarCheck, CalendarDays, Cctv, ClipboardList, Cpu, FileText, Gauge, IdCard, KeyRound, Layers, MonitorDot, ScrollText, ShieldCheck, Target, UserCog, UsersRound } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Box, Building2, CalendarCheck, CalendarDays, Cctv, ClipboardCheck, ClipboardList, Cpu, FilePlus2, FileStack, FileText, Gauge, IdCard, KeyRound, Layers, MonitorDot, ScanLine, ScrollText, ShieldCheck, Target, Truck, UserCog, UsersRound } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatCard } from "@/components/ui/StatCard";
@@ -15,7 +15,8 @@ import { P } from "@/lib/access";
 import { useResource } from "@/lib/useResource";
 import { usePendingCount } from "@/lib/useFloorStatus";
 import { dhaka } from "@/lib/monitoring";
-import { useAuthStore } from "@/lib/auth";
+import { can, useAuthStore } from "@/lib/auth";
+import { docsApi, type DocListItem, type Paged } from "@/lib/documents";
 
 const I = 17;
 
@@ -152,6 +153,81 @@ function DeviceHome({ home }: { home: Home }) {
   );
 }
 
+/** Management Viewer (owner, director, GM): the whole factory, read-only. */
+function ViewerHome({ home }: { home: Home }) {
+  const overview = useOverview(home.factoryId);
+  return (
+    <>
+      <Hero home={home} subtitle="The whole factory at a glance: today's plan against output, delays, people, machines and quality. Read-only." />
+      <PlanToday factoryId={home.factoryId} />
+      <OpenExceptions factoryId={home.factoryId} />
+      <Section title="Factory now" hint={home.factory?.name}><OverviewGroups overview={overview} ids={["production", "workforce", "overtime", "machines", "alerts"]} testId="home-kpis" /></Section>
+      <Actions items={[A.analytics, A.reports, A.plans, A.monitoring, A.attendance, A.workers, A.approvals, A.floorBoard]} />
+    </>
+  );
+}
+
+/** IE / Planning Officer: styles and SMV, targets, allocations and the daily plans the manager approves. */
+function PlanningHome({ home }: { home: Home }) {
+  return (
+    <>
+      <Hero home={home} subtitle="Styles and SMV, line targets, allocations and daily plans. You prepare them; the Factory Manager approves and publishes." />
+      <PlanToday factoryId={home.factoryId} />
+      <OpenExceptions factoryId={home.factoryId} />
+      <Actions items={[
+        A.plans, A.orders, A.targets,
+        { href: "/app/planning/styles", icon: <ClipboardList size={I} />, title: "Styles & operation bulletins", body: "SMV per operation, machine types and sequence.", perms: [P.PlanningView] },
+        { href: "/app/production", icon: <Gauge size={I} />, title: "Time studies & line balancing", body: "Cycle times, bottlenecks and balancing proposals.", perms: [P.ProductionView] },
+        A.exceptions, A.reports, A.setup,
+      ]} />
+    </>
+  );
+}
+
+/** What each documentation role works on, for the dashboard's subtitle. */
+const DOC_ROLE_SUBTITLE: Record<string, string> = {
+  DocumentController: "Every department's documents: what is waiting, missing or overdue, and what to verify or archive.",
+  Merchandiser: "Buyer orders and their documents: PO, order sheet, BOM, costing and buyer instructions.",
+  StoreOfficer: "Store documents and stock: GRN, requisitions, issue notes and balances.",
+  QcOfficer: "Inspections and quality documents: defects, rework, AQL and CAPA.",
+  ComplianceOfficer: "Compliance audits, safety inspections and training records.",
+  CommercialOfficer: "Commercial invoices, packing lists and shipment documents.",
+  AccountsOfficer: "Supplier bills matched with the PO and goods received, payment vouchers and salary sheets checked against the payroll input.",
+  ProcurementOfficer: "Supplier purchase orders, fabric / trims bookings and proforma invoices, followed up against goods received.",
+};
+
+/** The documentation roles (Document Controller, Merchandiser, Store, QC, Compliance, Commercial). */
+function DocsHome({ home }: { home: Home }) {
+  const f = home.factoryId;
+  const action = useResource<Paged<DocListItem>>(f ? docsApi.list({ factoryId: f, view: "action", pageSize: 1 }) : null);
+  const mine = useResource<Paged<DocListItem>>(f ? docsApi.list({ factoryId: f, view: "mine", pageSize: 1 }) : null);
+  const q = `?factory=${f}`;
+  const docs: Action[] = [
+    { href: `/app/documents${q}`, icon: <FileStack size={I} />, title: "Documents", body: "Your departments' documents and what is waiting for you.", perms: [P.DocumentsView] },
+    { href: `/app/documents/new${q}`, icon: <FilePlus2 size={I} />, title: "New document", body: "Generate from records, fill a form or upload a file.", perms: [P.DocumentsCreate] },
+    { href: `/app/documents/monitor${q}`, icon: <ClipboardList size={I} />, title: "Status board", body: "Missing, pending and overdue documents.", perms: [P.DocumentsMonitor] },
+    { href: "/app/merchandising", icon: <Truck size={I} />, title: "Buyer orders", body: "Orders, milestones and their documents.", perms: [P.MerchandisingView] },
+    { href: "/app/inventory", icon: <Box size={I} />, title: "Store & stock", body: "Items, balances, rolls and the ledger.", perms: [P.InventoryView] },
+    { href: "/app/qc", icon: <ClipboardCheck size={I} />, title: "Quality inspections", body: "Inspections, defects and DHU.", perms: [P.QcView] },
+    { href: "/app/vision", icon: <ScanLine size={I} />, title: "Defect detection", body: "Check garment photos for defects.", perms: [P.QcView] },
+    { href: "/app/workers", icon: <IdCard size={I} />, title: "Workers", body: "Directory for training and audit records.", perms: [P.WorkersView] },
+  ];
+  return (
+    <>
+      <Hero home={home} subtitle={DOC_ROLE_SUBTITLE[String(home.user?.role ?? "")] ?? "Your documents and what is waiting for you."} />
+      {can(home.user, P.DocumentsView) && (
+        <Section title="Documents" hint={home.factory?.name} testId="home-docs">
+          <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
+            <StatCard label="Waiting for you" value={action.data ? action.data.total : "…"} hint="reviews, your drafts and corrections" href={`/app/documents/list${q}&view=action`} testId="home-docs-action" />
+            <StatCard label="My documents" value={mine.data ? mine.data.total : "…"} hint="prepared or submitted by you" href={`/app/documents/list${q}&view=mine`} testId="home-docs-mine" />
+          </div>
+        </Section>
+      )}
+      <Actions items={docs} />
+    </>
+  );
+}
+
 /** A role with permissions but no dedicated dashboard: the pages it can open. */
 function GenericHome({ home }: { home: Home }) {
   return (
@@ -166,7 +242,9 @@ export default function RoleHome() {
   const home = useHome();
   const role = String(home.user?.role ?? "");
   const dashboard = role === "SuperAdmin" ? "admin-platform" : role === "FactoryAdmin" ? "admin" : role === "FactoryManager" ? "manager" : role === "ProductionSupervisor" ? "supervisor"
-    : role === "MonitoringOperator" ? "operator" : role === "HrOfficer" ? "hr" : role === "DeviceAdmin" ? "device" : "generic";
+    : role === "MonitoringOperator" ? "operator" : role === "HrOfficer" ? "hr" : role === "DeviceAdmin" ? "device"
+    : role === "ManagementViewer" ? "viewer" : role === "PlanningOfficer" ? "planning"
+    : role in DOC_ROLE_SUBTITLE ? "documents" : "generic";
   return (
     <div className="page" data-testid="role-home" data-dashboard={dashboard}>
       {!home.factoryId && home.factories !== null && dashboard !== "generic" ? <><Hero home={home} subtitle="" /><NoFactory home={home} /></>
@@ -178,6 +256,9 @@ export default function RoleHome() {
         : dashboard === "operator" ? <OperatorHome home={home} />
         : dashboard === "hr" ? <HrHome home={home} />
         : dashboard === "device" ? <DeviceHome home={home} />
+        : dashboard === "documents" ? <DocsHome home={home} />
+        : dashboard === "viewer" ? <ViewerHome home={home} />
+        : dashboard === "planning" ? <PlanningHome home={home} />
         : <GenericHome home={home} />}
     </div>
   );

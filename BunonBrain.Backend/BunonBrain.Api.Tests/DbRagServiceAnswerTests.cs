@@ -111,13 +111,15 @@ public sealed class DbRagServiceAnswerTests
     {
         using var viewer = Rag.Client(Api, Roles.Viewer);
         using var doc = JsonDocument.Parse(await viewer.GetStringAsync("/api/agents"));
+        // Run counts cover the viewer's factory (the test tiers work in MAIN).
+        var main = await Rag.WithDb(Api, db => Task.FromResult(TestAccess.MainFactory(db).Id));
         foreach (var a in doc.RootElement.EnumerateArray())
         {
             Assert.StartsWith("RAG · ", a.GetProperty("model").GetString());
             Assert.Contains($"({DbApiFactory.FakeRagCollection})", a.GetProperty("model").GetString());
             Assert.Equal("ready", a.GetProperty("status").GetString());
             var id = a.GetProperty("id").GetString()!;
-            var total = await Rag.WithDb(Api, db => db.Insights.CountAsync(i => i.AgentId == id));
+            var total = await Rag.WithDb(Api, db => db.Insights.CountAsync(i => i.AgentId == id && i.FactoryId == main));
             Assert.Equal(total, a.GetProperty("recentCount").GetInt32());
         }
     }

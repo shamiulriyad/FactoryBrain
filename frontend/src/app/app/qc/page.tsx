@@ -36,7 +36,8 @@ const PAGE_SIZE = 20;
 export default function QcPage() {
   const user = useAuthStore((s) => s.user);
   const operator = can(user, P.QcManage);
-  const admin = can(user, P.SettingsManage);
+  // The defect taxonomy is shared by every factory: only a platform administrator (Super Admin) changes it.
+  const admin = can(user, P.SettingsManage) && user?.scope === "Platform";
   const [tab, setTab] = useState<Tab>("inspections");
 
   useEffect(() => {

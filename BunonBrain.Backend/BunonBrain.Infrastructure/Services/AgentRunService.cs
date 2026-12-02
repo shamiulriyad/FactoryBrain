@@ -1,3 +1,4 @@
+using BunonBrain.Application.Access;
 using System.Globalization;
 using System.Text;
 using BunonBrain.Infrastructure.Persistence;
@@ -33,7 +34,7 @@ public sealed class AgentRunService : IAgentRunService
         ILineBoardService board, IPyRagClient rag, ILogger<AgentRunService> log)
     { _db = db; _alerts = alerts; _sensors = sensors; _board = board; _rag = rag; _log = log; }
 
-    public async Task<AgentRunResponse> RunAsync(string agentId, CancellationToken ct)
+    public async Task<AgentRunResponse> RunAsync(AccessContext caller, string agentId, CancellationToken ct)
     {
         var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null) throw new KeyNotFoundException($"agent_not_found:{agentId}");
@@ -46,7 +47,8 @@ public sealed class AgentRunService : IAgentRunService
             throw new AgentNoSourceException(result.Answer);
         }
 
-        var persist = await PersistRunAsync(agent, result, context, ct);
+        // The run's insight, approval and alert belong to the person's factory (platform-level for a platform administrator).
+        var persist = await PersistRunAsync(agent, result, context, OpsScope.HomeFactory(caller), ct);
         return new AgentRunResponse(
             Source: RunSource,
             AgentId: agentId,
@@ -65,11 +67,11 @@ public sealed class AgentRunService : IAgentRunService
     /// real values: insights each agent stored (today / in total) and the
     /// RAG service's configured model. Status follows the service's health.
     /// </summary>
-    public async Task<IReadOnlyList<AgentDefinition>> RosterAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<AgentDefinition>> RosterAsync(AccessContext caller, CancellationToken ct = default)
     {
         var agents = await _db.Agents.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct);
         var today = DateTime.UtcNow.Date;
-        var counts = await _db.Insights.AsNoTracking()
+        var counts = await OpsScope.Insights(_db, caller)
             .GroupBy(i => i.AgentId)
             .Select(g => new { AgentId = g.Key, Total = g.Count(), Today = g.Count(i => i.CreatedAt >= today) })
             .ToDictionaryAsync(x => x.AgentId, ct);
@@ -141,13 +143,14 @@ public sealed class AgentRunService : IAgentRunService
 
     // ── Persist: insight, approval, alert, activity ─────────────────────────
 
-    private async Task<PersistResult> PersistRunAsync(AgentDefinition agent, PyRagAnswer result, IReadOnlyList<ContextLine> context, CancellationToken ct)
+    private async Task<PersistResult> PersistRunAsync(AgentDefinition agent, PyRagAnswer result, IReadOnlyList<ContextLine> context, Guid? factoryId, CancellationToken ct)
     {
         var title = Headline(result.Answer);
         var risk = agent.Risk;
         var insight = new Insight
         {
             Id = $"ins-{Guid.NewGuid():N}",
+            FactoryId = factoryId,
             AgentId = agent.Id,
             AgentLabel = agent.Name,
             Title = title,
@@ -192,6 +195,7 @@ public sealed class AgentRunService : IAgentRunService
             var app = new ApprovalRequest
             {
                 Id = $"apr-{Guid.NewGuid():N}",
+                FactoryId = factoryId,
                 InsightId = insight.Id,
                 Title = insight.Title,
                 TitleBn = insight.TitleBn,
@@ -207,6 +211,7 @@ public sealed class AgentRunService : IAgentRunService
         var alert = await _alerts.PushAsync(new FloorAlert
         {
             Id = $"alert-{Guid.NewGuid():N}",
+            FactoryId = factoryId,
             Channel = "whatsapp_sim",
             InsightId = insight.Id,
             ApprovalId = approvalId,

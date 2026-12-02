@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using BunonBrain.Application.Abstractions;
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Approvals;
 using BunonBrain.Application.Dtos.Qc;
@@ -39,8 +40,9 @@ public sealed class QcInspectionService : IQcInspectionService
 
     // ── Create ──────────────────────────────────────────────────────────────
 
-    public async Task<QcCreateResult> CreateAsync(QcCreateInspectionInput input, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<QcCreateResult> CreateAsync(AccessContext caller, QcCreateInspectionInput input, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var errors = QcCreateInputValidation.Validate(input);
         if (!QcImageInspector.TryInspect(input.Image, _options.MaxImageBytes, out var image, out var imageError))
         {
@@ -64,6 +66,8 @@ public sealed class QcInspectionService : IQcInspectionService
             else if (unknown.Count > 0) errors["categoryCodes"] = new[] { $"Unknown or inactive categories: {string.Join(", ", unknown)}." };
         }
         if (errors.Count > 0) return new QcCreateResult(QcCreateOutcome.Invalid, null, errors);
+        var factoryId = await ResolveFactoryAsync(caller, input.FactoryId, Clean(input.LineId), errors, ct);
+        if (factoryId is null) return new QcCreateResult(QcCreateOutcome.Invalid, null, errors);
 
         QcWire.TryParseStage(input.Stage, out var stage);
         var sha = Convert.ToHexString(SHA256.HashData(input.Image)).ToLowerInvariant();
@@ -83,6 +87,7 @@ public sealed class QcInspectionService : IQcInspectionService
         var inspection = new QcInspection
         {
             Id = id,
+            FactoryId = factoryId.Value,
             Reference = $"QC-{now:yyyyMMdd}-{id.ToString("N")[..8].ToUpperInvariant()}",
             ProductType = input.ProductType.Trim(),
             Stage = stage,
@@ -117,7 +122,7 @@ public sealed class QcInspectionService : IQcInspectionService
         }
         _db.QcInspections.Add(inspection);
         _db.AuditLog.Add(Audit(actor, traceId, "qc_inspection.created", id, null, QcWire.Status(inspection.Status),
-            $"{inspection.Reference} · {inspection.ProductType} · {QcWire.Stage(stage)}{(inspection.LineId is null ? "" : " · " + inspection.LineId)}"));
+            $"{inspection.Reference} · {inspection.ProductType} · {QcWire.Stage(stage)}{(inspection.LineId is null ? "" : " · " + inspection.LineId)}", inspection.FactoryId));
 
         try
         {
@@ -140,12 +145,49 @@ public sealed class QcInspectionService : IQcInspectionService
 
         _log.LogInformation("QC inspection {InspectionId} created by user {UserId}: status={Status}.", id, actor.UserId, inspection.Status);
         if (inspection.Status == QcInspectionStatus.Pending) _signal.Notify();
-        return new QcCreateResult(QcCreateOutcome.Created, await GetAsync(id, ct));
+        return new QcCreateResult(QcCreateOutcome.Created, await DetailAsync(id, ct));
+    }
+
+    /// <summary>
+    /// The factory of a new inspection: a registered line decides it (and must be
+    /// in the caller's scope); otherwise the one given, else the caller's only factory.
+    /// </summary>
+    private async Task<Guid?> ResolveFactoryAsync(AccessContext caller, Guid? requested, string? lineId, Dictionary<string, string[]> errors, CancellationToken ct)
+    {
+        var lineFactory = lineId is null ? null
+            : await _db.ProductionLines.AsNoTracking().Where(l => l.Id == lineId).Select(l => l.FactoryId).FirstOrDefaultAsync(ct);
+        if (requested is { } r && lineFactory is { } lf && r != lf)
+        {
+            errors["lineId"] = new[] { "The line belongs to another factory." };
+            return null;
+        }
+        var factory = requested ?? lineFactory ?? (!caller.IsPlatform && caller.FactoryIds.Count == 1 ? caller.FactoryIds.First() : null);
+        if (factory is null)
+        {
+            errors["factoryId"] = new[] { "Choose the factory of the inspection." };
+            return null;
+        }
+        if (!caller.CanAccessFactory(factory.Value) || !await _db.Factories.AnyAsync(f => f.Id == factory && f.IsActive, ct))
+        {
+            errors[requested is null && lineFactory is not null ? "lineId" : "factoryId"] = new[] { "The factory does not exist or is outside your access." };
+            return null;
+        }
+        return factory;
+    }
+
+    /// <summary>Inspections the caller may reach (every factory for a platform caller), optionally one factory.</summary>
+    private IQueryable<QcInspection> Visible(AccessContext caller, Guid? factoryId = null)
+    {
+        var q = _db.QcInspections.AsNoTracking();
+        if (factoryId is { } f) q = q.Where(i => i.FactoryId == f);
+        if (caller.IsPlatform) return q;
+        var ids = caller.FactoryIds.ToList();
+        return q.Where(i => ids.Contains(i.FactoryId));
     }
 
     private async Task<QcCreateResult> ReplayAsync(QcInspection existing, string sha, CancellationToken ct) =>
         existing.ImageSha256 == sha
-            ? new QcCreateResult(QcCreateOutcome.Replayed, await GetAsync(existing.Id, ct))
+            ? new QcCreateResult(QcCreateOutcome.Replayed, await DetailAsync(existing.Id, ct))
             : new QcCreateResult(QcCreateOutcome.IdempotencyConflict, null, new Dictionary<string, string[]>
             {
                 ["idempotencyKey"] = new[] { "This Idempotency-Key was already used for a different image." },
@@ -170,9 +212,9 @@ public sealed class QcInspectionService : IQcInspectionService
         return errors;
     }
 
-    public async Task<QcInspectionPage> ListAsync(QcInspectionQuery q, CancellationToken ct)
+    public async Task<QcInspectionPage> ListAsync(AccessContext caller, QcInspectionQuery q, CancellationToken ct)
     {
-        var query = Filter(_db.QcInspections.AsNoTracking(), q.Status, q.Stage, q.LineId, q.ProductType, q.Outcome, q.From, q.To);
+        var query = Filter(Visible(caller, q.FactoryId), q.Status, q.Stage, q.LineId, q.ProductType, q.Outcome, q.From, q.To);
         if (!string.IsNullOrWhiteSpace(q.Q))
         {
             var pattern = "%" + EscapeLike(q.Q.Trim()) + "%";
@@ -210,7 +252,10 @@ public sealed class QcInspectionService : IQcInspectionService
             q.Page, q.PageSize, total, (int)Math.Ceiling(total / (double)q.PageSize));
     }
 
-    public async Task<QcInspectionDetail?> GetAsync(Guid id, CancellationToken ct)
+    public async Task<QcInspectionDetail?> GetAsync(AccessContext caller, Guid id, CancellationToken ct) =>
+        await Visible(caller).AnyAsync(i => i.Id == id, ct) ? await DetailAsync(id, ct) : null;
+
+    private async Task<QcInspectionDetail?> DetailAsync(Guid id, CancellationToken ct)
     {
         var i = await _db.QcInspections.AsNoTracking().Include(x => x.Findings).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (i is null) return null;
@@ -220,9 +265,9 @@ public sealed class QcInspectionService : IQcInspectionService
         return ToDetail(i, names, approval);
     }
 
-    public async Task<QcImageContent?> OpenImageAsync(Guid id, CancellationToken ct)
+    public async Task<QcImageContent?> OpenImageAsync(AccessContext caller, Guid id, CancellationToken ct)
     {
-        var row = await _db.QcInspections.AsNoTracking().Where(i => i.Id == id)
+        var row = await Visible(caller).Where(i => i.Id == id)
             .Select(i => new { i.ImageStorageKey, i.ImageContentType, i.ImageSizeBytes, i.ImageSha256 })
             .FirstOrDefaultAsync(ct);
         if (row is null) return null;
@@ -232,8 +277,9 @@ public sealed class QcInspectionService : IQcInspectionService
 
     // ── Review ──────────────────────────────────────────────────────────────
 
-    public async Task<QcReviewResult> ReviewAsync(Guid id, QcReviewRequest req, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<QcReviewResult> ReviewAsync(AccessContext caller, Guid id, QcReviewRequest req, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var strategy = _db.Database.CreateExecutionStrategy();
         var result = await strategy.ExecuteAsync(async () =>
         {
@@ -241,7 +287,7 @@ public sealed class QcInspectionService : IQcInspectionService
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
 
             var inspection = await _db.QcInspections.Include(x => x.Findings).FirstOrDefaultAsync(x => x.Id == id, ct);
-            if (inspection is null) return new QcReviewResult(QcReviewOutcome.NotFound);
+            if (inspection is null || !caller.CanAccessFactory(inspection.FactoryId)) return new QcReviewResult(QcReviewOutcome.NotFound);
             if (!QcLifecycle.CanReview(inspection.Status)) return new QcReviewResult(QcReviewOutcome.InvalidState);
             if (req.ExpectedVersion != inspection.Version) return new QcReviewResult(QcReviewOutcome.VersionConflict);
 
@@ -338,7 +384,7 @@ public sealed class QcInspectionService : IQcInspectionService
 
             var summary = $"outcome={QcWire.Outcome(outcome)}; accepted={accepted}; corrected={corrected}; rejected={rejected}; added={additions.Count}";
             _db.AuditLog.Add(Audit(actor, traceId, "qc_inspection.reviewed", inspection.Id, QcWire.Status(from), QcWire.Status(inspection.Status),
-                inspection.ReviewNotes is null ? summary : $"{summary}. {inspection.ReviewNotes}"));
+                inspection.ReviewNotes is null ? summary : $"{summary}. {inspection.ReviewNotes}", inspection.FactoryId));
 
             if (req.RequestFollowUp && inspection.FollowUpApprovalId is null)
                 inspection.FollowUpApprovalId = AddFollowUp(inspection, verified, categories, req.FollowUpNote, actor, traceId, now);
@@ -357,7 +403,7 @@ public sealed class QcInspectionService : IQcInspectionService
             return new QcReviewResult(QcReviewOutcome.Ok);
         });
 
-        return result.Outcome == QcReviewOutcome.Ok ? result with { Inspection = await GetAsync(id, ct) } : result;
+        return result.Outcome == QcReviewOutcome.Ok ? result with { Inspection = await DetailAsync(id, ct) } : result;
     }
 
     /// <summary>A corrective-action insight and its pending approval, through the existing approval queue.</summary>
@@ -375,6 +421,7 @@ public sealed class QcInspectionService : IQcInspectionService
         var insight = new Insight
         {
             Id = $"ins-qc-{stamp}",
+            FactoryId = i.FactoryId,
             AgentId = "qc-inspection",
             AgentLabel = "QC inspection",
             Title = $"Corrective action: {i.Reference} ({where})",
@@ -401,6 +448,7 @@ public sealed class QcInspectionService : IQcInspectionService
         var approval = new ApprovalRequest
         {
             Id = $"apr-qc-{stamp}",
+            FactoryId = i.FactoryId,
             InsightId = insight.Id,
             Title = insight.Title,
             TitleBn = insight.TitleBn,
@@ -412,20 +460,18 @@ public sealed class QcInspectionService : IQcInspectionService
         _db.Insights.Add(insight);
         _db.Approvals.Add(approval);
         _db.AuditLog.Add(Audit(actor, traceId, "qc_inspection.follow_up_requested", i.Id, null, StageNames.ToWire(Stage.PendingApproval),
-            $"approval {approval.Id} · risk {StageNames.ToWire(risk)}"));
+            $"approval {approval.Id} · risk {StageNames.ToWire(risk)}", i.FactoryId));
         return approval.Id;
     }
 
     // ── Retry ───────────────────────────────────────────────────────────────
 
-    public async Task<QcRetryResult> RetryAsync(Guid id, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<QcRetryResult> RetryAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct)
     {
-        if (!_provider.Describe().Configured)
-        {
-            return await _db.QcInspections.AnyAsync(i => i.Id == id, ct)
-                ? new QcRetryResult(QcRetryOutcome.ProviderNotConfigured)
-                : new QcRetryResult(QcRetryOutcome.NotFound);
-        }
+        var actor = caller.Actor;
+        var factoryId = await Visible(caller).Where(i => i.Id == id).Select(i => (Guid?)i.FactoryId).FirstOrDefaultAsync(ct);
+        if (factoryId is null) return new QcRetryResult(QcRetryOutcome.NotFound);
+        if (!_provider.Describe().Configured) return new QcRetryResult(QcRetryOutcome.ProviderNotConfigured);
 
         var strategy = _db.Database.CreateExecutionStrategy();
         var outcome = await strategy.ExecuteAsync(async () =>
@@ -448,7 +494,7 @@ public sealed class QcInspectionService : IQcInspectionService
                 return await _db.QcInspections.AnyAsync(i => i.Id == id, ct) ? QcRetryOutcome.InvalidState : QcRetryOutcome.NotFound;
             }
             _db.AuditLog.Add(Audit(actor, traceId, "qc_inspection.retried", id, QcWire.Status(QcInspectionStatus.Failed),
-                QcWire.Status(QcInspectionStatus.Pending), null));
+                QcWire.Status(QcInspectionStatus.Pending), null, factoryId));
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return QcRetryOutcome.Ok;
@@ -456,7 +502,7 @@ public sealed class QcInspectionService : IQcInspectionService
 
         if (outcome != QcRetryOutcome.Ok) return new QcRetryResult(outcome);
         _signal.Notify();
-        return new QcRetryResult(QcRetryOutcome.Ok, await GetAsync(id, ct));
+        return new QcRetryResult(QcRetryOutcome.Ok, await DetailAsync(id, ct));
     }
 
     // ── Summary ─────────────────────────────────────────────────────────────
@@ -487,11 +533,11 @@ public sealed class QcInspectionService : IQcInspectionService
         return (from, to);
     }
 
-    public async Task<QcSummaryResponse> SummaryAsync(QcSummaryQuery q, CancellationToken ct)
+    public async Task<QcSummaryResponse> SummaryAsync(AccessContext caller, QcSummaryQuery q, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var (from, to) = ResolveRange(q, now);
-        var inRange = Filter(_db.QcInspections.AsNoTracking(), null, q.Stage, q.LineId, q.ProductType, null, from, to);
+        var inRange = Filter(Visible(caller, q.FactoryId), null, q.Stage, q.LineId, q.ProductType, null, from, to);
 
         var inspections = await inRange
             .Select(i => new QcMetricInspection(i.Id, i.CreatedAt, i.LineId, i.Status, i.Outcome))
@@ -578,8 +624,9 @@ public sealed class QcInspectionService : IQcInspectionService
             i.CreatedAt, i.UpdatedAt, i.CreatedByEmail, i.Version);
     }
 
-    internal static AuditLogEntry Audit(AuditActor actor, string? traceId, string action, Guid id, string? from, string? to, string? reason) => new()
+    internal static AuditLogEntry Audit(AuditActor actor, string? traceId, string action, Guid id, string? from, string? to, string? reason, Guid? factoryId = null) => new()
     {
+        FactoryId = factoryId,
         OccurredAt = DateTime.UtcNow,
         ActorUserId = actor.UserId,
         ActorEmail = actor.Email,

@@ -82,7 +82,9 @@ export const P = {
   KnowledgeView: "knowledge.view",
   AgentsRun: "agents.run",
   SelfView: "self.view",
-  NotificationsView: "notifications.view"
+  NotificationsView: "notifications.view",
+  InboxView: "inbox.view",
+  InboxManage: "inbox.manage"
 } as const;
 
 export type Permission = (typeof P)[keyof typeof P];
@@ -101,7 +103,11 @@ export const ROLE_IDS = [
   "StoreOfficer",
   "QcOfficer",
   "ComplianceOfficer",
-  "CommercialOfficer"
+  "CommercialOfficer",
+  "ManagementViewer",
+  "PlanningOfficer",
+  "ProcurementOfficer",
+  "AccountsOfficer"
 ] as const;
 
 export type RoleId = (typeof ROLE_IDS)[number];
@@ -120,7 +126,11 @@ export const ROLE_LABEL: Record<RoleId, string> = {
   StoreOfficer: "Store / Inventory Officer",
   QcOfficer: "QC / QA Officer",
   ComplianceOfficer: "Compliance Officer",
-  CommercialOfficer: "Commercial / Shipping Officer"
+  CommercialOfficer: "Commercial / Shipping Officer",
+  ManagementViewer: "Management Viewer",
+  PlanningOfficer: "IE / Planning Officer",
+  ProcurementOfficer: "Procurement / Purchase Officer",
+  AccountsOfficer: "Accounts / Finance Officer"
 };
 
 export function roleLabel(id: string): string {

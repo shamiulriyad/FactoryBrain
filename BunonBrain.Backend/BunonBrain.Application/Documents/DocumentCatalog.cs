@@ -55,6 +55,8 @@ public static class DocumentCategories
     public const string Compliance = "compliance";
     public const string Commercial = "commercial";
     public const string Devices = "devices";
+    public const string Procurement = "procurement";
+    public const string Accounts = "accounts";
 
     public static readonly IReadOnlyList<(string Code, string Name, string Permission, string Prefix)> All = new[]
     {
@@ -66,6 +68,8 @@ public static class DocumentCategories
         (Compliance, "Compliance", Permissions.DocCatCompliance, "CMP"),
         (Commercial, "Commercial & shipping", Permissions.DocCatCommercial, "COM"),
         (Devices, "Devices & maintenance", Permissions.DocCatDevices, "DEV"),
+        (Procurement, "Procurement", Permissions.DocCatProcurement, "PUR"),
+        (Accounts, "Accounts & finance", Permissions.DocCatAccounts, "ACC"),
     };
 
     public static string? PermissionFor(string category) => All.FirstOrDefault(c => c.Code == category).Permission;
@@ -280,6 +284,32 @@ public static class DocumentCatalog
                     T("warehouse", "Warehouse"), T("location", "Rack / bin")),
                 C("totalAccepted", "Total accepted"), C("totalAmount", "Total amount"), C("rollCount", "Rolls", FieldKind.Integer), Remarks,
             }),
+        new("store.gate_pass", "Gate Pass", DocumentCategories.Store,
+            "Goods leaving or entering through the factory gate, authorised before they move: returnable items need a return date and their returns are tracked; a pass is checked off at the gate.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "passNo",
+            Keywords: new[] { "gate pass", "out pass", "returnable", "non-returnable", "gate out", "gate in" },
+            Fields: new[]
+            {
+                T("passNo", "Gate pass no.", true), D("passDate", "Date", true), S("direction", "Direction", true, "OUT", "IN"),
+                S("passType", "Type", true, "RETURNABLE", "NON_RETURNABLE"), T("party", "To / from (party)", true), A("purpose", "Purpose", true),
+                T("referenceDocument", "Reference (challan, issue note, GRN, PO)"), T("vehicleNo", "Vehicle no."), T("driverName", "Driver / carrier"),
+                D("expectedReturnDate", "Expected back by"),
+                Tbl("items", "Items", true, T("itemCode", "Item code", lookup: "item"), T("description", "Description", true), T("unit", "Unit", true),
+                    N("quantity", "Quantity", true), N("returnedQty", "Returned")),
+                C("totalQuantity", "Total quantity"), C("outstanding", "Still to come back"),
+                B("checkedAtGate", "Checked at the gate"), T("checkedBy", "Checked by (security)"), Remarks,
+            }),
+        new("store.gate_register", "Gate Register", DocumentCategories.Store,
+            "The gate passes of a day and every returnable item still out on that day (from the approved gate passes), with the ones past their return date.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "gate register", "gate book", "returnable register" },
+            Fields: new[]
+            {
+                C("passesToday", "Passes that day", FieldKind.Integer), C("returnablesOut", "Returnable passes out", FieldKind.Integer), C("overdue", "Overdue returns", FieldKind.Integer),
+                GTbl("rows", "Gate passes", CT("passNo", "Pass"), CT("passDate", "Date"), CT("direction", "In / out"), CT("passType", "Type"), CT("party", "Party"),
+                    CT("purpose", "Purpose"), C("quantity", "Quantity"), C("outstanding", "Still out"), CT("expectedReturnDate", "Back by"), CT("status", "Status"), CT("document", "Document")),
+                Remarks,
+            }),
         new("store.requisition", "Material Requisition", DocumentCategories.Store,
             "A department's or line's request for materials from the store.",
             DocumentRisks.Low, ApprovalLevels.Single, PeriodKind.None, Generated: false,
@@ -472,6 +502,30 @@ public static class DocumentCatalog
                 C("attendeeCount", "Attendees", FieldKind.Integer), Remarks,
             }),
 
+        new("compliance.license", "License / Certificate", DocumentCategories.Compliance,
+            "A license, permit or certification the factory must keep valid (trade, factory, fire, boiler, environment, ETP, bond, IRC / ERC, BGMEA, building safety, BSCI / WRAP / Sedex and other buyer certifications), with its expiry. Reminders go out 30, 15 and 7 days before it expires and when it has expired; a renewal is a new document with the new expiry.",
+            // No number-based duplicate key: a renewal often keeps the license number.
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false,
+            Keywords: new[] { "trade license", "fire license", "boiler certificate", "environment clearance", "certificate", "license no", "valid until", "expiry" },
+            Fields: new[]
+            {
+                S("licenseType", "Type", true, "TRADE_LICENSE", "FACTORY_LICENSE", "FIRE_LICENSE", "BOILER_CERTIFICATE", "ENVIRONMENT_CLEARANCE", "ETP_APPROVAL", "BOND_LICENSE", "IRC_ERC", "BGMEA_MEMBERSHIP", "BUILDING_SAFETY", "BUYER_CERTIFICATION", "OTHER"),
+                T("name", "License / certificate", true), T("licenseNo", "Number", true), T("issuingAuthority", "Issued by", true),
+                D("issuedOn", "Issued on", true), D("expiresOn", "Expires on", true), T("responsible", "Responsible person"),
+                C("daysLeft", "Days left", FieldKind.Integer), CT("status", "Status"), Remarks,
+            }),
+        new("compliance.expiry_register", "License & Certificate Expiry Register", DocumentCategories.Compliance,
+            "Every current license and certificate of the factory on a day, from the approved license documents: expiry, days left and status (valid, due soon within 30 days, expired). A renewal replaces the earlier license of the same type and name.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "license register", "certificate register", "expiry register", "renewal" },
+            Fields: new[]
+            {
+                C("licenses", "Licenses", FieldKind.Integer), C("dueSoon", "Due within 30 days", FieldKind.Integer), C("expired", "Expired", FieldKind.Integer),
+                GTbl("rows", "Licenses and certificates", CT("licenseType", "Type"), CT("name", "Name"), CT("licenseNo", "Number"), CT("issuingAuthority", "Issued by"),
+                    CT("responsible", "Responsible"), CT("expiresOn", "Expires on"), C("daysLeft", "Days left", FieldKind.Integer), CT("status", "Status"), CT("document", "Document")),
+                Remarks,
+            }),
+
         // ── Commercial ──────────────────────────────────────────────────────
         new("commercial.invoice", "Commercial Invoice", DocumentCategories.Commercial,
             "Invoice to the buyer; amounts and totals are calculated and checked against the buyer order and the packing list.",
@@ -508,7 +562,159 @@ public static class DocumentCatalog
                 D("etd", "ETD", true), D("eta", "ETA"), T("forwarder", "Forwarder"), Remarks,
             }),
 
+        new("commercial.export_lc", "Export LC (Master LC)", DocumentCategories.Commercial,
+            "The buyer's export letter of credit: value with tolerance, latest shipment and expiry dates and the presentation period. Invoices, shipments, back-to-back LCs and bank submissions quoting it are checked against it.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "lcNumber",
+            Keywords: new[] { "letter of credit", "export lc", "master lc", "documentary credit", "l/c no" },
+            Fields: new[]
+            {
+                T("lcNumber", "LC number", true), D("issueDate", "Issue date", true), T("buyer", "Buyer / applicant", true), T("issuingBank", "Issuing bank", true),
+                T("advisingBank", "Advising / negotiating bank"), T("currency", "Currency", true), N("lcValue", "LC value", true), N("tolerancePct", "Tolerance ±%"),
+                D("latestShipmentDate", "Latest shipment date", true), D("expiryDate", "Expiry date", true), I("presentationDays", "Presentation period (days)"),
+                S("partialShipment", "Partial shipment", false, "ALLOWED", "NOT_ALLOWED"), S("transhipment", "Transhipment", false, "ALLOWED", "NOT_ALLOWED"),
+                T("portOfLoading", "Port of loading"), T("portOfDischarge", "Port of discharge"), T("buyerPoNumbers", "Buyer POs covered"),
+                C("maxValue", "Value with tolerance"), Remarks,
+            }),
+        new("commercial.btb_lc", "Back-to-Back LC", DocumentCategories.Commercial,
+            "An import LC opened to a supplier against a master export LC. All back-to-back LCs of a master LC above 75 % of its value, and a value above the supplier's PI, are warned.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "btbLcNumber",
+            Keywords: new[] { "back to back", "back-to-back", "btb lc", "import lc" },
+            Fields: new[]
+            {
+                T("btbLcNumber", "BTB LC number", true), T("masterLcNumber", "Master LC number", true), D("openingDate", "Opening date", true),
+                T("supplier", "Supplier / beneficiary", true), T("bank", "Opening bank", true), T("piNumber", "Supplier PI number"),
+                T("currency", "Currency", true), N("value", "LC value", true), I("maturityDays", "Usance / maturity (days)"), D("expiryDate", "Expiry date"), Remarks,
+            }),
+        new("commercial.ud", "Utilization Declaration (UD / UP)", DocumentCategories.Commercial,
+            "The BGMEA utilization declaration (or permission) of a master LC: garments to export and the imported materials used, with the back-to-back LC of each.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "udNumber",
+            Keywords: new[] { "utilization declaration", "utilization permission", "ud no", "up no", "bgmea" },
+            Fields: new[]
+            {
+                T("udNumber", "UD / UP number", true), D("udDate", "Date", true), S("kind", "Kind", true, "UD", "UP"), T("masterLcNumber", "Master LC number", true),
+                T("bgmeaReference", "BGMEA reference"), I("garmentQuantity", "Garments to export (pcs)", true),
+                Tbl("materials", "Imported materials", false, T("material", "Material", true), T("unit", "Unit", true), N("quantity", "Quantity", true), T("btbLcNumber", "BTB LC")),
+                Remarks,
+            }),
+        new("commercial.exp", "EXP Form", DocumentCategories.Commercial,
+            "The Bangladesh Bank export form of a shipment; its value and currency are checked against the commercial invoice.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "expNumber",
+            Keywords: new[] { "exp form", "exp no", "export permit" },
+            Fields: new[]
+            {
+                T("expNumber", "EXP number", true), D("expDate", "EXP date", true), T("invoiceNo", "Invoice no.", true), T("lcNumber", "LC / contract number"),
+                T("currency", "Currency", true), N("invoiceValue", "Invoice value", true), T("bank", "Authorised dealer bank"), Remarks,
+            }),
+        new("commercial.bank_submission", "Bank Submission & Realization", DocumentCategories.Commercial,
+            "Export documents presented to the bank for an invoice and the proceeds realized: late presentation (after the LC's presentation period or expiry) and short realization are flagged.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "invoiceNo",
+            Keywords: new[] { "bank submission", "document submission", "realization", "proceeds realized", "fdbc" },
+            Fields: new[]
+            {
+                T("invoiceNo", "Invoice no.", true), T("lcNumber", "LC number"), T("bank", "Bank", true), D("submittedOn", "Submitted on", true),
+                T("bankReference", "Bank reference (FDBC no.)"), T("currency", "Currency", true), N("billValue", "Bill value", true),
+                A("discrepancies", "Discrepancies noted by the bank"), D("realizedOn", "Realized on"), N("realizedAmount", "Realized amount"),
+                C("shortfall", "Short realized"), C("daysToRealize", "Days to realize", FieldKind.Integer), Remarks,
+            }),
+        new("commercial.lc_position", "LC Position", DocumentCategories.Commercial,
+            "Every approved export LC on a day: value with tolerance, invoiced against it, back-to-back LCs opened (and their share of the LC value), presented to the bank, realized and outstanding, from the approved commercial documents.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "lc position", "lc status", "btb utilization" },
+            Fields: new[]
+            {
+                C("lcs", "Export LCs", FieldKind.Integer), C("expired", "Expired with value undrawn", FieldKind.Integer),
+                GTbl("rows", "Export LCs", CT("lcNumber", "LC"), CT("buyer", "Buyer"), CT("currency", "Cur."), C("lcValue", "LC value"), C("invoiced", "Invoiced"),
+                    C("btbOpened", "BTB opened"), C("btbPct", "BTB % of LC"), C("submitted", "Presented"), C("realized", "Realized"), C("outstanding", "Awaiting realization"),
+                    CT("expiryDate", "Expiry"), CT("status", "Status")),
+                Remarks,
+            }),
+
         // ── Devices ─────────────────────────────────────────────────────────
+        // ── Procurement ──
+        new("procurement.supplier_po", "Supplier Purchase Order", DocumentCategories.Procurement,
+            "An order to a supplier for fabric, trims or accessories; line amounts and totals are calculated. Goods received (GRN) quoting the PO number are checked against it.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "poNumber",
+            Keywords: new[] { "supplier purchase order", "purchase order to supplier", "supplier po", "work order" },
+            Fields: new[]
+            {
+                T("supplier", "Supplier", true), T("poNumber", "Supplier PO number", true), D("poDate", "PO date", true),
+                T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("currency", "Currency", true), D("deliveryDate", "Delivery date", true),
+                T("paymentTerms", "Payment terms"), T("deliveryTerms", "Delivery terms"),
+                Tbl("items", "Items", true, T("itemCode", "Item code", lookup: "item"), T("description", "Description", true),
+                    S("category", "Category", false, "FABRIC", "ACCESSORIES", "TRIMS", "PACKING", "CHEMICALS", "OTHER"), T("unit", "Unit", true),
+                    N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),
+                C("totalQuantity", "Total quantity"), C("totalValue", "Total value"), Remarks,
+            }),
+        new("procurement.booking", "Fabric / Trims Booking Sheet", DocumentCategories.Procurement,
+            "Materials booked with a supplier for a buyer order: required against booked quantities, with amounts calculated. Under-booking is flagged.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "bookingNo",
+            Keywords: new[] { "fabric booking", "trims booking", "accessories booking", "booking sheet" },
+            Fields: new[]
+            {
+                T("supplier", "Supplier", true), T("bookingNo", "Booking no.", true), T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("style", "Style"),
+                D("bookedOn", "Booked on", true), D("requiredBy", "Required in-house by", true),
+                Tbl("items", "Materials", true, T("material", "Material", true), S("type", "Type", false, "FABRIC", "ACCESSORIES", "TRIMS", "PACKING", "OTHER"),
+                    T("color", "Colour"), T("unit", "Unit", true), N("requiredQty", "Required", true), N("bookedQty", "Booked", true),
+                    N("unitPrice", "Unit price"), C("amount", "Amount")),
+                C("totalRequired", "Total required"), C("totalBooked", "Total booked"), C("totalAmount", "Total amount"), Remarks,
+            }),
+        new("procurement.delivery_status", "Supplier Delivery Status", DocumentCategories.Procurement,
+            "Every line of the approved supplier POs against the goods received for it (approved GRNs quoting the PO number) up to a day: ordered, received, pending and late. Lines without an item code can't be matched and are listed as gaps.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "delivery status", "pending delivery", "supplier follow-up", "po status" },
+            Fields: new[]
+            {
+                C("purchaseOrders", "Supplier POs", FieldKind.Integer), C("linesPending", "Lines pending", FieldKind.Integer), C("linesLate", "Lines late", FieldKind.Integer),
+                GTbl("rows", "PO lines", CT("poNumber", "Supplier PO"), CT("supplier", "Supplier"), CT("deliveryDate", "Due"), CT("itemCode", "Item"),
+                    CT("description", "Description"), CT("unit", "Unit"), C("ordered", "Ordered"), C("received", "Received"), C("pending", "Pending"), CT("status", "Status")),
+                Remarks,
+            }),
+        new("procurement.pi", "Proforma Invoice (PI)", DocumentCategories.Procurement,
+            "A supplier's proforma invoice, the basis of payment or a back-to-back LC; its total and currency are checked against the supplier PO.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "piNumber",
+            Keywords: new[] { "proforma invoice", "pro-forma invoice", "pro forma", "p.i. no", "pi no" },
+            Fields: new[]
+            {
+                T("supplier", "Supplier", true), T("piNumber", "PI number", true), D("piDate", "PI date", true), D("validUntil", "Valid until"),
+                T("supplierPoNumber", "Supplier PO number"), T("currency", "Currency", true), T("paymentTerms", "Payment terms"),
+                Tbl("lines", "Lines", true, T("description", "Description", true), T("unit", "Unit"), N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),
+                C("totalQuantity", "Total quantity"), C("totalValue", "Total value"), Remarks,
+            }),
+        // ── Accounts & finance ──
+        new("accounts.supplier_bill", "Supplier Bill", DocumentCategories.Accounts,
+            "A supplier's bill, checked three ways before payment: against the supplier PO it quotes (value, currency, supplier) and, per item code, against the quantities received on approved GRNs.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "billNo",
+            Keywords: new[] { "supplier bill", "supplier invoice", "bill no", "vendor invoice" },
+            Fields: new[]
+            {
+                T("supplier", "Supplier", true), T("billNo", "Bill number", true), D("billDate", "Bill date", true),
+                T("supplierPoNumber", "Supplier PO number"), T("currency", "Currency", true), D("dueDate", "Payment due"),
+                Tbl("lines", "Lines", true, T("itemCode", "Item code", lookup: "item"), T("description", "Description", true), T("unit", "Unit"),
+                    N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),
+                C("totalQuantity", "Total quantity"), C("totalValue", "Total value"), Remarks,
+            }),
+        new("accounts.payment_voucher", "Payment Voucher", DocumentCategories.Accounts,
+            "A payment out of the factory: payee, method, amount and purpose, verified and then approved by different people. A referenced supplier bill is checked (amount, currency).",
+            DocumentRisks.High, ApprovalLevels.ReviewAndApprove, PeriodKind.None, Generated: false, NumberField: "voucherNo",
+            Keywords: new[] { "payment voucher", "debit voucher", "voucher no", "cash voucher" },
+            Fields: new[]
+            {
+                T("voucherNo", "Voucher number", true), D("voucherDate", "Voucher date", true), T("payee", "Payee", true),
+                S("paymentMethod", "Payment method", true, "CASH", "CHEQUE", "BANK_TRANSFER", "MOBILE_BANKING", "LC"),
+                T("currency", "Currency", true), N("amount", "Amount", true), A("purpose", "Purpose"),
+                T("billReference", "Supplier bill number"), T("bankAccount", "Bank account"), T("chequeNo", "Cheque number"), Remarks,
+            }),
+        new("accounts.salary_sheet", "Salary Sheet", DocumentCategories.Accounts,
+            "Wages of a pay period per worker: gross (basic + allowances + overtime hours × rate) and net (gross − deductions) are calculated; present days and overtime are checked against the approved payroll input of the same period.",
+            DocumentRisks.High, ApprovalLevels.ReviewAndApprove, PeriodKind.Range, Generated: false,
+            Keywords: new[] { "salary sheet", "wage sheet", "pay sheet", "salary" },
+            Fields: new[]
+            {
+                Tbl("rows", "Workers", true, T("workerCode", "Worker ID", true, lookup: "worker"), CT("name", "Name"),
+                    I("presentDays", "Present days", true), N("basic", "Basic", true), N("allowances", "Allowances"),
+                    N("otHours", "OT hours", unit: "h"), N("otRate", "OT rate / h"), N("deductions", "Deductions"), C("gross", "Gross"), C("net", "Net")),
+                C("workers", "Workers", FieldKind.Integer), C("totalGross", "Total gross"), C("totalNet", "Total net"), Remarks,
+            }),
         new("devices.log", "Device Log Report", DocumentCategories.Devices,
             "Device health of a period from the device event history: events, errors, warnings and offline periods per device.",
             DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Range, Generated: true,

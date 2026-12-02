@@ -29,7 +29,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { FileStack, Target, KeyRound, ShieldHalf, UserCircle2, UserCog, Building2, IdCard, Inbox, Globe, ArrowRightLeft, CalendarCheck, Cctv, ChartNoAxesCombined } from "lucide-react";
+import { FileStack, Target, KeyRound, ShieldHalf, UserCircle2, UserCog, Building2, IdCard, Inbox, Globe, ArrowRightLeft, CalendarCheck, Cctv, ChartNoAxesCombined, Mail } from "lucide-react";
 import { P } from "@/lib/access";
 
 /** Which live count a badge shows. */
@@ -71,7 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "monitor",
     labelKey: "sidebar.monitor",
     items: [
-      { id: "overview", labelKey: "nav.overview", href: "/app", icon: LayoutGrid, perms: [P.ProductionView, P.MonitoringView, P.ReportsView, P.PlanningView, P.AttendanceView, P.DevicesView, P.UsersView, P.WorkersView], keywords: "home dashboard my work today summary" },
+      { id: "overview", labelKey: "nav.overview", href: "/app", icon: LayoutGrid, perms: [P.ProductionView, P.MonitoringView, P.ReportsView, P.PlanningView, P.AttendanceView, P.DevicesView, P.UsersView, P.WorkersView, P.DocumentsView, P.DocumentsMonitor, P.InventoryView, P.MerchandisingView, P.QcView], keywords: "home dashboard my work today summary" },
       { id: "floor-board", labelKey: "nav.floorBoard", href: "/app/overview", icon: Gauge, perms: [P.ProductionView, P.MonitoringView, P.ReportsView], keywords: "dashboard line board brief decisions floor sensors" },
       { id: "monitoring", labelKey: "nav.monitoring", href: "/app/monitoring", icon: MonitorDot, perms: [P.MonitoringView, P.DevicesView], keywords: "monitoring room control room central live realtime real-time signalr events timeline alerts acknowledge escalate resolve dismiss camera grid cctv feed track zone simulator simulated" },
       { id: "floor-map", labelKey: "nav.floorMap", href: "/app/floor-map", icon: Layers, perms: [P.MonitoringView, P.ProductionView], keywords: "building floors map live" },
@@ -85,6 +85,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "orders", labelKey: "nav.orders", href: "/app/merchandising", icon: Truck, perms: [P.MerchandisingView], keywords: "merchandising buyer order po purchase order shipment tech pack milestones deadlines" },
       { id: "planning", labelKey: "nav.planning", href: "/app/planning", icon: Target, perms: [P.PlanningView], keywords: "planning production plan order orders style styles allocation allocate line target targets daily plan publish capacity monitoring delay exception behind plan actual delivery deadline report" },
       { id: "documents", labelKey: "nav.documents", href: "/app/documents", icon: FileStack, perms: [P.DocumentsView, P.DocumentsMonitor], keywords: "documents documentation paperwork report reports form forms approval approve reject submit review grn requisition issue note invoice packing list shipment aql capa inspection attendance overtime leave payroll bom costing po purchase order compliance audit safety training maintenance device log upload ocr extract archive version" },
+      { id: "inbox", labelKey: "nav.inbox", href: "/app/inbox", icon: Mail, perms: [P.InboxView, P.InboxManage], keywords: "email mail inbox imap buyer supplier bank attachment po pi lc bill message" },
       { id: "inventory", labelKey: "nav.inventory", href: "/app/inventory", icon: Box, perms: [P.InventoryView], keywords: "store stock fabric accessories trims warehouse inventory balance ledger grn issue reorder" },
       { id: "analytics", labelKey: "nav.analytics", href: "/app/analytics", icon: ChartNoAxesCombined, perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView], keywords: "analytics kpi dashboard overview production output trend line shift machine uptime downtime attendance workforce overtime ai activity insights bottleneck coverage" },
       { id: "reports", labelKey: "nav.reports", href: "/app/analytics/reports", icon: BarChart3, perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView], keywords: "report export summary csv pdf daily weekly monthly" },
@@ -158,7 +159,7 @@ type RoleMenu = { id: string; labelKey: string; items: string[] }[];
 const ROLE_MENUS: Record<string, RoleMenu> = {
   SuperAdmin: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "analytics", "reports", "approvals"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "analytics", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "knowledge", "insights", "brain", "agents"] },
     { id: "admin", labelKey: "sidebar.admin", items: ["admin-users", "admin-roles", "admin-factories", "admin-website", "admin-inquiries"] },
@@ -166,7 +167,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   FactoryAdmin: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inventory", "analytics", "reports", "approvals"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "inventory", "analytics", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "workers", "attendance", "assignments"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "knowledge", "insights", "brain", "agents"] },
     { id: "admin", labelKey: "sidebar.admin", items: ["admin-users", "admin-roles", "admin-factories"] },
@@ -174,7 +175,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   FactoryManager: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "orders", "approvals", "analytics", "reports", "qc", "inventory"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "orders", "approvals", "analytics", "reports", "qc", "inventory"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "assignments", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights", "brain"] },
   ],
@@ -200,23 +201,52 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   DocumentController: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "reports"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "inventory", "reports"] },
   ],
   Merchandiser: [
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "orders", "planning", "inventory"] },
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "planning", "inventory"] },
   ],
   StoreOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory"] },
   ],
   QcOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "qc", "vision"] },
   ],
   ComplianceOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents"] },
     { id: "people", labelKey: "sidebar.people", items: ["workers"] },
   ],
   CommercialOfficer: [
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "orders"] },
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders"] },
+  ],
+  Worker: [
+    { id: "mine", labelKey: "sidebar.mine", items: ["me", "account"] },
+  ],
+  ManagementViewer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board", "monitoring", "floor-map"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "orders", "qc", "inventory", "documents", "inbox", "analytics", "reports", "approvals"] },
+    { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "workers"] },
+    { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights"] },
+  ],
+  AccountsOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "inventory", "orders", "reports"] },
+    { id: "people", labelKey: "sidebar.people", items: ["workers"] },
+  ],
+  ProcurementOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "inventory", "planning"] },
+  ],
+  PlanningOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "qc", "documents", "reports"] },
+    { id: "people", labelKey: "sidebar.people", items: ["attendance", "workers"] },
+    { id: "ai", labelKey: "sidebar.assistant", items: ["ask"] },
   ],
 };
 

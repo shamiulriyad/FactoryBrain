@@ -1,3 +1,4 @@
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Merchandising;
 using BunonBrain.Application.Dtos.Production;
 
@@ -31,9 +32,9 @@ public sealed record MerchResult<T>(
 public sealed record MerchOrderQuery(
     string? Q, string? Buyer, string? Status, DateOnly? DeliveryFrom, DateOnly? DeliveryTo,
     /// <summary><c>needs_review</c> | <c>conflicts</c> | <c>overdue</c> | <c>missing_documents</c> | <c>failed</c>.</summary>
-    string? Attention, int Page, int PageSize, string? Sort);
+    string? Attention, int Page, int PageSize, string? Sort, Guid? FactoryId = null);
 
-public sealed record MerchDocumentQuery(string? Q, string? Status, string? Type, Guid? OrderId, int Page, int PageSize);
+public sealed record MerchDocumentQuery(string? Q, string? Status, string? Type, Guid? OrderId, int Page, int PageSize, Guid? FactoryId = null);
 
 /// <summary>Uploaded file plus its form fields, as the controller received them.</summary>
 public sealed record MerchUploadInput(
@@ -44,28 +45,28 @@ public sealed record MerchFileContent(Stream Content, string ContentType, string
 /// <summary>Buyer orders, their milestones and the order workspace read model.</summary>
 public interface IMerchOrderService
 {
-    Task<MerchOverviewDto> OverviewAsync(CancellationToken ct);
-    Task<MerchResult<Paged<MerchOrderListItem>>> ListAsync(MerchOrderQuery query, CancellationToken ct);
-    Task<MerchOrderDetail?> GetAsync(Guid id, CancellationToken ct);
-    Task<MerchResult<MerchOrderDetail>> CreateAsync(MerchOrderWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<MerchResult<MerchOrderDetail>> UpdateAsync(Guid id, MerchOrderWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<MerchResult<MerchMilestoneDto>> AddMilestoneAsync(Guid orderId, MerchMilestoneWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<MerchResult<MerchMilestoneDto>> UpdateMilestoneAsync(Guid id, MerchMilestoneWrite body, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<MerchResult<MerchConflictDto>> ResolveConflictAsync(Guid id, MerchConflictResolution body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<MerchResult<MerchOverviewDto>> OverviewAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
+    Task<MerchResult<Paged<MerchOrderListItem>>> ListAsync(AccessContext caller, MerchOrderQuery query, CancellationToken ct);
+    Task<MerchOrderDetail?> GetAsync(AccessContext caller, Guid id, CancellationToken ct);
+    Task<MerchResult<MerchOrderDetail>> CreateAsync(AccessContext caller, MerchOrderWrite body, string? traceId, CancellationToken ct);
+    Task<MerchResult<MerchOrderDetail>> UpdateAsync(AccessContext caller, Guid id, MerchOrderWrite body, string? traceId, CancellationToken ct);
+    Task<MerchResult<MerchMilestoneDto>> AddMilestoneAsync(AccessContext caller, Guid orderId, MerchMilestoneWrite body, string? traceId, CancellationToken ct);
+    Task<MerchResult<MerchMilestoneDto>> UpdateMilestoneAsync(AccessContext caller, Guid id, MerchMilestoneWrite body, string? traceId, CancellationToken ct);
+    Task<MerchResult<MerchConflictDto>> ResolveConflictAsync(AccessContext caller, Guid id, MerchConflictResolution body, string? traceId, CancellationToken ct);
 }
 
 /// <summary>Document upload, versions, extraction status, field review and confirmation.</summary>
 public interface IMerchDocumentService
 {
     MerchConfigDto Config();
-    Task<MerchResult<Paged<MerchDocumentListItem>>> ListAsync(MerchDocumentQuery query, CancellationToken ct);
-    Task<MerchDocumentDetail?> GetDocumentAsync(Guid id, CancellationToken ct);
-    Task<MerchVersionDetail?> GetVersionAsync(Guid id, CancellationToken ct);
-    Task<MerchFileContent?> OpenFileAsync(Guid versionId, CancellationToken ct);
-    Task<MerchResult<MerchVersionDetail>> UploadAsync(Guid orderId, MerchUploadInput input, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<MerchResult<MerchVersionDetail>> UploadVersionAsync(Guid documentId, MerchUploadInput input, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<MerchResult<MerchVersionDetail>> RetryAsync(Guid versionId, AuditActor actor, string? traceId, CancellationToken ct);
-    Task<MerchResult<MerchVersionDetail>> ConfirmAsync(Guid versionId, MerchConfirmRequest body, AuditActor actor, string? traceId, CancellationToken ct);
+    Task<MerchResult<Paged<MerchDocumentListItem>>> ListAsync(AccessContext caller, MerchDocumentQuery query, CancellationToken ct);
+    Task<MerchDocumentDetail?> GetDocumentAsync(AccessContext caller, Guid id, CancellationToken ct);
+    Task<MerchVersionDetail?> GetVersionAsync(AccessContext caller, Guid id, CancellationToken ct);
+    Task<MerchFileContent?> OpenFileAsync(AccessContext caller, Guid versionId, CancellationToken ct);
+    Task<MerchResult<MerchVersionDetail>> UploadAsync(AccessContext caller, Guid orderId, MerchUploadInput input, string? traceId, CancellationToken ct);
+    Task<MerchResult<MerchVersionDetail>> UploadVersionAsync(AccessContext caller, Guid documentId, MerchUploadInput input, string? traceId, CancellationToken ct);
+    Task<MerchResult<MerchVersionDetail>> RetryAsync(AccessContext caller, Guid versionId, string? traceId, CancellationToken ct);
+    Task<MerchResult<MerchVersionDetail>> ConfirmAsync(AccessContext caller, Guid versionId, MerchConfirmRequest body, string? traceId, CancellationToken ct);
 }
 
 /// <summary>Parses and extracts queued document versions. Called by the background worker (and directly by tests).</summary>

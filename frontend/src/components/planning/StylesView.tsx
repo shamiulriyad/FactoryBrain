@@ -27,7 +27,8 @@ import type { ProductionStyle } from "@/services/contracts";
 const COMPLEXITY: Record<string, string> = { LOW: "Low", MEDIUM: "Medium", HIGH: "High", VERY_HIGH: "Very high" };
 
 export function StylesView({ scope }: { scope: PlanningScope }) {
-  const res = useResource<ProductionStyle[]>(planningApi.styles);
+  // Styles belong to a factory: the planning page's factory.
+  const res = useResource<ProductionStyle[]>(`${planningApi.styles}&factoryId=${encodeURIComponent(scope.factoryId)}`);
   useOnDataChanged(() => void res.reload());
   const [editing, setEditing] = useState<ProductionStyle | "new" | null>(null);
   const canManage = scope.ctx.capabilities.manageStyles;
@@ -51,14 +52,14 @@ export function StylesView({ scope }: { scope: PlanningScope }) {
               ])} />
           </Panel>
         )}
-      <StyleEditor open={editing !== null} onClose={() => setEditing(null)} style={editing && editing !== "new" ? editing : null} canManage={canManage} />
+      <StyleEditor open={editing !== null} onClose={() => setEditing(null)} style={editing && editing !== "new" ? editing : null} canManage={canManage} factoryId={scope.factoryId} />
     </>
   );
 }
 
 type OpRow = { id?: string; sequence: string; name: string; smv: string; machineType: string; predecessors: string };
 
-function StyleEditor({ open, onClose, style, canManage }: { open: boolean; onClose: () => void; style: ProductionStyle | null; canManage: boolean }) {
+function StyleEditor({ open, onClose, style, canManage, factoryId }: { open: boolean; onClose: () => void; style: ProductionStyle | null; canManage: boolean; factoryId: string }) {
   const toast = useToast();
   const s = useSubmit();
   const blank = { code: "", name: "", garmentCategory: "", description: "", sizeRange: "", colorVariants: "", complexity: "", approvedSmv: "", qualityCheckpoints: "", isActive: true };
@@ -87,7 +88,7 @@ function StyleEditor({ open, onClose, style, canManage }: { open: boolean; onClo
       operations: ops.map((o) => ({ id: o.id, sequence: Number(o.sequence), name: o.name.trim(), smv: Number(o.smv), machineType: o.machineType.trim() || undefined, predecessors: list(o.predecessors, /[,\s]+/).map(Number) })),
       ...(f.approvedSmv ? { approvedSmv: Number(f.approvedSmv) } : { clearApprovedSmv: Boolean(style?.approvedSmv) })
     };
-    const saved = await s.run(() => style ? planningApi.updateStyle(style.id, { ...body, expectedVersion: style.version }) : planningApi.createStyle(body));
+    const saved = await s.run(() => style ? planningApi.updateStyle(style.id, { ...body, expectedVersion: style.version }) : planningApi.createStyle({ ...body, factoryId }));
     if (!saved) return;
     toast.push({ title: style ? "Style updated" : `Style ${saved.code} created` });
     announceDataChanged();

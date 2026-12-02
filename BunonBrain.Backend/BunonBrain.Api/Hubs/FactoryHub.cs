@@ -17,4 +17,22 @@ namespace BunonBrain.Api.Hubs;
     BunonBrain.Application.Access.Permissions.DevicesView)]
 public sealed class FactoryHub : Hub
 {
+    public const string PlatformGroup = "fh:platform";
+    public static string FactoryGroup(Guid factoryId) => $"fh:f:{factoryId:N}";
+
+    /// <summary>
+    /// Each connection joins the groups of the caller's factories (a platform
+    /// administrator: the platform group), so factory-specific broadcasts such
+    /// as floor alerts reach only the people of that factory.
+    /// </summary>
+    public override async Task OnConnectedAsync()
+    {
+        var caller = BunonBrain.Application.Access.AccessContext.FromPrincipal(Context.User);
+        if (caller is not null)
+        {
+            if (caller.IsPlatform) await Groups.AddToGroupAsync(Context.ConnectionId, PlatformGroup);
+            foreach (var f in caller.FactoryIds) await Groups.AddToGroupAsync(Context.ConnectionId, FactoryGroup(f));
+        }
+        await base.OnConnectedAsync();
+    }
 }

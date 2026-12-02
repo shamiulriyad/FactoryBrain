@@ -218,6 +218,83 @@ public static class DocumentRules
             case "qc.aql":
                 ComputeAql(d, checks);
                 break;
+            case "procurement.supplier_po":
+            case "procurement.pi":
+            case "accounts.supplier_bill":
+            {
+                // Amount = quantity × unit price per line; totals over the lines that have them.
+                var table = type.Code == "procurement.supplier_po" ? "items" : "lines";
+                decimal qty = 0, value = 0; var anyQty = false; var anyValue = false;
+                foreach (var r in DocJson.Rows(d, table).OfType<JsonObject>())
+                {
+                    var q = D(r["quantity"]); var p = D(r["unitPrice"]);
+                    var amt = q is { } a && p is { } b ? a * b : (decimal?)null;
+                    Set(r, "amount", amt, 2);
+                    if (q is { } x) { qty += x; anyQty = true; }
+                    if (amt is { } m) { value += m; anyValue = true; }
+                }
+                Set(d, "totalQuantity", anyQty ? qty : null);
+                Set(d, "totalValue", anyValue ? value : null, 2);
+                break;
+            }
+            case "commercial.export_lc":
+                Set(d, "maxValue", D(d["lcValue"]) is { } lv ? lv * (1 + (D(d["tolerancePct"]) ?? 0) / 100m) : null, 2);
+                break;
+            case "commercial.bank_submission":
+            {
+                var bill = D(d["billValue"]); var got = D(d["realizedAmount"]);
+                Set(d, "shortfall", bill is { } b && got is { } g ? Math.Max(0, b - g) : null, 2);
+                Set(d, "daysToRealize", DocJson.Date(d["submittedOn"]) is { } s && DocJson.Date(d["realizedOn"]) is { } r ? r.DayNumber - s.DayNumber : null, 0);
+                break;
+            }
+            case "store.gate_pass":
+            {
+                decimal total = 0, outstanding = 0;
+                var returnable = DocJson.Str(d["passType"]) == "RETURNABLE" && DocJson.Str(d["direction"]) == "OUT";
+                foreach (var r in DocJson.Rows(d, "items").OfType<JsonObject>())
+                {
+                    var q = D(r["quantity"]) ?? 0;
+                    total += q;
+                    if (returnable) outstanding += Math.Max(0, q - (D(r["returnedQty"]) ?? 0));
+                }
+                Set(d, "totalQuantity", total);
+                Set(d, "outstanding", returnable ? outstanding : null);
+                break;
+            }
+            case "accounts.salary_sheet":
+            {
+                decimal gross = 0, net = 0; var count = 0;
+                foreach (var r in DocJson.Rows(d, "rows").OfType<JsonObject>())
+                {
+                    count++;
+                    var g = (D(r["basic"]) ?? 0) + (D(r["allowances"]) ?? 0) + (D(r["otHours"]) is { } h && D(r["otRate"]) is { } rate ? h * rate : 0);
+                    var n = g - (D(r["deductions"]) ?? 0);
+                    Set(r, "gross", g, 2);
+                    Set(r, "net", n, 2);
+                    gross += g; net += n;
+                }
+                Set(d, "workers", count, 0);
+                Set(d, "totalGross", count > 0 ? gross : null, 2);
+                Set(d, "totalNet", count > 0 ? net : null, 2);
+                break;
+            }
+            case "procurement.booking":
+            {
+                decimal required = 0, booked = 0, amount = 0; var anyAmount = false;
+                foreach (var r in DocJson.Rows(d, "items").OfType<JsonObject>())
+                {
+                    if (D(r["requiredQty"]) is { } rq) required += rq;
+                    var bq = D(r["bookedQty"]);
+                    if (bq is { } b) booked += b;
+                    var amt = bq is { } q && D(r["unitPrice"]) is { } p ? q * p : (decimal?)null;
+                    Set(r, "amount", amt, 2);
+                    if (amt is { } m) { amount += m; anyAmount = true; }
+                }
+                Set(d, "totalRequired", required);
+                Set(d, "totalBooked", booked);
+                Set(d, "totalAmount", anyAmount ? amount : null, 2);
+                break;
+            }
             case "merch.po":
             case "merch.order_sheet":
             {
@@ -451,6 +528,164 @@ public static class DocumentRules
                     c.Miss("verification", "Verification of effectiveness", "A closed CAPA needs its verification of effectiveness.");
                 break;
             }
+            case "procurement.supplier_po":
+            case "procurement.pi":
+            case "accounts.supplier_bill":
+            {
+                var table = type.Code == "procurement.supplier_po" ? "items" : "lines";
+                var rows = DocJson.Rows(d, table).OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (D(rows[i]["quantity"]) is 0) c.Error($"{table}[{i}].quantity", "zero_quantity", $"Row {i + 1}: quantity must be more than zero.");
+                    if (D(rows[i]["unitPrice"]) is 0) c.Error($"{table}[{i}].unitPrice", "zero_price", $"Row {i + 1}: unit price must be more than zero.");
+                }
+                if (type.Code == "procurement.supplier_po")
+                {
+                    if (DocJson.Date(d["poDate"]) is { } po && po > today) c.Error("poDate", "future_date", "The PO date can't be in the future.");
+                    if (DocJson.Date(d["poDate"]) is { } p && DocJson.Date(d["deliveryDate"]) is { } dd && dd < p)
+                        c.Error("deliveryDate", "date_order", "The delivery date must be on or after the PO date.");
+                    DuplicateCodes(rows, "items", "itemCode", c, error: false);
+                }
+                else if (type.Code == "accounts.supplier_bill")
+                {
+                    if (DocJson.Date(d["billDate"]) is { } bd && bd > today) c.Error("billDate", "future_date", "The bill date can't be in the future.");
+                    if (S(d["supplierPoNumber"]) is null) c.Warn("supplierPoNumber", "no_supplier_po", "No supplier PO referenced: the bill can't be matched with an order and the goods received.");
+                }
+                else
+                {
+                    if (DocJson.Date(d["piDate"]) is { } pi && pi > today) c.Error("piDate", "future_date", "The PI date can't be in the future.");
+                    if (DocJson.Date(d["validUntil"]) is { } v && v < today) c.Warn("validUntil", "pi_expired", $"The PI expired on {v:yyyy-MM-dd}.");
+                    if (S(d["supplierPoNumber"]) is null) c.Warn("supplierPoNumber", "no_supplier_po", "No supplier PO referenced: the PI can't be checked against an order.");
+                }
+                if (S(d["currency"]) is { } cur && !System.Text.RegularExpressions.Regex.IsMatch(cur, "^[A-Za-z]{3}$"))
+                    c.Error("currency", "not_a_currency", "Use a 3-letter currency code (e.g. USD, BDT).");
+                break;
+            }
+            case "commercial.export_lc":
+            {
+                if (D(d["lcValue"]) is { } v && v <= 0) c.Error("lcValue", "zero_amount", "The LC value must be more than zero.");
+                if (D(d["tolerancePct"]) is { } t && (t < 0 || t > 10)) c.Error("tolerancePct", "tolerance_range", "Tolerance must be 0–10 %.");
+                if (D(d["presentationDays"]) is { } pd && (pd < 1 || pd > 45)) c.Error("presentationDays", "presentation_range", "The presentation period must be 1–45 days.");
+                var issue = DocJson.Date(d["issueDate"]); var ship = DocJson.Date(d["latestShipmentDate"]); var exp = DocJson.Date(d["expiryDate"]);
+                if (issue is { } i && i > today) c.Error("issueDate", "future_date", "The issue date can't be in the future.");
+                if (issue is { } a && ship is { } b && b < a) c.Error("latestShipmentDate", "date_order", "The latest shipment date must be after the issue date.");
+                if (ship is { } s2 && exp is { } e2 && e2 < s2) c.Error("expiryDate", "date_order", "The expiry must be on or after the latest shipment date.");
+                if (exp is { } e3 && e3 < today) c.Warn("expiryDate", "lc_expired", $"The LC expired on {e3:yyyy-MM-dd}.");
+                else if (ship is { } s3 && s3 < today) c.Warn("latestShipmentDate", "shipment_date_passed", $"The latest shipment date ({s3:yyyy-MM-dd}) has passed: ask for an amendment before shipping.");
+                CurrencyRule(d, c);
+                break;
+            }
+            case "commercial.btb_lc":
+            {
+                if (D(d["value"]) is { } v && v <= 0) c.Error("value", "zero_amount", "The LC value must be more than zero.");
+                if (DocJson.Date(d["openingDate"]) is { } o && o > today) c.Error("openingDate", "future_date", "The opening date can't be in the future.");
+                if (D(d["maturityDays"]) is { } m && (m < 0 || m > 360)) c.Error("maturityDays", "maturity_range", "Maturity must be 0–360 days.");
+                CurrencyRule(d, c);
+                break;
+            }
+            case "commercial.ud":
+            {
+                if (D(d["garmentQuantity"]) is 0) c.Error("garmentQuantity", "zero_quantity", "Garments to export must be more than zero.");
+                var rows = DocJson.Rows(d, "materials").OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                    if (D(rows[i]["quantity"]) is 0) c.Error($"materials[{i}].quantity", "zero_quantity", $"Row {i + 1}: quantity must be more than zero.");
+                break;
+            }
+            case "commercial.exp":
+            {
+                if (D(d["invoiceValue"]) is { } v && v <= 0) c.Error("invoiceValue", "zero_amount", "The invoice value must be more than zero.");
+                if (DocJson.Date(d["expDate"]) is { } e && e > today) c.Error("expDate", "future_date", "The EXP date can't be in the future.");
+                CurrencyRule(d, c);
+                break;
+            }
+            case "commercial.bank_submission":
+            {
+                if (D(d["billValue"]) is { } b && b <= 0) c.Error("billValue", "zero_amount", "The bill value must be more than zero.");
+                var sub = DocJson.Date(d["submittedOn"]); var real = DocJson.Date(d["realizedOn"]);
+                if (sub is { } s && s > today) c.Error("submittedOn", "future_date", "Submitted on can't be in the future.");
+                if (sub is { } s2 && real is { } r && r < s2) c.Error("realizedOn", "date_order", "Proceeds can't be realized before the documents were submitted.");
+                if (real is not null && D(d["realizedAmount"]) is null) c.Miss("realizedAmount", "Realized amount", "Enter the amount realized.");
+                if (D(d["shortfall"]) is > 0) c.Warn("realizedAmount", "short_realization", $"{D(d["shortfall"])} less than the bill value was realized.");
+                if (S(d["discrepancies"]) is not null) c.Warn("discrepancies", "bank_discrepancy", "The bank noted discrepancies: payment depends on the buyer accepting them.");
+                CurrencyRule(d, c);
+                break;
+            }
+            case "store.gate_pass":
+            {
+                var rows = DocJson.Rows(d, "items").OfType<JsonObject>().ToList();
+                var returnable = S(d["passType"]) == "RETURNABLE" && S(d["direction"]) == "OUT";
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (D(rows[i]["quantity"]) is 0) c.Error($"items[{i}].quantity", "zero_quantity", $"Row {i + 1}: quantity must be more than zero.");
+                    if (D(rows[i]["returnedQty"]) is { } back && D(rows[i]["quantity"]) is { } q && back > q)
+                        c.Error($"items[{i}].returnedQty", "returned_exceeds_sent", $"Row {i + 1}: more returned ({back}) than went out ({q}).");
+                    if (!returnable && D(rows[i]["returnedQty"]) is > 0)
+                        c.Error($"items[{i}].returnedQty", "not_returnable", $"Row {i + 1}: only a returnable outgoing pass records returns.");
+                }
+                if (DocJson.Date(d["passDate"]) is { } pd && pd > today.AddDays(1)) c.Error("passDate", "future_date", "A gate pass is for today or tomorrow at the latest.");
+                if (returnable)
+                {
+                    if (DocJson.Date(d["expectedReturnDate"]) is not { } back) c.Miss("expectedReturnDate", "Expected back by", "A returnable pass needs the date the goods are due back.");
+                    else if (DocJson.Date(d["passDate"]) is { } p && back < p) c.Error("expectedReturnDate", "date_order", "Expected back by must be on or after the pass date.");
+                    else if (back < today && D(d["outstanding"]) is > 0) c.Warn("expectedReturnDate", "return_overdue", $"{D(d["outstanding"])} still out; it was due back on {back:yyyy-MM-dd}.");
+                }
+                if (d["checkedAtGate"] is JsonValue v && v.TryGetValue<bool>(out var checkedAtGate) && checkedAtGate && S(d["checkedBy"]) is null)
+                    c.Miss("checkedBy", "Checked by", "Say who checked the goods at the gate.");
+                break;
+            }
+            case "compliance.license":
+            {
+                var issued = DocJson.Date(d["issuedOn"]); var expires = DocJson.Date(d["expiresOn"]);
+                if (issued is { } i && i > today) c.Error("issuedOn", "future_date", "Issued on can't be in the future.");
+                if (issued is { } a && expires is { } b && b < a) c.Error("expiresOn", "date_order", "The expiry must be after the issue date.");
+                if (expires is { } e)
+                {
+                    var left = e.DayNumber - today.DayNumber;
+                    d["daysLeft"] = left;
+                    d["status"] = left < 0 ? "EXPIRED" : left <= 30 ? "DUE SOON" : "VALID";
+                    if (left < 0) c.Warn("expiresOn", "license_expired", $"This license expired on {e:yyyy-MM-dd}.");
+                    else if (left <= 30) c.Warn("expiresOn", "license_due_soon", $"This license expires in {left} day(s), on {e:yyyy-MM-dd}: start the renewal.");
+                }
+                break;
+            }
+            case "accounts.payment_voucher":
+            {
+                if (D(d["amount"]) is { } a && a <= 0) c.Error("amount", "zero_amount", "The amount must be more than zero.");
+                if (DocJson.Date(d["voucherDate"]) is { } vd && vd > today) c.Error("voucherDate", "future_date", "The voucher date can't be in the future.");
+                if (S(d["paymentMethod"]) == "CHEQUE" && S(d["chequeNo"]) is null) c.Miss("chequeNo", "Cheque number", "A cheque payment needs the cheque number.");
+                if (S(d["paymentMethod"]) is "BANK_TRANSFER" or "CHEQUE" && S(d["bankAccount"]) is null) c.Miss("bankAccount", "Bank account", "A bank payment needs the account it is paid from.");
+                if (S(d["purpose"]) is null) c.Miss("purpose", "Purpose", "Say what the payment is for.");
+                if (S(d["currency"]) is { } cur && !System.Text.RegularExpressions.Regex.IsMatch(cur, "^[A-Za-z]{3}$"))
+                    c.Error("currency", "not_a_currency", "Use a 3-letter currency code (e.g. USD, BDT).");
+                break;
+            }
+            case "accounts.salary_sheet":
+            {
+                var rows = DocJson.Rows(d, "rows").OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (D(rows[i]["net"]) is < 0) c.Error($"rows[{i}].deductions", "negative_net", $"Row {i + 1}: deductions are more than the gross pay.");
+                    if (D(rows[i]["presentDays"]) is > 31) c.Error($"rows[{i}].presentDays", "too_many_days", $"Row {i + 1}: present days can't be more than 31.");
+                    if ((D(rows[i]["otHours"]) ?? 0) > 0 && D(rows[i]["otRate"]) is null) c.Warn($"rows[{i}].otRate", "no_ot_rate", $"Row {i + 1}: overtime hours without a rate are not paid.");
+                }
+                DuplicateCodes(rows, "rows", "workerCode", c, error: true);
+                break;
+            }
+            case "procurement.booking":
+            {
+                var rows = DocJson.Rows(d, "items").OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var rq = D(rows[i]["requiredQty"]); var bq = D(rows[i]["bookedQty"]);
+                    if (rq is 0) c.Error($"items[{i}].requiredQty", "zero_quantity", $"Row {i + 1}: required quantity must be more than zero.");
+                    if (rq is { } r && bq is { } b && b < r)
+                        c.Warn($"items[{i}].bookedQty", "under_booked", $"Row {i + 1}: booked ({b}) is less than required ({r}).");
+                }
+                if (DocJson.Date(d["bookedOn"]) is { } on && on > today) c.Error("bookedOn", "future_date", "Booked on can't be in the future.");
+                if (DocJson.Date(d["bookedOn"]) is { } bo && DocJson.Date(d["requiredBy"]) is { } rb && rb < bo)
+                    c.Error("requiredBy", "date_order", "Required by must be on or after the booking date.");
+                break;
+            }
             case "merch.po":
             case "merch.order_sheet":
             {
@@ -573,6 +808,12 @@ public static class DocumentRules
             if (item.Category is not null and not "FABRIC")
                 c.Warn("rolls", "rolls_not_fabric", $"{code} is not a FABRIC item but is received by roll.");
         }
+    }
+
+    private static void CurrencyRule(JsonObject d, DocumentChecks c)
+    {
+        if (DocJson.Str(d["currency"]) is { } cur && !System.Text.RegularExpressions.Regex.IsMatch(cur, "^[A-Za-z]{3}$"))
+            c.Error("currency", "not_a_currency", "Use a 3-letter currency code (e.g. USD, BDT).");
     }
 
     private static void DuplicateCodes(List<JsonObject> rows, string table, string key, DocumentChecks c, bool error)

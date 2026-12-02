@@ -44,28 +44,30 @@ public class ProductionController : ControllerBase
 
     [HttpGet("config")]
     [RequirePermission(Permissions.ProductionView)]
-    public async Task<IActionResult> Config(CancellationToken ct) => Ok(await _setup.ConfigAsync(ct));
+    public async Task<IActionResult> Config(CancellationToken ct) => Ok(await _setup.ConfigAsync(this.Caller(), ct));
 
     [HttpGet("lines")]
     [RequirePermission(Permissions.ProductionView)]
-    public async Task<IActionResult> Lines([FromQuery] bool? includeInactive, CancellationToken ct) => Ok(await _setup.ListLinesAsync(includeInactive ?? false, ct));
+    public async Task<IActionResult> Lines([FromQuery] bool? includeInactive, [FromQuery] Guid? factoryId, CancellationToken ct) =>
+        factoryId is { } f && !this.Caller().CanAccessFactory(f) ? NotFound(new { error = "factory_not_found" })
+            : Ok(await _setup.ListLinesAsync(this.Caller(), includeInactive ?? false, factoryId, ct));
 
     [HttpPost("lines")]
     [RequirePermission(Permissions.LinesManage)]
     public async Task<IActionResult> CreateLine([FromBody] ProductionLineWrite body, CancellationToken ct) =>
-        Map(await _setup.CreateLineAsync(body, Actor, Trace, ct), l => $"/api/production/lines/{l.Id}");
+        Map(await _setup.CreateLineAsync(this.Caller(), body, Trace, ct), l => $"/api/production/lines/{l.Id}");
 
     [HttpPut("lines/{id}")]
     [RequirePermission(Permissions.LinesManage)]
     public async Task<IActionResult> UpdateLine([FromRoute] string id, [FromBody] ProductionLineWrite body, CancellationToken ct) =>
-        Map(await _setup.UpdateLineAsync(id, body, Actor, Trace, ct));
+        Map(await _setup.UpdateLineAsync(this.Caller(), id, body, Trace, ct));
 
     [HttpGet("lines/{id}/detail")]
     [RequirePermission(Permissions.ProductionView)]
     public async Task<IActionResult> LineDetail([FromRoute] string id, [FromQuery] string? date, [FromQuery] string? shift, CancellationToken ct)
     {
         if (!TryDate(date, "date", out var d, out var bad)) return bad!;
-        return Map(await _analysis.LineDetailAsync(id, d, Blank(shift), ct));
+        return Map(await _analysis.LineDetailAsync(this.Caller(), id, d, Blank(shift), ct));
     }
 
     [HttpGet("shifts")]
@@ -75,31 +77,43 @@ public class ProductionController : ControllerBase
     [HttpPost("shifts")]
     [RequirePermission(Permissions.ProductionSetup)]
     public async Task<IActionResult> CreateShift([FromBody] ShiftWrite body, CancellationToken ct) =>
-        Map(await _setup.CreateShiftAsync(body, Actor, Trace, ct), s => $"/api/production/shifts/{s.Code}");
+        SharedCalendarRefusal() ?? Map(await _setup.CreateShiftAsync(body, Actor, Trace, ct), s => $"/api/production/shifts/{s.Code}");
 
     [HttpPut("shifts/{code}")]
     [RequirePermission(Permissions.ProductionSetup)]
     public async Task<IActionResult> UpdateShift([FromRoute] string code, [FromBody] ShiftWrite body, CancellationToken ct) =>
-        Map(await _setup.UpdateShiftAsync(code, body, Actor, Trace, ct));
+        SharedCalendarRefusal() ?? Map(await _setup.UpdateShiftAsync(code, body, Actor, Trace, ct));
+
+    /// <summary>
+    /// The production shift calendar is shared by every factory (plan targets,
+    /// efficiency and the shift of each output record use it), so only a
+    /// platform administrator changes it; a factory administrator would
+    /// otherwise change other factories' figures.
+    /// </summary>
+    private IActionResult? SharedCalendarRefusal() => this.Caller().IsPlatform ? null
+        : Problem(statusCode: StatusCodes.Status403Forbidden, title: "platform_only",
+            detail: "The production shift calendar is shared by every factory; only a Super Admin can change it.");
 
     [HttpGet("styles")]
     [RequirePermission(Permissions.ProductionView, Permissions.PlanningView)]
-    public async Task<IActionResult> Styles([FromQuery] bool? includeInactive, CancellationToken ct) => Ok(await _setup.ListStylesAsync(includeInactive ?? false, ct));
+    public async Task<IActionResult> Styles([FromQuery] bool? includeInactive, [FromQuery] Guid? factoryId, CancellationToken ct) =>
+        factoryId is { } f && !this.Caller().CanAccessFactory(f) ? NotFound(new { error = "factory_not_found" })
+            : Ok(await _setup.ListStylesAsync(this.Caller(), includeInactive ?? false, factoryId, ct));
 
     [HttpGet("styles/{id}")]
     [RequirePermission(Permissions.ProductionView, Permissions.PlanningView)]
     public async Task<IActionResult> Style([FromRoute] string id, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) && await _setup.GetStyleAsync(g, ct) is { } s ? Ok(s) : NotFound(new { error = "style_not_found" });
+        Guid.TryParse(id, out var g) && await _setup.GetStyleAsync(this.Caller(), g, ct) is { } s ? Ok(s) : NotFound(new { error = "style_not_found" });
 
     [HttpPost("styles")]
     [RequirePermission(Permissions.ProductionSetup, Permissions.PlanningStylesManage)]
     public async Task<IActionResult> CreateStyle([FromBody] StyleWrite body, CancellationToken ct) =>
-        Map(await _setup.CreateStyleAsync(body, Actor, Trace, ct), s => $"/api/production/styles/{s.Id}");
+        Map(await _setup.CreateStyleAsync(this.Caller(), body, Trace, ct), s => $"/api/production/styles/{s.Id}");
 
     [HttpPut("styles/{id}")]
     [RequirePermission(Permissions.ProductionSetup, Permissions.PlanningStylesManage)]
     public async Task<IActionResult> UpdateStyle([FromRoute] string id, [FromBody] StyleWrite body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _setup.UpdateStyleAsync(g, body, Actor, Trace, ct)) : NotFound(new { error = "style_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _setup.UpdateStyleAsync(this.Caller(), g, body, Trace, ct)) : NotFound(new { error = "style_not_found" });
 
     // ── Orders ──────────────────────────────────────────────────────────────
 
@@ -129,7 +143,7 @@ public class ProductionController : ControllerBase
         if (!Guid.TryParse(id, out var g)) return NotFound(new { error = "order_not_found" });
         // The order must be in the caller's factories before its risk is read.
         var visible = await _orders.TransitionsAsync(g, this.Caller(), ct);
-        return visible.Outcome == ProductionOutcome.Ok ? Map(await _analysis.OrderRiskAsync(g, ct)) : Map(visible);
+        return visible.Outcome == ProductionOutcome.Ok ? Map(await _analysis.OrderRiskAsync(this.Caller(), g, ct)) : Map(visible);
     }
 
     [HttpPost("orders")]
@@ -152,66 +166,66 @@ public class ProductionController : ControllerBase
     [HttpGet("plans")]
     [RequirePermission(Permissions.ProductionView)]
     public async Task<IActionResult> Plans([FromQuery] string? status, [FromQuery] string? lineId, [FromQuery] string? orderId,
-        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] Guid? factoryId, CancellationToken ct)
     {
         if (!TryGuid(orderId, "orderId", out var oid, out var bad)) return bad!;
         if (!TryDate(from, "from", out var f, out bad) || !TryDate(to, "to", out var t, out bad)) return bad!;
-        return Map(await _plans.ListAsync(new PlanQuery(Blank(status), Blank(lineId), oid, f, t, page ?? 1, pageSize ?? 20), ct));
+        return Map(await _plans.ListAsync(this.Caller(), new PlanQuery(Blank(status), Blank(lineId), oid, f, t, page ?? 1, pageSize ?? 20, factoryId), ct));
     }
 
     [HttpGet("plans/{id}")]
     [RequirePermission(Permissions.ProductionView)]
     public async Task<IActionResult> Plan([FromRoute] string id, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) && await _plans.GetAsync(g, ct) is { } p ? Ok(p) : NotFound(new { error = "plan_not_found" });
+        Guid.TryParse(id, out var g) && await _plans.GetAsync(this.Caller(), g, ct) is { } p ? Ok(p) : NotFound(new { error = "plan_not_found" });
 
     [HttpPost("plans")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> CreatePlan([FromBody] PlanWrite body, CancellationToken ct) =>
-        Map(await _plans.CreateAsync(body, Actor, Trace, ct), p => $"/api/production/plans/{p.Summary.Id}");
+        Map(await _plans.CreateAsync(this.Caller(), body, Trace, ct), p => $"/api/production/plans/{p.Summary.Id}");
 
     [HttpPut("plans/{id}")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> UpdatePlan([FromRoute] string id, [FromBody] PlanWrite body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _plans.UpdateAsync(g, body, Actor, Trace, ct)) : NotFound(new { error = "plan_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _plans.UpdateAsync(this.Caller(), g, body, Trace, ct)) : NotFound(new { error = "plan_not_found" });
 
     [HttpPost("plans/{id}/submit")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> SubmitPlan([FromRoute] string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PlanTransitionRequest? body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _plans.SubmitAsync(g, body ?? NoBody, Actor, Trace, ct)) : NotFound(new { error = "plan_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _plans.SubmitAsync(this.Caller(), g, body ?? NoBody, Trace, ct)) : NotFound(new { error = "plan_not_found" });
 
     [HttpPost("plans/{id}/activate")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> ActivatePlan([FromRoute] string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PlanTransitionRequest? body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _plans.ActivateAsync(g, body ?? NoBody, Actor, Trace, ct)) : NotFound(new { error = "plan_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _plans.ActivateAsync(this.Caller(), g, body ?? NoBody, Trace, ct)) : NotFound(new { error = "plan_not_found" });
 
     [HttpPost("plans/{id}/changes/{changeId}/resolve")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> ResolveChange([FromRoute] string id, [FromRoute] string changeId, CancellationToken ct) =>
         Guid.TryParse(id, out var g) && Guid.TryParse(changeId, out var c)
-            ? Map(await _plans.ResolveChangeAsync(g, c, Actor, Trace, ct))
+            ? Map(await _plans.ResolveChangeAsync(this.Caller(), g, c, Trace, ct))
             : NotFound(new { error = "change_not_found" });
 
     [HttpPost("plans/{id}/withdraw")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> WithdrawPlan([FromRoute] string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PlanTransitionRequest? body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _plans.WithdrawAsync(g, body ?? NoBody, Actor, Trace, ct)) : NotFound(new { error = "plan_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _plans.WithdrawAsync(this.Caller(), g, body ?? NoBody, Trace, ct)) : NotFound(new { error = "plan_not_found" });
 
     [HttpPost("plans/{id}/changes/{changeId}/withdraw")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> WithdrawChange([FromRoute] string id, [FromRoute] string changeId, CancellationToken ct) =>
         Guid.TryParse(id, out var g) && Guid.TryParse(changeId, out var c)
-            ? Map(await _plans.WithdrawChangeAsync(g, c, Actor, Trace, ct))
+            ? Map(await _plans.WithdrawChangeAsync(this.Caller(), g, c, Trace, ct))
             : NotFound(new { error = "change_not_found" });
 
     [HttpPost("plans/{id}/complete")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> CompletePlan([FromRoute] string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PlanTransitionRequest? body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _plans.CompleteAsync(g, body ?? NoBody, Actor, Trace, ct)) : NotFound(new { error = "plan_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _plans.CompleteAsync(this.Caller(), g, body ?? NoBody, Trace, ct)) : NotFound(new { error = "plan_not_found" });
 
     [HttpPost("plans/{id}/cancel")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> CancelPlan([FromRoute] string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PlanTransitionRequest? body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _plans.CancelAsync(g, body ?? NoBody, Actor, Trace, ct)) : NotFound(new { error = "plan_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _plans.CancelAsync(this.Caller(), g, body ?? NoBody, Trace, ct)) : NotFound(new { error = "plan_not_found" });
 
     // ── Output ──────────────────────────────────────────────────────────────
 
@@ -219,30 +233,30 @@ public class ProductionController : ControllerBase
     [RequirePermission(Permissions.ProductionView)]
     public async Task<IActionResult> Output([FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? lineId, [FromQuery] string? orderId,
         [FromQuery] string? shift, [FromQuery] string? stage, [FromQuery] string? source, [FromQuery] bool? includeSuperseded,
-        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? sort, CancellationToken ct)
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? sort, [FromQuery] Guid? factoryId, CancellationToken ct)
     {
         if (!TryGuid(orderId, "orderId", out var oid, out var bad)) return bad!;
         if (!TryDate(from, "from", out var f, out bad) || !TryDate(to, "to", out var t, out bad)) return bad!;
-        return Map(await _output.ListAsync(new OutputQuery(f, t, Blank(lineId), oid, Blank(shift), Blank(stage), Blank(source),
-            includeSuperseded ?? false, page ?? 1, pageSize ?? 25, Blank(sort)), ct));
+        return Map(await _output.ListAsync(this.Caller(), new OutputQuery(f, t, Blank(lineId), oid, Blank(shift), Blank(stage), Blank(source),
+            includeSuperseded ?? false, page ?? 1, pageSize ?? 25, Blank(sort), factoryId), ct));
     }
 
     [HttpPost("output")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> RecordOutput([FromBody] OutputWrite body, CancellationToken ct) =>
-        Map(await _output.RecordAsync(body, Actor, Trace, ct), _ => "/api/production/output");
+        Map(await _output.RecordAsync(this.Caller(), body, Trace, ct), _ => "/api/production/output");
 
     [HttpPost("output/{id}/correct")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> CorrectOutput([FromRoute] string id, [FromBody] OutputCorrection body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _output.CorrectAsync(g, body, Actor, Trace, ct), _ => "/api/production/output") : NotFound(new { error = "output_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _output.CorrectAsync(this.Caller(), g, body, Trace, ct), _ => "/api/production/output") : NotFound(new { error = "output_not_found" });
 
     [HttpPost("output/import")]
     [RequirePermission(Permissions.ProductionManage)]
     [RequestSizeLimit(2 * 1024 * 1024)]
     public async Task<IActionResult> ImportOutput([FromBody] OutputImportRequest body, CancellationToken ct)
     {
-        var r = await _output.ImportAsync(body, Actor, Trace, ct);
+        var r = await _output.ImportAsync(this.Caller(), body, Trace, ct);
         if (r.Outcome == ProductionOutcome.Invalid && r.Value is not null)
         {
             // Nothing was stored; the per-row report says what to fix.
@@ -263,11 +277,11 @@ public class ProductionController : ControllerBase
     [HttpGet("summary")]
     [RequirePermission(Permissions.ProductionView)]
     public async Task<IActionResult> Summary([FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? lineId,
-        [FromQuery] string? orderId, [FromQuery] string? shift, CancellationToken ct)
+        [FromQuery] string? orderId, [FromQuery] string? shift, [FromQuery] Guid? factoryId, CancellationToken ct)
     {
         if (!TryGuid(orderId, "orderId", out var oid, out var bad)) return bad!;
         if (!TryDate(from, "from", out var f, out bad) || !TryDate(to, "to", out var t, out bad)) return bad!;
-        return Map(await _analysis.SummaryAsync(new SummaryQuery(f, t, Blank(lineId), oid, Blank(shift)), ct));
+        return Map(await _analysis.SummaryAsync(this.Caller(), new SummaryQuery(f, t, Blank(lineId), oid, Blank(shift), factoryId), ct));
     }
 
     [HttpGet("observations")]
@@ -275,13 +289,13 @@ public class ProductionController : ControllerBase
     public async Task<IActionResult> Observations([FromQuery] string? lineId, [FromQuery] string? styleId, [FromQuery] int? limit, CancellationToken ct)
     {
         if (!TryGuid(styleId, "styleId", out var sid, out var bad)) return bad!;
-        return Ok(await _analysis.ListObservationsAsync(Blank(lineId), sid, limit ?? 100, ct));
+        return Ok(await _analysis.ListObservationsAsync(this.Caller(), Blank(lineId), sid, limit ?? 100, ct));
     }
 
     [HttpPost("observations")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> RecordObservation([FromBody] ObservationWrite body, CancellationToken ct) =>
-        Map(await _analysis.RecordObservationAsync(body, Actor, Trace, ct), _ => "/api/production/observations");
+        Map(await _analysis.RecordObservationAsync(this.Caller(), body, Trace, ct), _ => "/api/production/observations");
 
     [HttpGet("layouts/current")]
     [RequirePermission(Permissions.ProductionView)]
@@ -289,19 +303,19 @@ public class ProductionController : ControllerBase
     {
         if (Blank(lineId) is not { } line || !Guid.TryParse(styleId, out var sid))
             return Invalid(new Dictionary<string, string[]> { ["lineId"] = new[] { "lineId and styleId are required." } });
-        var r = await _analysis.CurrentLayoutAsync(line, sid, ct);
+        var r = await _analysis.CurrentLayoutAsync(this.Caller(), line, sid, ct);
         return r.Value is null ? NotFound(new { error = "layout_not_recorded" }) : Ok(r.Value);
     }
 
     [HttpPut("layouts/current")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> RecordLayout([FromBody] LayoutWrite body, CancellationToken ct) =>
-        Map(await _analysis.RecordLayoutAsync(body, Actor, Trace, ct), _ => "/api/production/layouts/current");
+        Map(await _analysis.RecordLayoutAsync(this.Caller(), body, Trace, ct), _ => "/api/production/layouts/current");
 
     [HttpPost("balance/analyze")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> AnalyzeBalance([FromBody] BalanceRequest body, CancellationToken ct) =>
-        Map(await _analysis.AnalyzeBalanceAsync(body, Actor, Trace, ct));
+        Map(await _analysis.AnalyzeBalanceAsync(this.Caller(), body, Trace, ct));
 
     [HttpGet("balance/proposals")]
     [RequirePermission(Permissions.ProductionView)]
@@ -309,23 +323,23 @@ public class ProductionController : ControllerBase
         [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
     {
         if (!TryGuid(styleId, "styleId", out var sid, out var bad)) return bad!;
-        return Map(await _analysis.ListProposalsAsync(Blank(lineId), sid, Blank(status), page ?? 1, pageSize ?? 20, ct));
+        return Map(await _analysis.ListProposalsAsync(this.Caller(), Blank(lineId), sid, Blank(status), page ?? 1, pageSize ?? 20, ct));
     }
 
     [HttpGet("balance/proposals/{id}")]
     [RequirePermission(Permissions.ProductionView)]
     public async Task<IActionResult> Proposal([FromRoute] string id, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) && await _analysis.GetProposalAsync(g, ct) is { } p ? Ok(p) : NotFound(new { error = "proposal_not_found" });
+        Guid.TryParse(id, out var g) && await _analysis.GetProposalAsync(this.Caller(), g, ct) is { } p ? Ok(p) : NotFound(new { error = "proposal_not_found" });
 
     [HttpPost("balance/proposals/{id}/submit")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> SubmitProposal([FromRoute] string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PlanTransitionRequest? body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _analysis.SubmitProposalAsync(g, body ?? NoBody, Actor, Trace, ct)) : NotFound(new { error = "proposal_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _analysis.SubmitProposalAsync(this.Caller(), g, body ?? NoBody, Trace, ct)) : NotFound(new { error = "proposal_not_found" });
 
     [HttpPost("balance/proposals/{id}/apply")]
     [RequirePermission(Permissions.ProductionManage)]
     public async Task<IActionResult> ApplyProposal([FromRoute] string id, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _analysis.ApplyProposalAsync(g, Actor, Trace, ct)) : NotFound(new { error = "proposal_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _analysis.ApplyProposalAsync(this.Caller(), g, Trace, ct)) : NotFound(new { error = "proposal_not_found" });
 
     // ── Mapping ─────────────────────────────────────────────────────────────
 

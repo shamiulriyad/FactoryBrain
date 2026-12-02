@@ -10,7 +10,7 @@ import { Panel } from "@/components/ui/Panel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
-import { Field } from "@/components/ui/Field";
+import { Field, Select } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { SkeletonRows } from "@/components/ui/Status";
@@ -19,10 +19,14 @@ import { announceDataChanged } from "@/lib/useResource";
 import { errorMessage, isApiError } from "@/lib/api";
 import { fmt } from "@/lib/production";
 import { createLine, createShift, createStyle, updateLine, updateShift, updateStyle, type StyleOperationBody } from "@/services/production.api";
+import { useMyFactories } from "@/components/workers/shared";
+import { useAuthStore } from "@/lib/auth";
 import { WEEKDAYS, type ProductionConfig, type ProductionLine, type ProductionShift, type ProductionStyle } from "@/services/contracts";
 import { KeyValue, useMasterData } from "./shared";
 
 export function SetupPanel({ config, admin }: { config: ProductionConfig | null; admin: boolean }) {
+  // The production shift calendar is shared by every factory: only a Super Admin changes it.
+  const calendarAdmin = useAuthStore((st) => admin && st.user?.scope === "Platform");
   const md = useMasterData(true);
   const [line, setLine] = useState<ProductionLine | "new" | null>(null);
   const [shift, setShift] = useState<ProductionShift | "new" | null>(null);
@@ -76,7 +80,7 @@ export function SetupPanel({ config, admin }: { config: ProductionConfig | null;
       </Panel>
 
       <Panel title="Shift calendar" subtitle={`Plant-local times (${config?.timeZone ?? "…"}). A shift ending at or before its start runs overnight and belongs to the day it starts.`}
-        right={admin && <Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setShift("new")} data-testid="shift-new">Add shift</Button>} flush>
+        right={calendarAdmin && <Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setShift("new")} data-testid="shift-new">Add shift</Button>} flush>
         {md.shifts.loading ? <div className="p-4"><SkeletonRows rows={2} /></div> : (md.shifts.data ?? []).length === 0 ? (
           <p className="p-4 text-caption text-fg-tertiary">No shifts yet: plans have no working time until one is added.</p>
         ) : (
@@ -91,7 +95,7 @@ export function SetupPanel({ config, admin }: { config: ProductionConfig | null;
                   <td className="num">{fmt(s.workingMinutes)}</td>
                   <td className="text-caption">{s.weekdays.join(" ")}</td>
                   <td>{s.isActive ? <Badge tone="success">active</Badge> : <Badge>inactive</Badge>}</td>
-                  <td>{admin && <Button size="sm" variant="ghost" onClick={() => setShift(s)} aria-label={`Edit ${s.name}`}><Pencil size={13} /></Button>}</td>
+                  <td>{calendarAdmin && <Button size="sm" variant="ghost" onClick={() => setShift(s)} aria-label={`Edit ${s.name}`}><Pencil size={13} /></Button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -166,11 +170,13 @@ function SaveFooter({ onClose, busy, testId }: { onClose: () => void; busy: bool
 function LineModal({ value, onClose, onSaved }: { value: ProductionLine | "new" | null; onClose: () => void; onSaved: () => void }) {
   const s = useSave();
   const editing = value && value !== "new" ? value : null;
-  const [f, setF] = useState({ id: "", name: "", workstations: "", isActive: true });
+  const [f, setF] = useState({ id: "", name: "", workstations: "", isActive: true, factoryId: "" });
+  // A line belongs to a factory: people with several factories choose it.
+  const { factories } = useMyFactories();
   useEffect(() => {
     if (!value) return;
     s.clear();
-    setF(editing ? { id: editing.id, name: editing.name, workstations: String(editing.workstations), isActive: editing.isActive } : { id: "", name: "", workstations: "", isActive: true });
+    setF(editing ? { id: editing.id, name: editing.name, workstations: String(editing.workstations), isActive: editing.isActive, factoryId: "" } : { id: "", name: "", workstations: "", isActive: true, factoryId: "" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
@@ -180,9 +186,19 @@ function LineModal({ value, onClose, onSaved }: { value: ProductionLine | "new" 
         e.preventDefault();
         void s.run(() => editing
           ? updateLine(editing.id, { name: f.name, workstations: Number(f.workstations), isActive: f.isActive, expectedVersion: editing.version })
-          : createLine({ id: f.id.trim(), name: f.name.trim(), workstations: Number(f.workstations) }), editing ? "Line updated" : "Line added", () => { onSaved(); onClose(); });
+          : createLine({ id: f.id.trim(), name: f.name.trim(), workstations: Number(f.workstations), factoryId: f.factoryId || undefined }), editing ? "Line updated" : "Line added", () => { onSaved(); onClose(); });
       }}>
         <ErrorBox error={s.error} />
+        {!editing && (factories?.length ?? 0) > 1 && (
+          <Field label="Factory" error={s.fe("factoryId")}>
+            {(a) => (
+              <Select id={a.id} value={f.factoryId} onChange={(e) => setF({ ...f, factoryId: e.target.value })} required data-testid="line-factory">
+                <option value="">Choose the factory…</option>
+                {factories!.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
         {!editing && (
           <Field label="Id" hint="Lowercase slug, e.g. line-3. QC inspections use the same id." error={s.fe("id")}>
             {(a) => <Input id={a.id} aria-describedby={a.describedBy} value={f.id} onChange={(e) => setF({ ...f, id: e.target.value })} required maxLength={32} data-testid="line-id" />}
@@ -252,14 +268,16 @@ type OpRow = { id?: string; sequence: string; name: string; smv: string; machine
 function StyleModal({ value, onClose, onSaved }: { value: ProductionStyle | "new" | null; onClose: () => void; onSaved: () => void }) {
   const s = useSave();
   const editing = value && value !== "new" ? value : null;
-  const [f, setF] = useState({ code: "", name: "", productType: "", approvedSmv: "", isActive: true });
+  const [f, setF] = useState({ code: "", name: "", productType: "", approvedSmv: "", isActive: true, factoryId: "" });
+  // A style belongs to a factory: people with several factories choose it.
+  const { factories } = useMyFactories();
   const [ops, setOps] = useState<OpRow[]>([]);
   useEffect(() => {
     if (!value) return;
     s.clear();
     setF(editing
-      ? { code: editing.code, name: editing.name, productType: editing.productType ?? "", approvedSmv: editing.approvedSmv == null ? "" : String(editing.approvedSmv), isActive: editing.isActive }
-      : { code: "", name: "", productType: "", approvedSmv: "", isActive: true });
+      ? { code: editing.code, name: editing.name, productType: editing.productType ?? "", approvedSmv: editing.approvedSmv == null ? "" : String(editing.approvedSmv), isActive: editing.isActive, factoryId: "" }
+      : { code: "", name: "", productType: "", approvedSmv: "", isActive: true, factoryId: "" });
     setOps((editing?.operations ?? []).map((o) => ({ id: o.id, sequence: String(o.sequence), name: o.name, smv: String(o.smv), machineType: o.machineType ?? "", predecessors: o.predecessors.join(", ") })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
@@ -279,10 +297,20 @@ function StyleModal({ value, onClose, onSaved }: { value: ProductionStyle | "new
         e.preventDefault();
         void s.run(() => editing
           ? updateStyle(editing.id, { name: f.name, productType: f.productType, approvedSmv: smv ?? undefined, clearApprovedSmv: smv === null, isActive: f.isActive, operations, expectedVersion: editing.version })
-          : createStyle({ code: f.code.trim(), name: f.name.trim(), productType: f.productType.trim() || undefined, approvedSmv: smv, operations }),
+          : createStyle({ code: f.code.trim(), name: f.name.trim(), productType: f.productType.trim() || undefined, approvedSmv: smv, operations, factoryId: f.factoryId || undefined }),
         editing ? "Style updated" : "Style added", () => { onSaved(); onClose(); });
       }}>
         <ErrorBox error={s.error} />
+        {!editing && (factories?.length ?? 0) > 1 && (
+          <Field label="Factory" error={s.fe("factoryId")}>
+            {(a) => (
+              <Select id={a.id} value={f.factoryId} onChange={(e) => setF({ ...f, factoryId: e.target.value })} required data-testid="style-factory">
+                <option value="">Choose the factory…</option>
+                {factories!.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {!editing && <Field label="Code" error={s.fe("code")}>{(a) => <Input id={a.id} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} required maxLength={40} data-testid="style-code" />}</Field>}
           <Field label="Name" error={s.fe("name")}>{(a) => <Input id={a.id} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={120} data-testid="style-name" />}</Field>

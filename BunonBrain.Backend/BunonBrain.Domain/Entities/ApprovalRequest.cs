@@ -5,6 +5,8 @@ namespace BunonBrain.Domain.Entities;
 public class ApprovalRequest
 {
     public string Id { get; set; } = default!;
+    /// <summary>The factory this row is about; null = platform-level (only a platform administrator sees it).</summary>
+    public Guid? FactoryId { get; set; }
     public string InsightId { get; set; } = default!;
     public string Title { get; set; } = default!;
     public string TitleBn { get; set; } = default!;

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using BunonBrain.Application.Abstractions;
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Merchandising;
 using BunonBrain.Application.Dtos.Production;
@@ -56,8 +57,9 @@ public sealed class MerchDocumentService : IMerchDocumentService
 
     // ── Read ────────────────────────────────────────────────────────────────
 
-    public async Task<MerchResult<Paged<MerchDocumentListItem>>> ListAsync(MerchDocumentQuery q, CancellationToken ct)
+    public async Task<MerchResult<Paged<MerchDocumentListItem>>> ListAsync(AccessContext caller, MerchDocumentQuery q, CancellationToken ct)
     {
+        if (MerchSupport.OutOfScope(caller, q.FactoryId)) return MerchResult<Paged<MerchDocumentListItem>>.NotFound("factory_not_found");
         var errors = ProductionSupport.Errors();
         MerchVersionStatus? status = null;
         if (q.Status is not null)
@@ -76,7 +78,8 @@ public sealed class MerchDocumentService : IMerchDocumentService
         if (q.Q is { Length: > 100 }) errors.Add("q", "Search text is limited to 100 characters.");
         if (errors.Count > 0) return MerchResult<Paged<MerchDocumentListItem>>.Invalid(errors);
 
-        var query = _db.MerchDocuments.AsNoTracking();
+        var orders = MerchSupport.Visible(_db, caller, q.FactoryId);
+        var query = _db.MerchDocuments.AsNoTracking().Where(d => orders.Any(o => o.Id == d.OrderId));
         if (q.OrderId is { } oid) query = query.Where(d => d.OrderId == oid);
         if (type is { } ty) query = query.Where(d => d.Type == ty);
         if (status is { } st) query = query.Where(d => _db.MerchDocumentVersions.Any(v => v.Id == d.CurrentVersionId && v.Status == st));
@@ -98,10 +101,10 @@ public sealed class MerchDocumentService : IMerchDocumentService
         return MerchResult<Paged<MerchDocumentListItem>>.Ok(new Paged<MerchDocumentListItem>(items, q.Page, q.PageSize, total, (int)Math.Ceiling(total / (double)q.PageSize)));
     }
 
-    public async Task<MerchDocumentDetail?> GetDocumentAsync(Guid id, CancellationToken ct)
+    public async Task<MerchDocumentDetail?> GetDocumentAsync(AccessContext caller, Guid id, CancellationToken ct)
     {
         var d = await _db.MerchDocuments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (d is null) return null;
+        if (d is null || !await MerchSupport.CanReachOrderAsync(_db, caller, d.OrderId, ct)) return null;
         var reference = await _db.MerchOrders.AsNoTracking().Where(o => o.Id == d.OrderId).Select(o => o.Reference).FirstAsync(ct);
         var versions = await _db.MerchDocumentVersions.AsNoTracking().Where(v => v.DocumentId == id).OrderByDescending(v => v.VersionNumber).ToListAsync(ct);
         var counts = await _read.FieldCountsAsync(versions.Select(v => v.Id).ToList(), ct);
@@ -111,10 +114,21 @@ public sealed class MerchDocumentService : IMerchDocumentService
             d.CreatedAt, d.CreatedByEmail);
     }
 
-    public Task<MerchVersionDetail?> GetVersionAsync(Guid id, CancellationToken ct) => _read.VersionDetailAsync(id, ct);
+    public async Task<MerchVersionDetail?> GetVersionAsync(AccessContext caller, Guid id, CancellationToken ct) =>
+        await VersionOrderAsync(caller, id, ct) is null ? null : await _read.VersionDetailAsync(id, ct);
 
-    public async Task<MerchFileContent?> OpenFileAsync(Guid versionId, CancellationToken ct)
+    /// <summary>The order (id, factory) of a version the caller may reach; null when it is missing or out of scope.</summary>
+    private async Task<(Guid OrderId, Guid FactoryId)?> VersionOrderAsync(AccessContext caller, Guid versionId, CancellationToken ct)
     {
+        var orders = MerchSupport.Visible(_db, caller);
+        var row = await _db.MerchDocumentVersions.AsNoTracking().Where(v => v.Id == versionId)
+            .Join(orders, v => v.OrderId, o => o.Id, (v, o) => new { o.Id, o.FactoryId }).FirstOrDefaultAsync(ct);
+        return row is null ? null : (row.Id, row.FactoryId);
+    }
+
+    public async Task<MerchFileContent?> OpenFileAsync(AccessContext caller, Guid versionId, CancellationToken ct)
+    {
+        if (await VersionOrderAsync(caller, versionId, ct) is null) return null;
         var v = await _db.MerchDocumentVersions.AsNoTracking().Where(x => x.Id == versionId)
             .Select(x => new { x.StorageKey, x.ContentType, x.OriginalFileName, x.SizeBytes, x.Sha256, x.Format, x.VersionNumber }).FirstOrDefaultAsync(ct);
         if (v is null) return null;
@@ -142,9 +156,10 @@ public sealed class MerchDocumentService : IMerchDocumentService
         return (file, errors);
     }
 
-    public async Task<MerchResult<MerchVersionDetail>> UploadAsync(Guid orderId, MerchUploadInput input, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchVersionDetail>> UploadAsync(AccessContext caller, Guid orderId, MerchUploadInput input, string? traceId, CancellationToken ct)
     {
-        var order = await _db.MerchOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == orderId, ct);
+        var actor = caller.Actor;
+        var order = await MerchSupport.Visible(_db, caller).FirstOrDefaultAsync(o => o.Id == orderId, ct);
         if (order is null) return MerchResult<MerchVersionDetail>.NotFound("order_not_found");
         var (file, errors) = ValidateUpload(input, newDocument: true);
         if (errors.Count > 0) return MerchResult<MerchVersionDetail>.Invalid(errors);
@@ -171,14 +186,15 @@ public sealed class MerchDocumentService : IMerchDocumentService
         _db.MerchDocuments.Add(doc);
         _db.MerchDocumentVersions.Add(version);
         _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_document.uploaded", orderId, null, "pending",
-            $"{doc.Title} ({MerchWire.DocumentType(type)}) v1 · {version.OriginalFileName ?? file.Format} · {input.Content.Length} bytes · sha256 {sha[..12]}"));
+            $"{doc.Title} ({MerchWire.DocumentType(type)}) v1 · {version.OriginalFileName ?? file.Format} · {input.Content.Length} bytes · sha256 {sha[..12]}", order.FactoryId));
         return await SaveUploadAsync(version, key, input.IdempotencyKey, actor, sha, ct);
     }
 
-    public async Task<MerchResult<MerchVersionDetail>> UploadVersionAsync(Guid documentId, MerchUploadInput input, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchVersionDetail>> UploadVersionAsync(AccessContext caller, Guid documentId, MerchUploadInput input, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
         var docRow = await _db.MerchDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == documentId, ct);
-        if (docRow is null) return MerchResult<MerchVersionDetail>.NotFound("document_not_found");
+        if (docRow is null || !await MerchSupport.CanReachOrderAsync(_db, caller, docRow.OrderId, ct)) return MerchResult<MerchVersionDetail>.NotFound("document_not_found");
         var (file, errors) = ValidateUpload(input, newDocument: false);
         if (errors.Count > 0) return MerchResult<MerchVersionDetail>.Invalid(errors);
         var sha = Convert.ToHexString(SHA256.HashData(input.Content)).ToLowerInvariant();
@@ -216,7 +232,7 @@ public sealed class MerchDocumentService : IMerchDocumentService
                 _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_document.version_uploaded", doc.OrderId,
                     current is null ? null : MerchWire.VersionStatus(current.Status), "pending",
                     $"{doc.Title} v{number} replaces v{current?.VersionNumber.ToString(CultureInfo.InvariantCulture) ?? "-"}" +
-                    $"{(version.ChangeNote is null ? "" : $": {version.ChangeNote}")} · {version.OriginalFileName ?? file.Format} · sha256 {sha[..12]}"));
+                    $"{(version.ChangeNote is null ? "" : $": {version.ChangeNote}")} · {version.OriginalFileName ?? file.Format} · sha256 {sha[..12]}", order.FactoryId));
                 await _db.SaveChangesAsync(ct);
                 // The replaced version no longer counts as a source.
                 await MerchSupport.SyncConflictsAsync(_db, order, actor, traceId, ct);
@@ -292,9 +308,11 @@ public sealed class MerchDocumentService : IMerchDocumentService
 
     // ── Retry ───────────────────────────────────────────────────────────────
 
-    public async Task<MerchResult<MerchVersionDetail>> RetryAsync(Guid versionId, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchVersionDetail>> RetryAsync(AccessContext caller, Guid versionId, string? traceId, CancellationToken ct)
     {
-        var v = await _db.MerchDocumentVersions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == versionId, ct);
+        var actor = caller.Actor;
+        var scope = await VersionOrderAsync(caller, versionId, ct);
+        var v = scope is null ? null : await _db.MerchDocumentVersions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == versionId, ct);
         if (v is null) return MerchResult<MerchVersionDetail>.NotFound("version_not_found");
         if (!MerchLifecycle.CanRetry(v))
             return MerchResult<MerchVersionDetail>.Conflict("not_retryable",
@@ -319,7 +337,7 @@ public sealed class MerchDocumentService : IMerchDocumentService
                 .SetProperty(x => x.UpdatedAt, now), ct);
         if (changed == 0) return MerchResult<MerchVersionDetail>.Conflict("version_conflict", "The document changed since you loaded it. Reload and try again.");
         _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_document.retried", v.OrderId, MerchWire.VersionStatus(from), "pending",
-            $"version {v.Id} (v{v.VersionNumber}) · was {v.FailureCode ?? v.ExtractionCode}"));
+            $"version {v.Id} (v{v.VersionNumber}) · was {v.FailureCode ?? v.ExtractionCode}", scope!.Value.FactoryId));
         await _db.SaveChangesAsync(ct);
         _signal.Notify();
         return MerchResult<MerchVersionDetail>.Ok((await _read.VersionDetailAsync(versionId, ct))!);
@@ -327,8 +345,10 @@ public sealed class MerchDocumentService : IMerchDocumentService
 
     // ── Confirm ─────────────────────────────────────────────────────────────
 
-    public async Task<MerchResult<MerchVersionDetail>> ConfirmAsync(Guid versionId, MerchConfirmRequest body, AuditActor actor, string? traceId, CancellationToken ct)
+    public async Task<MerchResult<MerchVersionDetail>> ConfirmAsync(AccessContext caller, Guid versionId, MerchConfirmRequest body, string? traceId, CancellationToken ct)
     {
+        var actor = caller.Actor;
+        if (await VersionOrderAsync(caller, versionId, ct) is null) return MerchResult<MerchVersionDetail>.NotFound("version_not_found");
         if (body.ExpectedVersion is null) return MerchResult<MerchVersionDetail>.Invalid("expectedVersion", "expectedVersion is required.");
         if (body.Notes is { Length: > 1000 }) return MerchResult<MerchVersionDetail>.Invalid("notes", "Notes are limited to 1000 characters.");
         var orderId = await _db.MerchDocumentVersions.AsNoTracking().Where(v => v.Id == versionId).Select(v => (Guid?)v.OrderId).FirstOrDefaultAsync(ct);
@@ -490,7 +510,7 @@ public sealed class MerchDocumentService : IMerchDocumentService
                               $" · rejected [{Keys(MerchFieldDecision.Rejected)}] · unresolved [{Keys(MerchFieldDecision.Unresolved)}] · added [{string.Join(",", added.Select(a => a.Key))}]" +
                               $" · applied to order [{string.Join("; ", appliedText)}]";
                 _db.AuditLog.Add(MerchSupport.Audit(actor, traceId, "merch_document.confirmed", order.Id, MerchWire.VersionStatus(from), "confirmed",
-                    version.ReviewNotes is null ? summary : $"{summary}. {version.ReviewNotes}"));
+                    version.ReviewNotes is null ? summary : $"{summary}. {version.ReviewNotes}", order.FactoryId));
 
                 try
                 {

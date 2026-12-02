@@ -1,3 +1,4 @@
+using BunonBrain.Application.Access;
 using BunonBrain.Infrastructure.Persistence;
 using BunonBrain.Domain.Entities;
 using BunonBrain.Domain.Enums;
@@ -45,13 +46,15 @@ public sealed class QcService : IQcService
             ));
     }
 
-    public async Task<QcFlagResponse> FlagAsync(QcFlagRequest req, CancellationToken ct)
+    public async Task<QcFlagResponse> FlagAsync(AccessContext caller, QcFlagRequest req, CancellationToken ct)
     {
         double worst = Math.Max(req.DefectRatePct ?? 0, req.ReworkRatePct ?? 0);
         var risk = worst >= 6 ? RiskTier.High : worst >= 3 ? RiskTier.Medium : RiskTier.Low;
 
         var stamp = ($"{req.Operation}-{req.LineId}").Replace('/', '-').Replace(' ', '-').ToLowerInvariant();
-        var id = $"qc-flag-{stamp}";
+        // A flag belongs to the person's factory; the id includes it so two factories' flags never overwrite each other.
+        var factoryId = OpsScope.HomeFactory(caller);
+        var id = factoryId is { } f ? $"qc-flag-{f:N}-{stamp}" : $"qc-flag-{stamp}";
 
         var opTitle = req.Operation.Replace('_', ' ');
         // RemoveEmptyEntries: an id like "line--1" used to yield an empty
@@ -63,6 +66,7 @@ public sealed class QcService : IQcService
         var insight = new Insight
         {
             Id = id,
+            FactoryId = factoryId,
             AgentId = "qc-flag",
             AgentLabel = "QC Flag",
             Title  = $"Flagged {opTitle} on {lineTitle}",

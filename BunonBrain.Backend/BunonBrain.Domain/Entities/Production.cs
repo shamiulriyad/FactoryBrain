@@ -48,6 +48,8 @@ public class ProductionShift
 public class ProductionStyle
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>The factory whose style (and operation bulletin) this is; a style code is unique within a factory.</summary>
+    public Guid FactoryId { get; set; }
     public string Code { get; set; } = default!;
     public string Name { get; set; } = default!;
     public string? ProductType { get; set; }

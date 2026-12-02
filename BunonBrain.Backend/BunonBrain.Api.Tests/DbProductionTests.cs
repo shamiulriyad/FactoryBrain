@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using BunonBrain.Domain.Entities;
 
+using R = BunonBrain.Application.Access.SystemRoles;
+
 namespace BunonBrain.Api.Tests;
 
 /// <summary>
@@ -70,10 +72,14 @@ public sealed class DbProductionTests
         if (!codes.Contains("b")) await Expect(HttpStatusCode.Created, admin, HttpMethod.Post, "/api/production/shifts", new { code = "b", name = "Shift B", start = "16:00", end = "00:00", weekdays = all });
     }
 
-    private static async Task<string> NewLine(HttpClient admin, int workstations = 10)
+    /// <summary>The default factory MAIN, where the test tiers' accounts work.</summary>
+    private Guid Main => Rag.WithDb(Api, db => Task.FromResult(TestAccess.MainFactory(db).Id)).GetAwaiter().GetResult();
+
+    /// <summary>A new line in MAIN (a platform administrator names the factory).</summary>
+    private async Task<string> NewLine(HttpClient admin, int workstations = 10)
     {
         var id = U("ln");
-        await Expect(HttpStatusCode.Created, admin, HttpMethod.Post, "/api/production/lines", new { id, name = $"Line {id}", workstations });
+        await Expect(HttpStatusCode.Created, admin, HttpMethod.Post, "/api/production/lines", new { id, name = $"Line {id}", workstations, factoryId = Main });
         return id;
     }
 
@@ -86,11 +92,11 @@ public sealed class DbProductionTests
         new { sequence = 5, name = "Trim", smv = 0.3, machineType = (string?)null, predecessors = new[] { 4 } },
     };
 
-    private static async Task<JsonElement> NewStyle(HttpClient admin, double? approvedSmv = 10, object[]? operations = null)
+    private async Task<JsonElement> NewStyle(HttpClient admin, double? approvedSmv = 10, object[]? operations = null)
     {
         var code = U("ST");
         return await Expect(HttpStatusCode.Created, admin, HttpMethod.Post, "/api/production/styles",
-            new { code, name = $"Style {code}", productType = "t-shirt", approvedSmv, operations = operations ?? Array.Empty<object>() });
+            new { code, name = $"Style {code}", productType = "t-shirt", approvedSmv, operations = operations ?? Array.Empty<object>(), factoryId = Main });
     }
 
     private static async Task<string> NewOrder(HttpClient op, string styleId, int quantity = 5000, DateOnly? due = null)
@@ -131,6 +137,85 @@ public sealed class DbProductionTests
     // ── Setup and permissions ───────────────────────────────────────────────
 
     [DockerFact]
+    public async Task The_planning_officer_prepares_and_the_management_viewer_only_reads()
+    {
+        var (f, line) = await TestAccess.NewFactory(Api, "R");
+        using var ie = await TestAccess.ClientIn(Api, R.PlanningOfficer, f);
+        using var viewer = await TestAccess.ClientIn(Api, R.ManagementViewer, f);
+
+        // The IE / planning officer keeps the operation bulletin and studies the line.
+        var style = (await Expect(HttpStatusCode.Created, ie, HttpMethod.Post, "/api/production/styles",
+            new { code = U("ST"), name = "Tee", approvedSmv = 10, operations = Bulletin })).GetProperty("id").GetString()!;
+        await Expect(HttpStatusCode.OK, ie, HttpMethod.Get, $"/api/production/lines/{line}/detail");
+        // …but decides nothing: approvals and the shared calendar stay with others.
+        await Expect(HttpStatusCode.Forbidden, ie, HttpMethod.Post, "/api/approvals/apr-none/approve", new { reason = "x" });
+        await Expect(HttpStatusCode.Forbidden, ie, HttpMethod.Post, "/api/production/lines", new { id = U("ln"), name = "x", workstations = 5 });
+
+        // The management viewer reads the factory and changes nothing.
+        await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, $"/api/production/styles/{style}");
+        await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, "/api/production/summary");
+        await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, "/api/approvals?status=all");
+        await Expect(HttpStatusCode.Forbidden, viewer, HttpMethod.Post, "/api/production/styles", new { code = U("ST"), name = "x" });
+        await Expect(HttpStatusCode.Forbidden, viewer, HttpMethod.Post, "/api/approvals/apr-none/approve", new { reason = "x" });
+        await Expect(HttpStatusCode.Forbidden, viewer, HttpMethod.Post, "/api/production/plans", new { lineId = line });
+    }
+
+    [DockerFact]
+    public async Task Lines_and_line_records_are_partitioned_by_factory()
+    {
+        var (f1, line1) = await TestAccess.NewFactory(Api, "P");
+        var (f2, line2) = await TestAccess.NewFactory(Api, "P");
+        using var manager1 = await TestAccess.ClientIn(Api, R.FactoryManager, f1);
+        using var admin1 = await TestAccess.ClientIn(Api, R.FactoryAdmin, f1);
+        var (platform, _, _) = Clients();
+
+        // The line list holds only the caller's factory; another factory's filter answers 404.
+        var lines = (await Expect(HttpStatusCode.OK, manager1, HttpMethod.Get, "/api/production/lines")).EnumerateArray().Select(l => l.GetProperty("id").GetString()).ToList();
+        Assert.Contains(line1, lines);
+        Assert.DoesNotContain(line2, lines);
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/lines?factoryId={f2}");
+
+        // Another factory's line can't be changed, opened or used.
+        await Expect(HttpStatusCode.NotFound, admin1, HttpMethod.Put, $"/api/production/lines/{line2}", new { name = "Taken over", expectedVersion = 0 });
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/lines/{line2}/detail");
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/summary?lineId={line2}");
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/summary?factoryId={f2}");
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/plans?factoryId={f2}");
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/output?factoryId={f2}");
+        var plan = await Expect(HttpStatusCode.BadRequest, manager1, HttpMethod.Post, "/api/production/plans", new { lineId = line2 });
+        Assert.True(plan.GetProperty("errors").TryGetProperty("lineId", out _));
+        var observation = await Expect(HttpStatusCode.BadRequest, manager1, HttpMethod.Post, "/api/production/observations", new { lineId = line2 });
+        Assert.True(observation.GetProperty("errors").TryGetProperty("lineId", out _));
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/layouts/current?lineId={line2}&styleId={Guid.NewGuid()}");
+
+        // A new line belongs to a factory: a factory admin's own; a platform admin must name it.
+        var own = U("ln");
+        var created = await Expect(HttpStatusCode.Created, admin1, HttpMethod.Post, "/api/production/lines", new { id = own, name = $"Line {own}", workstations = 8 });
+        Assert.Equal(f1.ToString(), created.GetProperty("factoryId").GetString());
+        var unnamed = await Expect(HttpStatusCode.BadRequest, platform, HttpMethod.Post, "/api/production/lines", new { id = U("ln"), name = "x", workstations = 5 });
+        Assert.True(unnamed.GetProperty("errors").TryGetProperty("factoryId", out _));
+        var outside = await Expect(HttpStatusCode.BadRequest, admin1, HttpMethod.Post, "/api/production/lines", new { id = U("ln"), name = "x", workstations = 5, factoryId = f2 });
+        Assert.True(outside.GetProperty("errors").TryGetProperty("factoryId", out _));
+
+        // Styles belong to a factory too: the same code may exist in both; another factory's style is not found or usable.
+        using var admin2 = await TestAccess.ClientIn(Api, R.FactoryAdmin, f2);
+        var code = U("ST");
+        var style1 = (await Expect(HttpStatusCode.Created, admin1, HttpMethod.Post, "/api/production/styles", new { code, name = "Tee", approvedSmv = 10 })).GetProperty("id").GetString()!;
+        var style2 = (await Expect(HttpStatusCode.Created, admin2, HttpMethod.Post, "/api/production/styles", new { code, name = "Tee", approvedSmv = 10 })).GetProperty("id").GetString()!;
+        await Expect(HttpStatusCode.NotFound, manager1, HttpMethod.Get, $"/api/production/styles/{style2}");
+        await Expect(HttpStatusCode.NotFound, admin1, HttpMethod.Put, $"/api/production/styles/{style2}", new { name = "Taken over", expectedVersion = 0 });
+        var styles = (await Expect(HttpStatusCode.OK, manager1, HttpMethod.Get, "/api/production/styles")).EnumerateArray().Select(x => x.GetProperty("id").GetString()).ToList();
+        Assert.Contains(style1, styles);
+        Assert.DoesNotContain(style2, styles);
+        var order = await Expect(HttpStatusCode.BadRequest, manager1, HttpMethod.Post, "/api/production/orders",
+            new { orderNumber = U("PO"), styleId = style2, quantity = 100, dueDate = "2027-12-31", buyer = "Nordic", factoryId = f1 });
+        Assert.True(order.GetProperty("errors").TryGetProperty("styleId", out _));
+
+        // The production shift calendar is shared by every factory: a factory administrator can't change it.
+        await Expect(HttpStatusCode.Forbidden, admin1, HttpMethod.Post, "/api/production/shifts", new { code = U("x"), name = "Night", start = "22:00", end = "06:00", weekdays = new[] { "mon" } });
+    }
+
+    [DockerFact]
     public async Task Master_data_is_admin_only_validated_and_audited()
     {
         var (admin, op, viewer) = Clients();
@@ -143,7 +228,7 @@ public sealed class DbProductionTests
         Assert.True(bad.GetProperty("errors").TryGetProperty("workstations", out _));
 
         var line = await NewLine(admin);
-        var dup = await Expect(HttpStatusCode.Conflict, admin, HttpMethod.Post, "/api/production/lines", new { id = line, name = "Other", workstations = 3 });
+        var dup = await Expect(HttpStatusCode.Conflict, admin, HttpMethod.Post, "/api/production/lines", new { id = line, name = "Other", workstations = 3, factoryId = Main });
         Assert.Equal("duplicate_line", dup.GetProperty("title").GetString());
         Assert.Equal(new[] { "production_line.created" }, await AuditActions("production_line", line));
 

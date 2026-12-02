@@ -43,7 +43,8 @@ public class MerchandisingController : ControllerBase
 
     [HttpGet("overview")]
     [RequirePermission(Permissions.MerchandisingView)]
-    public async Task<IActionResult> Overview(CancellationToken ct) => Ok(await _orders.OverviewAsync(ct));
+    public async Task<IActionResult> Overview([FromQuery] string? factoryId, CancellationToken ct) =>
+        TryFactory(factoryId, out var f, out var bad) ? Map(await _orders.OverviewAsync(this.Caller(), f, ct)) : bad!;
 
     // ── Orders ──────────────────────────────────────────────────────────────
 
@@ -51,64 +52,66 @@ public class MerchandisingController : ControllerBase
     [RequirePermission(Permissions.MerchandisingView)]
     public async Task<IActionResult> Orders([FromQuery] string? q, [FromQuery] string? buyer, [FromQuery] string? status,
         [FromQuery] string? deliveryFrom, [FromQuery] string? deliveryTo, [FromQuery] string? attention,
-        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? sort, CancellationToken ct)
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? sort, [FromQuery] string? factoryId, CancellationToken ct)
     {
         if (!TryDate(deliveryFrom, "deliveryFrom", out var from, out var bad) || !TryDate(deliveryTo, "deliveryTo", out var to, out bad)) return bad!;
-        return Map(await _orders.ListAsync(new MerchOrderQuery(Blank(q), Blank(buyer), Blank(status), from, to, Blank(attention),
-            page ?? 1, pageSize ?? 20, Blank(sort)), ct));
+        if (!TryFactory(factoryId, out var f, out bad)) return bad!;
+        return Map(await _orders.ListAsync(this.Caller(), new MerchOrderQuery(Blank(q), Blank(buyer), Blank(status), from, to, Blank(attention),
+            page ?? 1, pageSize ?? 20, Blank(sort), f), ct));
     }
 
     [HttpGet("orders/{id}")]
     [RequirePermission(Permissions.MerchandisingView)]
     public async Task<IActionResult> Order([FromRoute] string id, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) && await _orders.GetAsync(g, ct) is { } o ? Ok(o) : NotFound(new { error = "order_not_found" });
+        Guid.TryParse(id, out var g) && await _orders.GetAsync(this.Caller(), g, ct) is { } o ? Ok(o) : NotFound(new { error = "order_not_found" });
 
     [HttpPost("orders")]
     [RequirePermission(Permissions.MerchandisingManage)]
     public async Task<IActionResult> CreateOrder([FromBody] MerchOrderWrite body, CancellationToken ct) =>
-        Map(await _orders.CreateAsync(body, Actor, Trace, ct), o => $"/api/merchandising/orders/{o.Order.Id}");
+        Map(await _orders.CreateAsync(this.Caller(), body, Trace, ct), o => $"/api/merchandising/orders/{o.Order.Id}");
 
     [HttpPut("orders/{id}")]
     [RequirePermission(Permissions.MerchandisingManage)]
     public async Task<IActionResult> UpdateOrder([FromRoute] string id, [FromBody] MerchOrderWrite body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _orders.UpdateAsync(g, body, Actor, Trace, ct)) : NotFound(new { error = "order_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _orders.UpdateAsync(this.Caller(), g, body, Trace, ct)) : NotFound(new { error = "order_not_found" });
 
     [HttpPost("orders/{id}/milestones")]
     [RequirePermission(Permissions.MerchandisingManage)]
     public async Task<IActionResult> AddMilestone([FromRoute] string id, [FromBody] MerchMilestoneWrite body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _orders.AddMilestoneAsync(g, body, Actor, Trace, ct), _ => $"/api/merchandising/orders/{g}")
+        Guid.TryParse(id, out var g) ? Map(await _orders.AddMilestoneAsync(this.Caller(), g, body, Trace, ct), _ => $"/api/merchandising/orders/{g}")
             : NotFound(new { error = "order_not_found" });
 
     [HttpPut("milestones/{id}")]
     [RequirePermission(Permissions.MerchandisingManage)]
     public async Task<IActionResult> UpdateMilestone([FromRoute] string id, [FromBody] MerchMilestoneWrite body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _orders.UpdateMilestoneAsync(g, body, Actor, Trace, ct)) : NotFound(new { error = "milestone_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _orders.UpdateMilestoneAsync(this.Caller(), g, body, Trace, ct)) : NotFound(new { error = "milestone_not_found" });
 
     [HttpPost("conflicts/{id}/resolve")]
     [RequirePermission(Permissions.MerchandisingManage)]
     public async Task<IActionResult> ResolveConflict([FromRoute] string id, [FromBody] MerchConflictResolution body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _orders.ResolveConflictAsync(g, body, Actor, Trace, ct)) : NotFound(new { error = "conflict_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _orders.ResolveConflictAsync(this.Caller(), g, body, Trace, ct)) : NotFound(new { error = "conflict_not_found" });
 
     // ── Documents ───────────────────────────────────────────────────────────
 
     [HttpGet("documents")]
     [RequirePermission(Permissions.MerchandisingView)]
     public async Task<IActionResult> Documents([FromQuery] string? q, [FromQuery] string? status, [FromQuery] string? type, [FromQuery] string? orderId,
-        [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? factoryId, CancellationToken ct)
     {
+        if (!TryFactory(factoryId, out var f, out var bad)) return bad!;
         Guid? oid = null;
         if (Blank(orderId) is { } raw)
         {
             if (!Guid.TryParse(raw, out var g)) return Invalid(new Dictionary<string, string[]> { ["orderId"] = new[] { "orderId must be an id." } });
             oid = g;
         }
-        return Map(await _documents.ListAsync(new MerchDocumentQuery(Blank(q), Blank(status), Blank(type), oid, page ?? 1, pageSize ?? 20), ct));
+        return Map(await _documents.ListAsync(this.Caller(), new MerchDocumentQuery(Blank(q), Blank(status), Blank(type), oid, page ?? 1, pageSize ?? 20, f), ct));
     }
 
     [HttpGet("documents/{id}")]
     [RequirePermission(Permissions.MerchandisingView)]
     public async Task<IActionResult> Document([FromRoute] string id, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) && await _documents.GetDocumentAsync(g, ct) is { } d ? Ok(d) : NotFound(new { error = "document_not_found" });
+        Guid.TryParse(id, out var g) && await _documents.GetDocumentAsync(this.Caller(), g, ct) is { } d ? Ok(d) : NotFound(new { error = "document_not_found" });
 
     [HttpPost("orders/{id}/documents")]
     [RequirePermission(Permissions.MerchandisingManage)]
@@ -119,7 +122,7 @@ public class MerchandisingController : ControllerBase
     {
         if (!Guid.TryParse(id, out var g)) return NotFound(new { error = "order_not_found" });
         if (CheckFile(form) is { } bad) return bad;
-        return MapUpload(await _documents.UploadAsync(g, await ReadFormAsync(form, ct), Actor, Trace, ct));
+        return MapUpload(await _documents.UploadAsync(this.Caller(), g, await ReadFormAsync(form, ct), Trace, ct));
     }
 
     [HttpPost("documents/{id}/versions")]
@@ -131,20 +134,20 @@ public class MerchandisingController : ControllerBase
     {
         if (!Guid.TryParse(id, out var g)) return NotFound(new { error = "document_not_found" });
         if (CheckFile(form) is { } bad) return bad;
-        return MapUpload(await _documents.UploadVersionAsync(g, await ReadFormAsync(form, ct), Actor, Trace, ct));
+        return MapUpload(await _documents.UploadVersionAsync(this.Caller(), g, await ReadFormAsync(form, ct), Trace, ct));
     }
 
     [HttpGet("versions/{id}")]
     [RequirePermission(Permissions.MerchandisingView)]
     public async Task<IActionResult> Version([FromRoute] string id, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) && await _documents.GetVersionAsync(g, ct) is { } v ? Ok(v) : NotFound(new { error = "version_not_found" });
+        Guid.TryParse(id, out var g) && await _documents.GetVersionAsync(this.Caller(), g, ct) is { } v ? Ok(v) : NotFound(new { error = "version_not_found" });
 
     [HttpGet("versions/{id}/file")]
     [RequirePermission(Permissions.MerchandisingView)]
     public async Task<IActionResult> File([FromRoute] string id, CancellationToken ct)
     {
         if (!Guid.TryParse(id, out var g)) return NotFound(new { error = "version_not_found" });
-        var file = await _documents.OpenFileAsync(g, ct);
+        var file = await _documents.OpenFileAsync(this.Caller(), g, ct);
         if (file is null) return NotFound(new { error = "file_not_found" });
         // Served only with the validated type, never sniffed; PDFs and images may be shown inline in a sandbox, anything else downloads.
         Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -161,7 +164,7 @@ public class MerchandisingController : ControllerBase
     public async Task<IActionResult> Retry([FromRoute] string id, CancellationToken ct)
     {
         if (!Guid.TryParse(id, out var g)) return NotFound(new { error = "version_not_found" });
-        var r = await _documents.RetryAsync(g, Actor, Trace, ct);
+        var r = await _documents.RetryAsync(this.Caller(), g, Trace, ct);
         return r.Outcome == MerchOutcome.Ok ? Accepted($"/api/merchandising/versions/{g}", r.Value) : Map(r);
     }
 
@@ -169,11 +172,19 @@ public class MerchandisingController : ControllerBase
     [RequirePermission(Permissions.MerchandisingManage)]
     [RequestSizeLimit(4 * 1024 * 1024)]
     public async Task<IActionResult> Confirm([FromRoute] string id, [FromBody] MerchConfirmRequest body, CancellationToken ct) =>
-        Guid.TryParse(id, out var g) ? Map(await _documents.ConfirmAsync(g, body, Actor, Trace, ct)) : NotFound(new { error = "version_not_found" });
+        Guid.TryParse(id, out var g) ? Map(await _documents.ConfirmAsync(this.Caller(), g, body, Trace, ct)) : NotFound(new { error = "version_not_found" });
 
     // ── Mapping ─────────────────────────────────────────────────────────────
 
-    private Application.Abstractions.AuditActor Actor => SettingsResults.Actor(User);
+    /// <summary>An optional <c>factoryId</c> query value; a malformed one answers 400.</summary>
+    private bool TryFactory(string? raw, out Guid? factoryId, out IActionResult? bad)
+    {
+        factoryId = null; bad = null;
+        if (Blank(raw) is not { } v) return true;
+        if (Guid.TryParse(v, out var g)) { factoryId = g; return true; }
+        bad = Invalid(new Dictionary<string, string[]> { ["factoryId"] = new[] { "factoryId must be an id." } });
+        return false;
+    }
     private string Trace => SettingsResults.TraceId(HttpContext);
 
     /// <summary>A 400 for a missing or oversized file, before the body is read into memory.</summary>

@@ -52,6 +52,10 @@ public sealed class DocumentGenerators
             "qc.defect" => await DefectsAsync(factoryId, from, to, lineId, clock, ct),
             "qc.rework" => await ReworkAsync(factoryId, from, to, lineId, clock, ct),
             "devices.log" => await DeviceLogAsync(factoryId, from, to, clock, ct),
+            "procurement.delivery_status" => await DeliveryStatusAsync(factoryId, to, ct),
+            "compliance.expiry_register" => await ExpiryRegisterAsync(factoryId, to, ct),
+            "store.gate_register" => await GateRegisterAsync(factoryId, to, ct),
+            "commercial.lc_position" => await LcPositionAsync(factoryId, to, ct),
             _ => throw new InvalidOperationException($"No generator for {type.Code}."),
         };
     }
@@ -422,6 +426,170 @@ public sealed class DocumentGenerators
 
     // ── Store ───────────────────────────────────────────────────────────────
 
+    // ── Commercial: LC position ─────────────────────────────────────────────
+
+    private async Task<GeneratedContent> LcPositionAsync(Guid factoryId, DateOnly day, CancellationToken ct)
+    {
+        static string Key(string? s) => (s ?? "").Trim().ToUpperInvariant();
+        var lcs = (await ApprovedDataAsync(factoryId, "commercial.export_lc", ct))
+            .Where(l => DocJson.Date(l.Data["issueDate"]) is not { } i || i <= day).ToList();
+        var invoices = await ApprovedDataAsync(factoryId, "commercial.invoice", ct);
+        var btbs = await ApprovedDataAsync(factoryId, "commercial.btb_lc", ct);
+        var subs = await ApprovedDataAsync(factoryId, "commercial.bank_submission", ct);
+        var arr = new JsonArray();
+        var expired = 0;
+        foreach (var (reference, d) in lcs.OrderBy(l => DocJson.Date(l.Data["expiryDate"]) ?? DateOnly.MaxValue))
+        {
+            var no = Key(DocJson.Str(d["lcNumber"]));
+            var value = DocJson.Dec(d["lcValue"]) ?? 0;
+            var invoiced = invoices.Where(x => Key(DocJson.Str(x.Data["lcNumber"])) == no).Sum(x => DocJson.Dec(x.Data["totalAmount"]) ?? 0);
+            var btb = btbs.Where(x => Key(DocJson.Str(x.Data["masterLcNumber"])) == no).Sum(x => DocJson.Dec(x.Data["value"]) ?? 0);
+            var lcSubs = subs.Where(x => Key(DocJson.Str(x.Data["lcNumber"])) == no
+                || invoices.Any(i => Key(DocJson.Str(i.Data["lcNumber"])) == no && Key(DocJson.Str(i.Data["invoiceNo"])) == Key(DocJson.Str(x.Data["invoiceNo"])))).ToList();
+            var submitted = lcSubs.Sum(x => DocJson.Dec(x.Data["billValue"]) ?? 0);
+            var realized = lcSubs.Sum(x => DocJson.Dec(x.Data["realizedAmount"]) ?? 0);
+            var exp = DocJson.Date(d["expiryDate"]);
+            var status = invoiced >= value && value > 0 ? "FULLY DRAWN" : exp is { } e && e < day ? "EXPIRED" : "OPEN";
+            if (status == "EXPIRED") expired++;
+            arr.Add(new JsonObject
+            {
+                ["lcNumber"] = DocJson.Str(d["lcNumber"]), ["buyer"] = DocJson.Str(d["buyer"]), ["currency"] = DocJson.Str(d["currency"]),
+                ["lcValue"] = value, ["invoiced"] = invoiced, ["btbOpened"] = btb, ["btbPct"] = value > 0 ? Math.Round(btb / value * 100, 1) : null,
+                ["submitted"] = submitted, ["realized"] = realized, ["outstanding"] = Math.Max(0, submitted - realized),
+                ["expiryDate"] = exp?.ToString("yyyy-MM-dd", Inv), ["status"] = status,
+            });
+
+        }
+        var data = new JsonObject { ["lcs"] = lcs.Count, ["expired"] = expired, ["rows"] = arr };
+        var gaps = new List<DocumentIssue>();
+        if (lcs.Count == 0) gaps.Add(new DocumentIssue("rows", "no_export_lcs", "No approved export LC up to this day."));
+        return new GeneratedContent(data, gaps, lcs.Count > 0);
+    }
+
+    // ── Store: gate ─────────────────────────────────────────────────────────
+
+    /// <summary>The approved gate passes of the day, and every approved returnable pass still out on that day.</summary>
+    private async Task<GeneratedContent> GateRegisterAsync(Guid factoryId, DateOnly day, CancellationToken ct)
+    {
+        var passes = await ApprovedDataAsync(factoryId, "store.gate_pass", ct);
+        var arr = new JsonArray();
+        int today = 0, outCount = 0, overdue = 0;
+        foreach (var (reference, d) in passes.OrderBy(p => DocJson.Date(p.Data["passDate"]) ?? DateOnly.MinValue).ThenBy(p => DocJson.Str(p.Data["passNo"]), StringComparer.Ordinal))
+        {
+            var date = DocJson.Date(d["passDate"]);
+            if (date is { } dt && dt > day) continue;
+            var returnable = DocJson.Str(d["passType"]) == "RETURNABLE" && DocJson.Str(d["direction"]) == "OUT";
+            var outstanding = DocJson.Dec(d["outstanding"]) ?? 0;
+            var isToday = date == day;
+            var stillOut = returnable && outstanding > 0;
+            if (!isToday && !stillOut) continue;
+            var back = DocJson.Date(d["expectedReturnDate"]);
+            var status = !returnable ? (isToday ? "PASSED" : "")
+                : outstanding == 0 ? "RETURNED"
+                : back is { } b && b < day ? "OVERDUE" : "OUT";
+            if (isToday) today++;
+            if (stillOut) outCount++;
+            if (status == "OVERDUE") overdue++;
+            arr.Add(new JsonObject
+            {
+                ["passNo"] = DocJson.Str(d["passNo"]), ["passDate"] = date?.ToString("yyyy-MM-dd", Inv), ["direction"] = DocJson.Str(d["direction"]),
+                ["passType"] = DocJson.Str(d["passType"]), ["party"] = DocJson.Str(d["party"]), ["purpose"] = DocJson.Str(d["purpose"]),
+                ["quantity"] = DocJson.Dec(d["totalQuantity"]), ["outstanding"] = returnable ? outstanding : null,
+                ["expectedReturnDate"] = back?.ToString("yyyy-MM-dd", Inv), ["status"] = status, ["document"] = reference,
+            });
+        }
+        var data = new JsonObject { ["passesToday"] = today, ["returnablesOut"] = outCount, ["overdue"] = overdue, ["rows"] = arr };
+        var gaps = new List<DocumentIssue>();
+        if (arr.Count == 0) gaps.Add(new DocumentIssue("rows", "no_gate_passes", "No approved gate pass on this day and nothing returnable is out."));
+        return new GeneratedContent(data, gaps, arr.Count > 0);
+    }
+
+    // ── Compliance: licenses and certificates ───────────────────────────────
+
+    private async Task<GeneratedContent> ExpiryRegisterAsync(Guid factoryId, DateOnly asOf, CancellationToken ct)
+    {
+        var current = await LicenseRegister.CurrentAsync(_db, factoryId, asOf, ct);
+        var arr = new JsonArray();
+        foreach (var e in current) arr.Add(LicenseRegister.Row(e));
+        var data = new JsonObject
+        {
+            ["licenses"] = current.Count, ["dueSoon"] = current.Count(e => e.Status == "DUE SOON"), ["expired"] = current.Count(e => e.Status == "EXPIRED"), ["rows"] = arr,
+        };
+        var gaps = new List<DocumentIssue>();
+        if (current.Count == 0) gaps.Add(new DocumentIssue("rows", "no_licenses", "No approved license or certificate is recorded yet."));
+        return new GeneratedContent(data, gaps, current.Count > 0);
+    }
+
+    // ── Procurement ─────────────────────────────────────────────────────────
+
+    /// <summary>The current content of a factory's approved (or archived after approval) documents of one type.</summary>
+    private async Task<List<(string Reference, JsonObject Data)>> ApprovedDataAsync(Guid factoryId, string typeCode, CancellationToken ct)
+    {
+        var rows = await (from x in _db.FactoryDocuments.AsNoTracking()
+                          join v in _db.FactoryDocumentVersions.AsNoTracking() on new { Id = x.Id, N = x.CurrentVersion } equals new { Id = v.DocumentId, N = v.Number }
+                          where x.FactoryId == factoryId && x.TypeCode == typeCode
+                                && (x.Status == DocumentStatuses.Approved || (x.Status == DocumentStatuses.Archived && x.DecidedAt != null))
+                          select new { x.Reference, v.DataJson }).ToListAsync(ct);
+        return rows.Select(r => (r.Reference, DocJson.Parse(r.DataJson))).ToList();
+    }
+
+    /// <summary>
+    /// Approved supplier PO lines against approved GRNs quoting the PO number, received on or before the day.
+    /// A line is matched by item code; a line without one is reported as a gap, never guessed.
+    /// </summary>
+    private async Task<GeneratedContent> DeliveryStatusAsync(Guid factoryId, DateOnly asOf, CancellationToken ct)
+    {
+        var pos = (await ApprovedDataAsync(factoryId, "procurement.supplier_po", ct))
+            .Where(p => DocJson.Date(p.Data["poDate"]) is not { } d || d <= asOf)
+            .OrderBy(p => DocJson.Date(p.Data["deliveryDate"]) ?? DateOnly.MaxValue).ThenBy(p => DocJson.Str(p.Data["poNumber"]), StringComparer.Ordinal).ToList();
+        var grns = (await ApprovedDataAsync(factoryId, "store.grn", ct))
+            .Where(g => DocJson.Str(g.Data["poReference"]) is not null && (DocJson.Date(g.Data["receivedOn"]) is not { } d || d <= asOf)).ToList();
+        var received = grns
+            .SelectMany(g => DocJson.Rows(g.Data, "items").OfType<JsonObject>().Select(r => (Po: DocJson.Str(g.Data["poReference"])!.Trim().ToUpperInvariant(), Row: r)))
+            .Where(x => DocJson.Str(x.Row["itemCode"]) is not null)
+            .GroupBy(x => (x.Po, Code: DocJson.Str(x.Row["itemCode"])!.Trim().ToUpperInvariant()))
+            .ToDictionary(g => g.Key, g => g.Sum(x => DocJson.Dec(x.Row["receivedQty"]) ?? 0));
+
+        var arr = new JsonArray();
+        var gaps = new List<DocumentIssue>();
+        int pending = 0, late = 0, unmatched = 0;
+        foreach (var (reference, d) in pos)
+        {
+            var poNumber = DocJson.Str(d["poNumber"]) ?? reference;
+            var due = DocJson.Date(d["deliveryDate"]);
+            foreach (var line in DocJson.Rows(d, "items").OfType<JsonObject>())
+            {
+                var code = DocJson.Str(line["itemCode"])?.Trim();
+                var ordered = DocJson.Dec(line["quantity"]) ?? 0;
+                var row = new JsonObject
+                {
+                    ["poNumber"] = poNumber, ["supplier"] = DocJson.Str(d["supplier"]), ["deliveryDate"] = due?.ToString("yyyy-MM-dd", Inv),
+                    ["itemCode"] = code, ["description"] = DocJson.Str(line["description"]), ["unit"] = DocJson.Str(line["unit"]), ["ordered"] = ordered,
+                };
+                if (code is null)
+                {
+                    unmatched++;
+                    row["status"] = "NO ITEM CODE";
+                    arr.Add(row);
+                    continue;
+                }
+                var got = received.GetValueOrDefault((poNumber.Trim().ToUpperInvariant(), code.ToUpperInvariant()));
+                var left = Math.Max(0, ordered - got);
+                row["received"] = got;
+                row["pending"] = left;
+                var status = got > ordered ? "OVER RECEIVED" : left == 0 ? "RECEIVED" : due is { } dd && dd < asOf ? "LATE" : got > 0 ? "PARTIAL" : "PENDING";
+                row["status"] = status;
+                if (left > 0) pending++;
+                if (status == "LATE") late++;
+                arr.Add(row);
+            }
+        }
+        if (pos.Count == 0) gaps.Add(new DocumentIssue("rows", "no_supplier_pos", "No approved supplier PO up to this day."));
+        if (unmatched > 0) gaps.Add(new DocumentIssue("rows", "lines_without_item_code", $"{unmatched} PO line(s) have no item code, so goods received can't be matched to them."));
+        var data = new JsonObject { ["purchaseOrders"] = pos.Count, ["linesPending"] = pending, ["linesLate"] = late, ["rows"] = arr };
+        return new GeneratedContent(data, gaps, pos.Count > 0);
+    }
+
     private async Task<GeneratedContent> RegisterAsync(Guid factoryId, DateOnly from, DateOnly to, string category, CancellationToken ct)
     {
         var items = await _db.InventoryItems.AsNoTracking().Where(i => i.FactoryId == factoryId && (category == "ALL" || i.Category == category)).ToDictionaryAsync(i => i.Id, ct);
@@ -492,11 +660,11 @@ public sealed class DocumentGenerators
         var end = clock.DayWindow(toDate).End.UtcDateTime;
         var rows = await (from i in _db.QcInspections.AsNoTracking().Include(i => i.Findings)
                           join l in _db.ProductionLines.AsNoTracking() on i.LineId equals l.Id
-                          where l.FactoryId == factoryId && i.CreatedAt >= start && i.CreatedAt < end && (stage == null || i.Stage == stage) && (lineId == null || i.LineId == lineId)
+                          where i.FactoryId == factoryId && l.FactoryId == factoryId && i.CreatedAt >= start && i.CreatedAt < end && (stage == null || i.Stage == stage) && (lineId == null || i.LineId == lineId)
                           orderby i.CreatedAt
                           select new QcRow(i, l.Name)).ToListAsync(ct);
         var withoutLine = lineId is null
-            ? await _db.QcInspections.AsNoTracking().CountAsync(i => i.LineId == null && i.CreatedAt >= start && i.CreatedAt < end && (stage == null || i.Stage == stage), ct)
+            ? await _db.QcInspections.AsNoTracking().CountAsync(i => i.FactoryId == factoryId && i.LineId == null && i.CreatedAt >= start && i.CreatedAt < end && (stage == null || i.Stage == stage), ct)
             : 0;
         return (rows, withoutLine);
     }

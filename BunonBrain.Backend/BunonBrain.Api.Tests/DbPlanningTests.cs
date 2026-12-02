@@ -115,7 +115,7 @@ public sealed class DbPlanningTests
             db.ProductionLines.Add(new ProductionLine { Id = l1, Name = $"Line one {t}", Workstations = 10, FactoryId = factory });
             db.ProductionLines.Add(new ProductionLine { Id = l2, Name = $"Line two {t}", Workstations = 10, FactoryId = factory });
             db.Shifts.Add(new Shift { Id = shift, FactoryId = factory, Code = "ALLDAY", Name = "All day", StartLocal = new TimeOnly(0, 0), EndLocal = new TimeOnly(23, 59), WorkingDays = 0b1111111 });
-            db.ProductionStyles.Add(new ProductionStyle { Id = style, Code = $"ST-{t}", Name = "Basic tee", ApprovedSmv = smv });
+            db.ProductionStyles.Add(new ProductionStyle { Id = style, FactoryId = factory, Code = $"ST-{t}", Name = "Basic tee", ApprovedSmv = smv });
             await db.SaveChangesAsync();
             db.Workstations.Add(new Workstation { Id = ws1, FactoryId = factory, DepartmentId = dept, LineId = l1, Code = $"T-{t[..3]}1", Capacity = 1, Position = 1 });
             db.Workstations.Add(new Workstation { Id = ws2, FactoryId = factory, DepartmentId = dept, LineId = l2, Code = $"T-{t[..3]}2", Capacity = 1, Position = 1 });

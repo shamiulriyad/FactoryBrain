@@ -222,11 +222,11 @@ public sealed class MerchDocumentProcessor : IMerchDocumentProcessor
                     : $"{doc.Title} v{version.VersionNumber}: {result.Provider}/{result.Model} extracted {drafts.Count} field(s) " +
                       $"({drafts.Count(d => d.EvidenceStatus == MerchEvidence.Verified)} with verified evidence, {drafts.Count(d => d.Issues.Any(MerchFields.IsBlocking))} invalid)";
             }
+            var order = await _db.MerchOrders.FirstAsync(o => o.Id == v.OrderId, ct);
             _db.AuditLog.Add(MerchSupport.Audit(MerchSupport.SystemActor, null, failure is null ? "merch_document.processed" : "merch_document.failed",
-                v.OrderId, "processing", MerchWire.VersionStatus(version.Status), audit));
+                v.OrderId, "processing", MerchWire.VersionStatus(version.Status), audit, order.FactoryId));
 
             await _db.SaveChangesAsync(ct);
-            var order = await _db.MerchOrders.FirstAsync(o => o.Id == v.OrderId, ct);
             await MerchSupport.SyncConflictsAsync(_db, order, MerchSupport.SystemActor, null, ct);
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -248,9 +248,10 @@ public sealed class MerchDocumentProcessor : IMerchDocumentProcessor
             .SetProperty(v => v.ProcessedAt, now)
             .SetProperty(v => v.UpdatedAt, now), ct);
         if (changed == 0) return;
-        var orderId = await _db.MerchDocumentVersions.Where(v => v.Id == id).Select(v => v.OrderId).FirstAsync(ct);
-        _db.AuditLog.Add(MerchSupport.Audit(MerchSupport.SystemActor, null, "merch_document.failed", orderId, "processing", "failed",
-            $"version {id}: {code}: {message}"));
+        var row = await _db.MerchDocumentVersions.Where(v => v.Id == id)
+            .Join(_db.MerchOrders, v => v.OrderId, o => o.Id, (v, o) => new { v.OrderId, o.FactoryId }).FirstAsync(ct);
+        _db.AuditLog.Add(MerchSupport.Audit(MerchSupport.SystemActor, null, "merch_document.failed", row.OrderId, "processing", "failed",
+            $"version {id}: {code}: {message}", row.FactoryId));
         await _db.SaveChangesAsync(ct);
     }
 }

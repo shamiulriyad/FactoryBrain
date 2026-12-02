@@ -1,3 +1,4 @@
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Approvals;
 using BunonBrain.Application.Dtos.Ask;
@@ -40,13 +41,14 @@ public sealed class ApprovalService : IApprovalService
         }
     }
 
-    public async Task<ApprovalListResponse> ListAsync(string status, int limit, CancellationToken ct)
+    public async Task<ApprovalListResponse> ListAsync(AccessContext caller, string status, int limit, CancellationToken ct)
     {
         if (!TryParseStatus(status, out var stage))
             throw new ArgumentException($"unknown status '{status}'", nameof(status));
         limit = Math.Clamp(limit, 1, MaxListLimit);
 
-        var q = _db.Approvals.AsNoTracking();
+        var scope = OpsScope.Approvals(_db, caller);
+        var q = scope;
         if (stage is { } s) q = q.Where(a => a.Stage == s);
         var rows = await q.OrderByDescending(a => a.CreatedAt).Take(limit).ToListAsync(ct);
 
@@ -55,13 +57,13 @@ public sealed class ApprovalService : IApprovalService
             .Where(i => insightIds.Contains(i.Id))
             .ToDictionaryAsync(i => i.Id, ct);
 
-        var pending = await _db.Approvals.CountAsync(a => a.Stage == Stage.PendingApproval, ct);
+        var pending = await scope.CountAsync(a => a.Stage == Stage.PendingApproval, ct);
         return new ApprovalListResponse(pending,
             rows.Select(r => ToDto(r, insights.GetValueOrDefault(r.InsightId))).ToList());
     }
 
     public async Task<ApprovalDecisionResult> DecideAsync(
-        string id, bool approve, string? reason, ApprovalActor actor, string? traceId, CancellationToken ct)
+        AccessContext caller, string id, bool approve, string? reason, ApprovalActor actor, string? traceId, CancellationToken ct)
     {
         var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         var strategy = _db.Database.CreateExecutionStrategy();
@@ -74,7 +76,8 @@ public sealed class ApprovalService : IApprovalService
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
 
             var current = await _db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
-            if (current is null) return new ApprovalDecisionResult(ApprovalDecisionOutcome.NotFound, null);
+            // Another factory's approval is not found: nobody decides for a factory outside their scope.
+            if (current is null || !OpsScope.CanReach(caller, current.FactoryId)) return new ApprovalDecisionResult(ApprovalDecisionOutcome.NotFound, null);
             if (current.Stage != Stage.PendingApproval)
                 return new ApprovalDecisionResult(ApprovalDecisionOutcome.AlreadyDecided, ToDto(current, null));
             if (!approve && trimmedReason is null)
@@ -120,6 +123,7 @@ public sealed class ApprovalService : IApprovalService
                 ToState     = StageNames.ToWire(to),
                 Reason      = trimmedReason,
                 TraceId     = traceId,
+                FactoryId   = current.FactoryId,
             });
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);

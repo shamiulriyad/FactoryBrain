@@ -65,6 +65,8 @@ public class QcInspectionConfiguration : IEntityTypeConfiguration<QcInspection>
         b.HasIndex(x => x.CreatedAt);
         b.HasIndex(x => new { x.Status, x.CreatedAt });
         b.HasIndex(x => new { x.LineId, x.CreatedAt });
+        b.HasIndex(x => new { x.FactoryId, x.CreatedAt });
+        b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.CreatedByUserId, x.IdempotencyKey })
             .IsUnique()
             .HasFilter("\"IdempotencyKey\" IS NOT NULL");

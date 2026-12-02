@@ -21,15 +21,15 @@ const BASE = "/api/merchandising";
 
 export type MerchOrderFilters = {
   q?: string; buyer?: string; status?: string; deliveryFrom?: string; deliveryTo?: string; attention?: string;
-  page?: number; pageSize?: number; sort?: string;
+  page?: number; pageSize?: number; sort?: string; factoryId?: string;
 };
 
 export const merchPaths = {
   config: `${BASE}/config`,
-  overview: `${BASE}/overview`,
+  overview: (factoryId?: string) => `${BASE}/overview${query({ factoryId })}`,
   orders: (f: MerchOrderFilters) => `${BASE}/orders${query({ ...f, q: f.q?.trim(), buyer: f.buyer?.trim() })}`,
   order: (id: string) => `${BASE}/orders/${encodeURIComponent(id)}`,
-  documents: (p: { q?: string; status?: string; type?: string; orderId?: string; page?: number; pageSize?: number }) => `${BASE}/documents${query(p)}`,
+  documents: (p: { q?: string; status?: string; type?: string; orderId?: string; page?: number; pageSize?: number; factoryId?: string }) => `${BASE}/documents${query(p)}`,
   document: (id: string) => `${BASE}/documents/${encodeURIComponent(id)}`,
   version: (id: string) => `${BASE}/versions/${encodeURIComponent(id)}`
 };

@@ -36,7 +36,9 @@ public sealed class SignalRRealtimeNotifier : IRealtimeNotifier
 
     public async Task FloorAlertAsync(FloorAlert payload, CancellationToken ct)
     {
-        try { await _hub.Clients.All.SendAsync("floorAlert", payload, ct); }
+        // An alert is about one factory: its people and the platform administrators get it, nobody else.
+        var groups = payload.FactoryId is { } f ? new[] { FactoryHub.PlatformGroup, FactoryHub.FactoryGroup(f) } : new[] { FactoryHub.PlatformGroup };
+        try { await _hub.Clients.Groups(groups).SendAsync("floorAlert", payload, ct); }
         catch (Exception ex) { _log.LogWarning(ex, "realtime floorAlert broadcast failed"); }
     }
 }

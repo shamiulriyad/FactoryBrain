@@ -277,6 +277,11 @@ public sealed class DocumentService : IDocumentService
         "compliance.audit" => ("auditDate", null), "compliance.safety" => ("inspectionDate", null), "compliance.training" => ("trainingDate", null),
         "commercial.invoice" => ("invoiceDate", null), "commercial.shipment" => ("etd", null),
         "devices.maintenance" => ("maintenanceDate", null), "merch.po" => ("deliveryDate", null), "merch.order_sheet" => ("deliveryDate", null),
+        "procurement.supplier_po" => ("poDate", null), "procurement.booking" => ("bookedOn", null), "procurement.pi" => ("piDate", null),
+        "accounts.supplier_bill" => ("billDate", null), "accounts.payment_voucher" => ("voucherDate", null),
+        "compliance.license" => ("issuedOn", "expiresOn"), "store.gate_pass" => ("passDate", null),
+        "commercial.export_lc" => ("issueDate", "expiryDate"), "commercial.btb_lc" => ("openingDate", null), "commercial.ud" => ("udDate", null),
+        "commercial.exp" => ("expDate", null), "commercial.bank_submission" => ("submittedOn", null),
         _ => (null, null),
     };
 
@@ -935,7 +940,7 @@ public sealed class DocumentService : IDocumentService
         var allowed = lookup switch
         {
             "item" => caller.HasAny(Permissions.InventoryView, Permissions.DocCatStore, Permissions.DocumentsControl),
-            "worker" => caller.HasAny(Permissions.WorkersView, Permissions.DocCatHr, Permissions.DocCatCompliance, Permissions.DocumentsControl),
+            "worker" => caller.HasAny(Permissions.WorkersView, Permissions.DocCatHr, Permissions.DocCatCompliance, Permissions.DocCatAccounts, Permissions.DocumentsControl),
             "machine" => caller.HasAny(Permissions.DevicesView, Permissions.DocCatDevices, Permissions.DocumentsControl),
             "merch_order" => caller.HasAny(Permissions.MerchandisingView, Permissions.DocCatMerchandising, Permissions.DocCatCommercial, Permissions.DocCatQuality, Permissions.DocumentsControl),
             "document" => true,
@@ -975,7 +980,7 @@ public sealed class DocumentService : IDocumentService
             }
             case "merch_order":
             {
-                var o = await _db.MerchOrders.AsNoTracking().Where(x => x.BuyerOrderNumber.ToUpper() == upper || x.Reference == upper).OrderByDescending(x => x.UpdatedAt).FirstOrDefaultAsync(ct);
+                var o = await _db.MerchOrders.AsNoTracking().Where(x => x.FactoryId == factoryId && (x.BuyerOrderNumber.ToUpper() == upper || x.Reference == upper)).OrderByDescending(x => x.UpdatedAt).FirstOrDefaultAsync(ct);
                 if (o is null) return new DocLookupResult(lookup, key, false, null, $"No buyer order with PO {key}.");
                 var v = new JsonObject
                 {

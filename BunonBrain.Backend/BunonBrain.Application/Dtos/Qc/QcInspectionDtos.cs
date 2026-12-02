@@ -43,7 +43,8 @@ public sealed record QcInspectionQuery(
     DateTime? To = null,
     int Page = 1,
     int PageSize = 20,
-    string? Sort = null);
+    string? Sort = null,
+    Guid? FactoryId = null);
 
 public sealed record QcBoxDto(double X, double Y, double Width, double Height);
 
@@ -135,7 +136,9 @@ public sealed record QcCreateInspectionInput(
     IReadOnlyList<string> CategoryCodes,
     byte[] Image,
     string? OriginalFileName,
-    string? IdempotencyKey);
+    string? IdempotencyKey,
+    /// <summary>The factory; may be left out when the line is a registered line or the caller has one factory.</summary>
+    Guid? FactoryId = null);
 
 public sealed record QcReviewRequest(
     uint? ExpectedVersion,
@@ -209,7 +212,8 @@ public sealed record QcSummaryQuery(
     int? Days = null,
     string? LineId = null,
     string? ProductType = null,
-    string? Stage = null);
+    string? Stage = null,
+    Guid? FactoryId = null);
 
 public sealed record QcSummaryTotals(
     int Inspections,

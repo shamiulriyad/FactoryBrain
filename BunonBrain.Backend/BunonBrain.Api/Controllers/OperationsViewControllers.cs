@@ -22,12 +22,12 @@ public class InsightsController : ControllerBase
     [HttpGet]
     [RequirePermission(Permissions.KnowledgeView)]
     public async Task<IActionResult> List([FromQuery] string? agentId, [FromQuery] string? risk, [FromQuery] string? stage, [FromQuery] int? limit, CancellationToken ct)
-        => Ok(await _svc.InsightsAsync(agentId, risk, stage, limit ?? 100, ct));
+        => Ok(await _svc.InsightsAsync(this.Caller(), agentId, risk, stage, limit ?? 100, ct));
 
     [HttpGet("{id}")]
     [RequirePermission(Permissions.KnowledgeView)]
     public async Task<IActionResult> Get([FromRoute] string id, CancellationToken ct)
-        => await _svc.InsightAsync(id, ct) is { } dto ? Ok(dto) : AccessResults.Problem(this, 404, "Not found", "insight_not_found", "Insight not found.");
+        => await _svc.InsightAsync(this.Caller(), id, ct) is { } dto ? Ok(dto) : AccessResults.Problem(this, 404, "Not found", "insight_not_found", "Insight not found.");
 }
 
 /// <summary><c>GET /api/brain/graph?factoryId=</c>: the factory's floors, lines, machines, orders, buyers, styles, targets and open risks as a graph.</summary>

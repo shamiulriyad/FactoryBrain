@@ -871,6 +871,16 @@ builder.Services.AddScoped<INotificationService, BunonBrain.Infrastructure.Docum
 if (!builder.Environment.IsEnvironment("Testing") && documentOptions.AutomationEnabled)
     builder.Services.AddHostedService<BunonBrain.Infrastructure.Documents.DocumentAutomationWorker>();
 
+// ─── Email inbox (IMAP, read-only) ─────────────────────────────────────────
+// Factory mailboxes are read on an interval only when INBOX_POLLING_ENABLED=true
+// (INBOX_POLL_MINUTES, default 5); "read now" works either way. Nothing is sent.
+var inboxOptions = BunonBrain.Infrastructure.Inbox.InboxOptions.FromEnvironment(Environment.GetEnvironmentVariable);
+builder.Services.AddSingleton(inboxOptions);
+builder.Services.AddSingleton<IMailboxReader, BunonBrain.Infrastructure.Inbox.ImapMailboxReader>();
+builder.Services.AddScoped<IInboxService, BunonBrain.Infrastructure.Inbox.InboxService>();
+if (!builder.Environment.IsEnvironment("Testing") && inboxOptions.PollingEnabled)
+    builder.Services.AddHostedService<BunonBrain.Infrastructure.Inbox.InboxPollingWorker>();
+
 // ─── Realtime (SignalR) ────────────────────────────────────────────────────
 // FactoryHub is server-to-client only — clients don't call hub methods.
 // IRealtimeNotifier is the Application-layer seam Infrastructure services

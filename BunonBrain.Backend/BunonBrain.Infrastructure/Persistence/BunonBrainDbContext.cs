@@ -137,6 +137,9 @@ public class BunonBrainDbContext : DbContext
 
     // Factory documentation automation, notifications, AI usage, store.
     public DbSet<FactoryDocument>        FactoryDocuments        => Set<FactoryDocument>();
+    public DbSet<InboxMailbox>           InboxMailboxes          => Set<InboxMailbox>();
+    public DbSet<InboxMessage>           InboxMessages           => Set<InboxMessage>();
+    public DbSet<InboxAttachment>        InboxAttachments        => Set<InboxAttachment>();
     public DbSet<FactoryDocumentVersion> FactoryDocumentVersions => Set<FactoryDocumentVersion>();
     public DbSet<FactoryDocumentFile>    FactoryDocumentFiles    => Set<FactoryDocumentFile>();
     public DbSet<FactoryDocumentEvent>   FactoryDocumentEvents   => Set<FactoryDocumentEvent>();

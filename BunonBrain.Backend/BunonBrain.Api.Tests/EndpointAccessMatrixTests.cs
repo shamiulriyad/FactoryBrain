@@ -529,6 +529,17 @@ public static class EndpointMatrix
         ("GET",   "/api/inventory/movements",        G(P.InventoryView)),
         ("GET",   "/api/inventory/rolls",            G(P.InventoryView)),
         ("GET",   "/api/notifications",              G(P.NotificationsView)),
+        ("GET",   "/api/inbox/mailboxes",            G(P.InboxManage)),
+        ("POST",  "/api/inbox/mailboxes",            G(P.InboxManage)),
+        ("PUT",   "/api/inbox/mailboxes/{id}",       G(P.InboxManage)),
+        ("POST",  "/api/inbox/mailboxes/{id}/test",  G(P.InboxManage)),
+        ("POST",  "/api/inbox/mailboxes/{id}/sync",  G(P.InboxManage)),
+        ("GET",   "/api/inbox/messages",             G(P.InboxView)),
+        ("GET",   "/api/inbox/messages/{id}",        G(P.InboxView)),
+        ("GET",   "/api/inbox/attachments/{id}",     G(P.InboxView)),
+        ("POST",  "/api/inbox/messages/{id}/documents", G(P.InboxView)),
+        ("POST",  "/api/inbox/messages/{id}/dismiss", G(P.InboxView)),
+        ("POST",  "/api/inbox/messages/{id}/reopen", G(P.InboxView)),
         ("POST",  "/api/notifications/read",         G(P.NotificationsView)),
     };
 

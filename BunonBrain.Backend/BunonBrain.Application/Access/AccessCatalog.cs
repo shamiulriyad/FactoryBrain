@@ -144,6 +144,10 @@ public static class Permissions
     public const string DocCatProcurement   = "documents.cat.procurement";
     public const string DocCatAccounts      = "documents.cat.accounts";
 
+    // Email inbox
+    public const string InboxView   = "inbox.view";
+    public const string InboxManage = "inbox.manage";
+
     // Store / inventory
     public const string InventoryView   = "inventory.view";
     public const string InventoryManage = "inventory.manage";
@@ -295,6 +299,9 @@ public static class AccessCatalog
         P(Permissions.DocCatProcurement,    "Documents", "Procurement documents", "Supplier purchase orders, fabric / trims bookings and proforma invoices."),
         P(Permissions.DocCatAccounts,       "Documents", "Accounts documents", "Supplier bills, payment vouchers and salary sheets."),
 
+        P(Permissions.InboxView,   "Inbox", "Read the factory inbox", "Emails read from the factory mailboxes and their attachments; turn an attachment into a draft document (with your own document rights) or dismiss a message."),
+        P(Permissions.InboxManage, "Inbox", "Manage mailboxes", "Connect factory mailboxes (IMAP, read-only), test them and read them now."),
+
         P(Permissions.InventoryView,   "Store", "View inventory", "Store items, stock balances and the stock ledger of your factories."),
         P(Permissions.InventoryManage, "Store", "Manage inventory items", "Create and edit store items (stock moves only through approved GRN and material issue documents)."),
 
@@ -345,7 +352,7 @@ public static class AccessCatalog
                 Permissions.PlanningTargetsManage, Permissions.PlanningPlansManage, Permissions.PlanningPlansApprove, Permissions.PlanningPlansPublish,
                 Permissions.PlanningExceptionsReview, Permissions.PlanningSetup, Permissions.PlanningReportsExport,
                 Permissions.DevicesView, Permissions.CamerasView, Permissions.ReportsView, Permissions.KnowledgeView, Permissions.AgentsRun,
-                Permissions.NotificationsView,
+                Permissions.NotificationsView, Permissions.InboxView,
                 // Reviews and approves factory reports and important documents of every department.
                 Permissions.DocumentsView, Permissions.DocumentsReview, Permissions.DocumentsApprove, Permissions.DocumentsApproveHigh, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
@@ -421,7 +428,7 @@ public static class AccessCatalog
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocumentsReview, Permissions.DocumentsControl, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
                 Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts,
-                Permissions.InventoryView, Permissions.NotificationsView,
+                Permissions.InventoryView, Permissions.NotificationsView, Permissions.InboxView,
             }),
 
         new RoleDefinition(SystemRoles.Merchandiser, "Merchandiser",
@@ -430,7 +437,7 @@ public static class AccessCatalog
             {
                 Permissions.LinesView, Permissions.MerchandisingView, Permissions.MerchandisingManage, Permissions.PlanningView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatMerchandising,
-                Permissions.InventoryView, Permissions.NotificationsView,
+                Permissions.InventoryView, Permissions.NotificationsView, Permissions.InboxView,
             }),
 
         new RoleDefinition(SystemRoles.StoreOfficer, "Store / Inventory Officer",
@@ -466,7 +473,7 @@ public static class AccessCatalog
             {
                 Permissions.MerchandisingView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatCommercial,
-                Permissions.NotificationsView,
+                Permissions.NotificationsView, Permissions.InboxView,
             }),
 
         new RoleDefinition(SystemRoles.ManagementViewer, "Management Viewer",
@@ -479,7 +486,7 @@ public static class AccessCatalog
                 Permissions.MonitoringView, Permissions.CamerasView, Permissions.DevicesView,
                 Permissions.ProductionView, Permissions.PlanningView, Permissions.QcView, Permissions.MerchandisingView,
                 Permissions.ApprovalsView, Permissions.InventoryView,
-                Permissions.ReportsView, Permissions.KnowledgeView, Permissions.NotificationsView,
+                Permissions.ReportsView, Permissions.KnowledgeView, Permissions.NotificationsView, Permissions.InboxView,
                 // Reads the documents of every department and the status board; prepares, reviews and approves none.
                 Permissions.DocumentsView, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
@@ -506,7 +513,7 @@ public static class AccessCatalog
             {
                 Permissions.LinesView, Permissions.MerchandisingView, Permissions.PlanningView, Permissions.InventoryView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatProcurement,
-                Permissions.NotificationsView,
+                Permissions.NotificationsView, Permissions.InboxView,
             }),
 
         new RoleDefinition(SystemRoles.AccountsOfficer, "Accounts / Finance Officer",
@@ -516,7 +523,7 @@ public static class AccessCatalog
                 Permissions.LinesView, Permissions.WorkersView, Permissions.OvertimeView, Permissions.InventoryView, Permissions.MerchandisingView,
                 Permissions.ReportsView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatAccounts,
-                Permissions.NotificationsView,
+                Permissions.NotificationsView, Permissions.InboxView,
             }),
     };
 

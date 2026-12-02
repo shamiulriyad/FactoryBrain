@@ -539,6 +539,17 @@ public static class DocumentCatalog
                     N("unitPrice", "Unit price"), C("amount", "Amount")),
                 C("totalRequired", "Total required"), C("totalBooked", "Total booked"), C("totalAmount", "Total amount"), Remarks,
             }),
+        new("procurement.delivery_status", "Supplier Delivery Status", DocumentCategories.Procurement,
+            "Every line of the approved supplier POs against the goods received for it (approved GRNs quoting the PO number) up to a day: ordered, received, pending and late. Lines without an item code can't be matched and are listed as gaps.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "delivery status", "pending delivery", "supplier follow-up", "po status" },
+            Fields: new[]
+            {
+                C("purchaseOrders", "Supplier POs", FieldKind.Integer), C("linesPending", "Lines pending", FieldKind.Integer), C("linesLate", "Lines late", FieldKind.Integer),
+                GTbl("rows", "PO lines", CT("poNumber", "Supplier PO"), CT("supplier", "Supplier"), CT("deliveryDate", "Due"), CT("itemCode", "Item"),
+                    CT("description", "Description"), CT("unit", "Unit"), C("ordered", "Ordered"), C("received", "Received"), C("pending", "Pending"), CT("status", "Status")),
+                Remarks,
+            }),
         new("procurement.pi", "Proforma Invoice (PI)", DocumentCategories.Procurement,
             "A supplier's proforma invoice, the basis of payment or a back-to-back LC; its total and currency are checked against the supplier PO.",
             DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "piNumber",

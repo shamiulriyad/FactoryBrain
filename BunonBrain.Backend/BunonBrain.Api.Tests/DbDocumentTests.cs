@@ -164,13 +164,17 @@ public sealed class DbDocumentTests
             data = new
             {
                 supplier = "ABC Textiles", poNumber = poNo, poDate = Today, currency = "USD", deliveryDate = Today,
-                items = new[] { new { itemCode = "FAB-01", description = "Single jersey", unit = "kg", quantity = 100, unitPrice = 3.5, amount = 1 } },
+                items = new[]
+                {
+                    new { itemCode = "FAB-01", description = "Single jersey", unit = "kg", quantity = 100, unitPrice = 3.5, amount = 1 },
+                    new { itemCode = "FAB-02", description = "Rib", unit = "kg", quantity = 50, unitPrice = 4.0, amount = 0 },
+                },
             },
         });
         Is(HttpStatusCode.Created, po);
         var data = po.Body.GetProperty("data");
         Assert.Equal(350m, data.GetProperty("items")[0].GetProperty("amount").GetDecimal());
-        Assert.Equal(350m, data.GetProperty("totalValue").GetDecimal());
+        Assert.Equal(550m, data.GetProperty("totalValue").GetDecimal());
         Assert.Equal("HIGH", po.Body.GetProperty("document").GetProperty("risk").GetString());
         var poId = Id(po);
 
@@ -186,7 +190,7 @@ public sealed class DbDocumentTests
             data = new
             {
                 supplier = "ABC Textiles", piNumber = $"PI-{Guid.NewGuid():N}"[..12], piDate = Today, supplierPoNumber = poNo, currency = "EUR",
-                lines = new[] { new { description = "Single jersey", quantity = 100, unitPrice = 4 } },
+                lines = new[] { new { description = "Single jersey", quantity = 150, unitPrice = 4 } },
             },
         });
         Is(HttpStatusCode.Created, pi);
@@ -205,6 +209,19 @@ public sealed class DbDocumentTests
         });
         Is(HttpStatusCode.Created, grn);
         Assert.Contains("over_supplier_po", Warnings(grn));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(grn)}/submit", store.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(grn)}/approve", manager.Token, new { }));
+
+        // The delivery status follows every approved PO line against the approved GRNs.
+        var status = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new { factoryId = f, typeCode = "procurement.delivery_status", periodFrom = Today });
+        Is(HttpStatusCode.Created, status);
+        var lines = status.Body.GetProperty("data").GetProperty("rows").EnumerateArray().Where(x => x.GetProperty("poNumber").GetString() == poNo).ToList();
+        var fab1 = lines.Single(x => x.GetProperty("itemCode").GetString() == "FAB-01");
+        Assert.Equal("OVER RECEIVED", fab1.GetProperty("status").GetString());
+        Assert.Equal(120m, fab1.GetProperty("received").GetDecimal());
+        var fab2 = lines.Single(x => x.GetProperty("itemCode").GetString() == "FAB-02");
+        Assert.Equal("PENDING", fab2.GetProperty("status").GetString());
+        Assert.Equal(50m, fab2.GetProperty("pending").GetDecimal());
 
         // Bookings flag under-booking; the purchase officer can't prepare another department's documents.
         var booking = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new

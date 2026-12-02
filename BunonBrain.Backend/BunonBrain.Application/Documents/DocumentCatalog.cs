@@ -476,6 +476,30 @@ public static class DocumentCatalog
                 C("attendeeCount", "Attendees", FieldKind.Integer), Remarks,
             }),
 
+        new("compliance.license", "License / Certificate", DocumentCategories.Compliance,
+            "A license, permit or certification the factory must keep valid (trade, factory, fire, boiler, environment, ETP, bond, IRC / ERC, BGMEA, building safety, BSCI / WRAP / Sedex and other buyer certifications), with its expiry. Reminders go out 30, 15 and 7 days before it expires and when it has expired; a renewal is a new document with the new expiry.",
+            // No number-based duplicate key: a renewal often keeps the license number.
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false,
+            Keywords: new[] { "trade license", "fire license", "boiler certificate", "environment clearance", "certificate", "license no", "valid until", "expiry" },
+            Fields: new[]
+            {
+                S("licenseType", "Type", true, "TRADE_LICENSE", "FACTORY_LICENSE", "FIRE_LICENSE", "BOILER_CERTIFICATE", "ENVIRONMENT_CLEARANCE", "ETP_APPROVAL", "BOND_LICENSE", "IRC_ERC", "BGMEA_MEMBERSHIP", "BUILDING_SAFETY", "BUYER_CERTIFICATION", "OTHER"),
+                T("name", "License / certificate", true), T("licenseNo", "Number", true), T("issuingAuthority", "Issued by", true),
+                D("issuedOn", "Issued on", true), D("expiresOn", "Expires on", true), T("responsible", "Responsible person"),
+                C("daysLeft", "Days left", FieldKind.Integer), CT("status", "Status"), Remarks,
+            }),
+        new("compliance.expiry_register", "License & Certificate Expiry Register", DocumentCategories.Compliance,
+            "Every current license and certificate of the factory on a day, from the approved license documents: expiry, days left and status (valid, due soon within 30 days, expired). A renewal replaces the earlier license of the same type and name.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "license register", "certificate register", "expiry register", "renewal" },
+            Fields: new[]
+            {
+                C("licenses", "Licenses", FieldKind.Integer), C("dueSoon", "Due within 30 days", FieldKind.Integer), C("expired", "Expired", FieldKind.Integer),
+                GTbl("rows", "Licenses and certificates", CT("licenseType", "Type"), CT("name", "Name"), CT("licenseNo", "Number"), CT("issuingAuthority", "Issued by"),
+                    CT("responsible", "Responsible"), CT("expiresOn", "Expires on"), C("daysLeft", "Days left", FieldKind.Integer), CT("status", "Status"), CT("document", "Document")),
+                Remarks,
+            }),
+
         // ── Commercial ──────────────────────────────────────────────────────
         new("commercial.invoice", "Commercial Invoice", DocumentCategories.Commercial,
             "Invoice to the buyer; amounts and totals are calculated and checked against the buyer order and the packing list.",

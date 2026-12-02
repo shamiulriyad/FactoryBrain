@@ -320,6 +320,58 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Licenses_are_registered_flagged_before_expiry_and_reminders_go_out_once_per_step()
+    {
+        var (f, _) = await NewFactory();
+        var compliance = await NewPerson(R.ComplianceOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        async Task<string> License(string name, DateOnly expires, string no)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", compliance.Token, new
+            {
+                factoryId = f, typeCode = "compliance.license", mode = "form",
+                data = new { licenseType = "FIRE_LICENSE", name, licenseNo = no, issuingAuthority = "Fire Service & Civil Defence",
+                    issuedOn = Iso(expires.AddYears(-1) < today ? expires.AddYears(-1) : today.AddDays(-1)), expiresOn = Iso(expires), responsible = "Admin office" },
+            });
+            Is(HttpStatusCode.Created, r);
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", compliance.Token, new { }));
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+            return Id(r);
+        }
+
+        // A fire license 10 days from expiry is flagged on the document itself.
+        var soon = await License("Fire license", today.AddDays(10), "FL-1001");
+        var expired = await License("Boiler certificate", today.AddDays(-3), "BC-77");
+        Assert.Contains("license_due_soon", Codes(await Send(HttpMethod.Get, $"/api/documents/{soon}", compliance.Token), "warnings"));
+
+        // The automation reminds compliance and the approvers once per step (here: the 15-day step and expired).
+        await Db(async db =>
+        {
+            using var scope = Api.Services.CreateScope();
+            var sp = scope.ServiceProvider;
+            await BunonBrain.Infrastructure.Documents.DocumentAutomationWorker.LicenseRemindersAsync(
+                sp.GetRequiredService<BunonBrainDbContext>(), sp.GetRequiredService<BunonBrain.Infrastructure.Documents.DocumentNotifier>(), f, today, default);
+            await BunonBrain.Infrastructure.Documents.DocumentAutomationWorker.LicenseRemindersAsync(
+                sp.GetRequiredService<BunonBrainDbContext>(), sp.GetRequiredService<BunonBrain.Infrastructure.Documents.DocumentNotifier>(), f, today, default);
+            Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == compliance.Id && n.DedupKey == $"license:{soon}:15"));
+            Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == manager.Id && n.DedupKey == $"license:{expired}:expired"));
+        });
+
+        // A renewal replaces the old license in the register; the register shows days left and status.
+        await License("Fire license", today.AddYears(1), "FL-1001");
+        var register = await Send(HttpMethod.Post, "/api/documents", compliance.Token, new { factoryId = f, typeCode = "compliance.expiry_register", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var rows = register.Body.GetProperty("data").GetProperty("rows").EnumerateArray().ToList();
+        var fire = Assert.Single(rows, r => r.GetProperty("name").GetString() == "Fire license");
+        Assert.Equal("VALID", fire.GetProperty("status").GetString());
+        Assert.Equal("EXPIRED", rows.Single(r => r.GetProperty("name").GetString() == "Boiler certificate").GetProperty("status").GetString());
+        Assert.Equal(1, register.Body.GetProperty("data").GetProperty("expired").GetInt32());
+    }
+
+    [DockerFact]
     public async Task High_risk_documents_are_verified_then_approved_by_different_people_and_rejections_need_a_reason()
     {
         var (f, _) = await NewFactory();

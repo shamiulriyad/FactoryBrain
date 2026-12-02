@@ -279,6 +279,7 @@ public sealed class DocumentService : IDocumentService
         "devices.maintenance" => ("maintenanceDate", null), "merch.po" => ("deliveryDate", null), "merch.order_sheet" => ("deliveryDate", null),
         "procurement.supplier_po" => ("poDate", null), "procurement.booking" => ("bookedOn", null), "procurement.pi" => ("piDate", null),
         "accounts.supplier_bill" => ("billDate", null), "accounts.payment_voucher" => ("voucherDate", null),
+        "compliance.license" => ("issuedOn", "expiresOn"),
         _ => (null, null),
     };
 

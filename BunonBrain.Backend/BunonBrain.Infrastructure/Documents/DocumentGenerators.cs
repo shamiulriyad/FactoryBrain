@@ -53,6 +53,7 @@ public sealed class DocumentGenerators
             "qc.rework" => await ReworkAsync(factoryId, from, to, lineId, clock, ct),
             "devices.log" => await DeviceLogAsync(factoryId, from, to, clock, ct),
             "procurement.delivery_status" => await DeliveryStatusAsync(factoryId, to, ct),
+            "compliance.expiry_register" => await ExpiryRegisterAsync(factoryId, to, ct),
             _ => throw new InvalidOperationException($"No generator for {type.Code}."),
         };
     }
@@ -422,6 +423,22 @@ public sealed class DocumentGenerators
     }
 
     // ── Store ───────────────────────────────────────────────────────────────
+
+    // ── Compliance: licenses and certificates ───────────────────────────────
+
+    private async Task<GeneratedContent> ExpiryRegisterAsync(Guid factoryId, DateOnly asOf, CancellationToken ct)
+    {
+        var current = await LicenseRegister.CurrentAsync(_db, factoryId, asOf, ct);
+        var arr = new JsonArray();
+        foreach (var e in current) arr.Add(LicenseRegister.Row(e));
+        var data = new JsonObject
+        {
+            ["licenses"] = current.Count, ["dueSoon"] = current.Count(e => e.Status == "DUE SOON"), ["expired"] = current.Count(e => e.Status == "EXPIRED"), ["rows"] = arr,
+        };
+        var gaps = new List<DocumentIssue>();
+        if (current.Count == 0) gaps.Add(new DocumentIssue("rows", "no_licenses", "No approved license or certificate is recorded yet."));
+        return new GeneratedContent(data, gaps, current.Count > 0);
+    }
 
     // ── Procurement ─────────────────────────────────────────────────────────
 

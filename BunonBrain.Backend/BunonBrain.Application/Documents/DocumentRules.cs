@@ -537,6 +537,21 @@ public static class DocumentRules
                     c.Error("currency", "not_a_currency", "Use a 3-letter currency code (e.g. USD, BDT).");
                 break;
             }
+            case "compliance.license":
+            {
+                var issued = DocJson.Date(d["issuedOn"]); var expires = DocJson.Date(d["expiresOn"]);
+                if (issued is { } i && i > today) c.Error("issuedOn", "future_date", "Issued on can't be in the future.");
+                if (issued is { } a && expires is { } b && b < a) c.Error("expiresOn", "date_order", "The expiry must be after the issue date.");
+                if (expires is { } e)
+                {
+                    var left = e.DayNumber - today.DayNumber;
+                    d["daysLeft"] = left;
+                    d["status"] = left < 0 ? "EXPIRED" : left <= 30 ? "DUE SOON" : "VALID";
+                    if (left < 0) c.Warn("expiresOn", "license_expired", $"This license expired on {e:yyyy-MM-dd}.");
+                    else if (left <= 30) c.Warn("expiresOn", "license_due_soon", $"This license expires in {left} day(s), on {e:yyyy-MM-dd}: start the renewal.");
+                }
+                break;
+            }
             case "accounts.payment_voucher":
             {
                 if (D(d["amount"]) is { } a && a <= 0) c.Error("amount", "zero_amount", "The amount must be more than zero.");

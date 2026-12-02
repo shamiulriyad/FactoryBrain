@@ -82,7 +82,9 @@ export const P = {
   KnowledgeView: "knowledge.view",
   AgentsRun: "agents.run",
   SelfView: "self.view",
-  NotificationsView: "notifications.view"
+  NotificationsView: "notifications.view",
+  InboxView: "inbox.view",
+  InboxManage: "inbox.manage"
 } as const;
 
 export type Permission = (typeof P)[keyof typeof P];

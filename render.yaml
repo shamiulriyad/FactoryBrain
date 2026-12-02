@@ -137,6 +137,12 @@ services:
       # It never submits or approves anything.
       - key: DOCUMENT_AUTOMATION_ENABLED
         value: "true"
+      # Reads the factory mailboxes (IMAP, read-only; nothing is ever sent) every
+      # INBOX_POLL_MINUTES. Mailbox passwords need AI_SETTINGS_ENCRYPTION_KEY.
+      - key: INBOX_POLLING_ENABLED
+        value: "true"
+      - key: INBOX_POLL_MINUTES
+        value: "5"
 
       # Interactive demo at /explore-demo (DEMO.md). Requests of a demo session use
       # DEMO_BUNONBRAIN_DB, a SEPARATE database that is reset daily; everything else

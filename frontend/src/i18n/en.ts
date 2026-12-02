@@ -152,6 +152,7 @@ export const en = {
     orders: "Orders & shipments",
     inventory: "Store & inventory",
     documents: "Documents",
+    inbox: "Inbox",
     reports: "Reports",
     analytics: "Factory analytics",
     planning: "Planning & targets",

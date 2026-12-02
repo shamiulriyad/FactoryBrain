@@ -166,6 +166,17 @@ public sealed class DocumentEnricher
             case "security.gate_log":
                 await GateLogAsync(doc, d, c, ct);
                 break;
+            case "merch.sample":
+            {
+                var po = DocJson.Str(d["buyerPo"]);
+                var order = po is null ? null : await _db.MerchOrders.AsNoTracking().Where(o => o.FactoryId == doc.FactoryId && o.BuyerOrderNumber.ToUpper() == po.ToUpper())
+                    .OrderByDescending(o => o.UpdatedAt).FirstOrDefaultAsync(ct);
+                if (po is not null && order is null) { d.Remove("buyer"); c.Warn("buyerPo", "po_not_found", "No buyer order with this PO number in merchandising."); break; }
+                if (order is null) break;
+                d["buyerPo"] = order.BuyerOrderNumber; d["buyer"] = order.Buyer;
+                if (DocJson.Str(d["style"]) is null && order.StyleRef is not null) d["style"] = order.StyleRef;
+                break;
+            }
             case "accounts.payment_voucher":
             {
                 var no = DocJson.Str(d["billReference"]);

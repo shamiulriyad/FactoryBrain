@@ -859,6 +859,22 @@ public static class DocumentRules
                 }
                 break;
             }
+            case "merch.sample":
+            {
+                var status = S(d["buyerStatus"]);
+                var sent = DocJson.Date(d["sentOn"]); var decided = DocJson.Date(d["decisionOn"]);
+                if (sent is { } s1 && s1 > today) c.Error("sentOn", "future_date", "Sent on can't be in the future.");
+                if (status is not null && status != SampleTracking.Pending && decided is null) c.Miss("decisionOn", "Decided on", "Give the day the buyer decided.");
+                if (status == SampleTracking.Pending && decided is not null) c.Error("decisionOn", "decision_while_pending", "A pending sample has no decision date.");
+                if (sent is { } s2 && decided is { } d2 && d2 < s2) c.Error("decisionOn", "date_order", "The buyer can't decide before the sample was sent.");
+                if (decided is { } d3 && d3 > today) c.Error("decisionOn", "future_date", "Decided on can't be in the future.");
+                if (status is SampleTracking.Rejected or SampleTracking.ApprovedWithComments && S(d["buyerComments"]) is null)
+                    c.Miss("buyerComments", "Buyer's comments", "Record the buyer's comments: they say what to change.");
+                if (status == SampleTracking.Pending && DocJson.Date(d["replyDueBy"]) is { } due && due < today)
+                    c.Warn("replyDueBy", "reply_overdue", $"The buyer's reply was due on {due:yyyy-MM-dd}: follow up.");
+                if (D(d["round"]) is < 1) c.Error("round", "round_range", "The submission number starts at 1.");
+                break;
+            }
             case "qc.fabric_inspection":
             {
                 var rows = DocJson.Rows(d, "rolls").OfType<JsonObject>().ToList();

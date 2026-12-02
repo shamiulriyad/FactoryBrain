@@ -658,6 +658,55 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Samples_are_tracked_until_the_buyer_decides_and_orders_without_pp_approval_are_flagged()
+    {
+        var (f, _) = await NewFactory();
+        var merch = await NewPerson(R.Merchandiser, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var po = $"PO-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        await Db(async db =>
+        {
+            db.MerchOrders.Add(new MerchOrder { FactoryId = f, Reference = $"MO-{Guid.NewGuid():N}"[..12], Buyer = "H&M", BuyerKey = "h&m", BuyerOrderNumber = po,
+                StyleRef = "TS-101", DeliveryDate = today.AddDays(30), CreatedByEmail = "test@documents.test" });
+            await db.SaveChangesAsync();
+        });
+
+        async Task<Reply> Sample(object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", merch.Token, new { factoryId = f, typeCode = "merch.sample", mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+
+        // A rejected lab dip needs the decision date and the buyer's comments; the buyer and style come from the order.
+        var rejected = await Sample(new { sampleRef = $"S-{Guid.NewGuid():N}"[..10], buyerPo = po.ToLowerInvariant(), sampleType = "LAB_DIP", round = 1, color = "Navy",
+            sentOn = Iso(today.AddDays(-10)), buyerStatus = "REJECTED" });
+        var missing = rejected.Body.GetProperty("checks").GetProperty("missing").EnumerateArray().Select(m => m.GetProperty("field").GetString()).ToList();
+        Assert.Contains("decisionOn", missing);
+        Assert.Contains("buyerComments", missing);
+        Assert.Equal("H&M", rejected.Body.GetProperty("data").GetProperty("buyer").GetString());
+        Assert.Equal("TS-101", rejected.Body.GetProperty("data").GetProperty("style").GetString());
+
+        // A PP sample waiting past its reply date is flagged; filed on submission.
+        var pp = await Sample(new { sampleRef = $"S-{Guid.NewGuid():N}"[..10], buyerPo = po, sampleType = "PP", round = 1, color = "Navy",
+            sentOn = Iso(today.AddDays(-8)), replyDueBy = Iso(today.AddDays(-1)), buyerStatus = "PENDING" });
+        Assert.Contains("reply_overdue", Codes(pp, "warnings"));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(pp)}/submit", merch.Token, new { }));
+        Assert.Equal("APPROVED", Status(await Send(HttpMethod.Get, $"/api/documents/{Id(pp)}", merch.Token)));
+
+        // The status report: one sample waiting and overdue, and the order delivering in 30 days has no approved PP sample.
+        var report = await Send(HttpMethod.Post, "/api/documents", merch.Token, new { factoryId = f, typeCode = "merch.sample_status", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, report);
+        var data = report.Body.GetProperty("data");
+        Assert.Equal(1, data.GetProperty("pending").GetInt32());
+        Assert.Equal(1, data.GetProperty("overdue").GetInt32());
+        Assert.Equal(1, data.GetProperty("ppMissing").GetInt32());
+        Assert.Equal("PENDING", data.GetProperty("ppGaps")[0].GetProperty("ppStatus").GetString());
+        Assert.Equal(8, data.GetProperty("rows")[0].GetProperty("daysWaiting").GetInt32());
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

@@ -240,6 +240,85 @@ public sealed class DbDocumentTests
             is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
     }
 
+    private static string[] Codes(Reply r, string kind) =>
+        r.Body.GetProperty("checks").GetProperty(kind).EnumerateArray().Select(w => w.GetProperty("code").GetString()!).ToArray();
+
+    [DockerFact]
+    public async Task Accounts_bills_are_matched_three_ways_and_vouchers_and_salaries_are_checked()
+    {
+        var (f, _) = await NewFactory();
+        var buyer = await NewPerson(R.ProcurementOfficer, f);
+        var store = await NewPerson(R.StoreOfficer, f);
+        var accounts = await NewPerson(R.AccountsOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var poNo = $"SPO-{Guid.NewGuid():N}"[..14];
+
+        // An approved supplier PO for 100 kg, of which 80 kg were accepted on an approved GRN.
+        var po = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new
+        {
+            factoryId = f, typeCode = "procurement.supplier_po", mode = "form",
+            data = new { supplier = "ABC Textiles", poNumber = poNo, poDate = Today, currency = "USD", deliveryDate = Today,
+                items = new[] { new { itemCode = "FAB-07", description = "Fleece", unit = "kg", quantity = 100, unitPrice = 5 } } },
+        });
+        Is(HttpStatusCode.Created, po);
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(po)}/submit", buyer.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(po)}/approve", manager.Token, new { }));
+        var grn = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+        {
+            factoryId = f, typeCode = "store.grn", mode = "form",
+            data = new { supplier = "ABC Textiles", challanNo = $"CH-{Guid.NewGuid():N}"[..12], poReference = poNo, receivedOn = Today,
+                items = new[] { new { itemCode = "FAB-07", itemName = "Fleece", category = "FABRIC", unit = "kg", receivedQty = 90, acceptedQty = 80, rejectedQty = 10 } } },
+        });
+        Is(HttpStatusCode.Created, grn);
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(grn)}/submit", store.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(grn)}/approve", manager.Token, new { }));
+
+        // A bill for all 100 kg: more than was accepted, so it is flagged before payment.
+        var billNo = $"BILL-{Guid.NewGuid():N}"[..14];
+        var bill = await Send(HttpMethod.Post, "/api/documents", accounts.Token, new
+        {
+            factoryId = f, typeCode = "accounts.supplier_bill", mode = "form",
+            data = new { supplier = "ABC Textiles", billNo, billDate = Today, supplierPoNumber = poNo, currency = "USD",
+                lines = new[] { new { itemCode = "FAB-07", description = "Fleece", unit = "kg", quantity = 100, unitPrice = 5 } } },
+        });
+        Is(HttpStatusCode.Created, bill);
+        Assert.Equal(500m, bill.Body.GetProperty("data").GetProperty("totalValue").GetDecimal());
+        Assert.Contains("billed_over_received", Codes(bill, "warnings"));
+        Assert.DoesNotContain("over_po_value", Codes(bill, "warnings"));
+
+        // A cheque voucher above the bill, without a cheque number.
+        var voucher = await Send(HttpMethod.Post, "/api/documents", accounts.Token, new
+        {
+            factoryId = f, typeCode = "accounts.payment_voucher", mode = "form",
+            data = new { voucherNo = $"PV-{Guid.NewGuid():N}"[..12], voucherDate = Today, payee = "ABC Textiles", paymentMethod = "CHEQUE",
+                currency = "USD", amount = 600, purpose = "Fleece for order X", billReference = billNo, bankAccount = "City Bank 0123" },
+        });
+        Is(HttpStatusCode.Created, voucher);
+        Assert.Contains("over_bill", Codes(voucher, "warnings"));
+        Assert.Contains("bill_not_approved", Codes(voucher, "warnings"));
+        Assert.Contains(voucher.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "chequeNo");
+        Assert.Equal("REVIEW_AND_APPROVE", voucher.Body.GetProperty("document").GetProperty("approvalLevel").GetString());
+
+        // A salary sheet: gross and net calculated; an unknown worker and the missing payroll input are reported.
+        var salary = await Send(HttpMethod.Post, "/api/documents", accounts.Token, new
+        {
+            factoryId = f, typeCode = "accounts.salary_sheet", mode = "form", periodFrom = Today, periodTo = Today,
+            data = new { rows = new[] { new { workerCode = "W-NOBODY", presentDays = 1, basic = 500, allowances = 50, otHours = 2, otRate = 25, deductions = 20 } } },
+        });
+        Is(HttpStatusCode.Created, salary);
+        var row = salary.Body.GetProperty("data").GetProperty("rows")[0];
+        Assert.Equal(600m, row.GetProperty("gross").GetDecimal());
+        Assert.Equal(580m, row.GetProperty("net").GetDecimal());
+        Assert.Contains("unknown_worker", Codes(salary, "errors"));
+        Assert.Contains("no_payroll_input", Codes(salary, "warnings"));
+
+        // The accounts officer approves nothing and prepares no other department's documents.
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(bill)}/submit", accounts.Token, new { }));
+        Is(HttpStatusCode.Forbidden, await Send(HttpMethod.Post, $"/api/documents/{Id(bill)}/approve", accounts.Token, new { }));
+        Assert.True((await Send(HttpMethod.Post, "/api/documents", accounts.Token, new { factoryId = f, typeCode = "procurement.supplier_po", mode = "form", data = new { } })).Status
+            is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
+    }
+
     [DockerFact]
     public async Task High_risk_documents_are_verified_then_approved_by_different_people_and_rejections_need_a_reason()
     {

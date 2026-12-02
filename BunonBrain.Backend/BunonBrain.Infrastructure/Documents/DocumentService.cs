@@ -278,6 +278,7 @@ public sealed class DocumentService : IDocumentService
         "commercial.invoice" => ("invoiceDate", null), "commercial.shipment" => ("etd", null),
         "devices.maintenance" => ("maintenanceDate", null), "merch.po" => ("deliveryDate", null), "merch.order_sheet" => ("deliveryDate", null),
         "procurement.supplier_po" => ("poDate", null), "procurement.booking" => ("bookedOn", null), "procurement.pi" => ("piDate", null),
+        "accounts.supplier_bill" => ("billDate", null), "accounts.payment_voucher" => ("voucherDate", null),
         _ => (null, null),
     };
 
@@ -936,7 +937,7 @@ public sealed class DocumentService : IDocumentService
         var allowed = lookup switch
         {
             "item" => caller.HasAny(Permissions.InventoryView, Permissions.DocCatStore, Permissions.DocumentsControl),
-            "worker" => caller.HasAny(Permissions.WorkersView, Permissions.DocCatHr, Permissions.DocCatCompliance, Permissions.DocumentsControl),
+            "worker" => caller.HasAny(Permissions.WorkersView, Permissions.DocCatHr, Permissions.DocCatCompliance, Permissions.DocCatAccounts, Permissions.DocumentsControl),
             "machine" => caller.HasAny(Permissions.DevicesView, Permissions.DocCatDevices, Permissions.DocumentsControl),
             "merch_order" => caller.HasAny(Permissions.MerchandisingView, Permissions.DocCatMerchandising, Permissions.DocCatCommercial, Permissions.DocCatQuality, Permissions.DocumentsControl),
             "document" => true,

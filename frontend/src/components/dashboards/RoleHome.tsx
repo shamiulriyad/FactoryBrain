@@ -192,6 +192,7 @@ const DOC_ROLE_SUBTITLE: Record<string, string> = {
   QcOfficer: "Inspections and quality documents: defects, rework, AQL and CAPA.",
   ComplianceOfficer: "Compliance audits, safety inspections and training records.",
   CommercialOfficer: "Commercial invoices, packing lists and shipment documents.",
+  AccountsOfficer: "Supplier bills matched with the PO and goods received, payment vouchers and salary sheets checked against the payroll input.",
   ProcurementOfficer: "Supplier purchase orders, fabric / trims bookings and proforma invoices, followed up against goods received.",
 };
 

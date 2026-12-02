@@ -220,9 +220,10 @@ public static class DocumentRules
                 break;
             case "procurement.supplier_po":
             case "procurement.pi":
+            case "accounts.supplier_bill":
             {
                 // Amount = quantity × unit price per line; totals over the lines that have them.
-                var table = type.Code == "procurement.pi" ? "lines" : "items";
+                var table = type.Code == "procurement.supplier_po" ? "items" : "lines";
                 decimal qty = 0, value = 0; var anyQty = false; var anyValue = false;
                 foreach (var r in DocJson.Rows(d, table).OfType<JsonObject>())
                 {
@@ -234,6 +235,23 @@ public static class DocumentRules
                 }
                 Set(d, "totalQuantity", anyQty ? qty : null);
                 Set(d, "totalValue", anyValue ? value : null, 2);
+                break;
+            }
+            case "accounts.salary_sheet":
+            {
+                decimal gross = 0, net = 0; var count = 0;
+                foreach (var r in DocJson.Rows(d, "rows").OfType<JsonObject>())
+                {
+                    count++;
+                    var g = (D(r["basic"]) ?? 0) + (D(r["allowances"]) ?? 0) + (D(r["otHours"]) is { } h && D(r["otRate"]) is { } rate ? h * rate : 0);
+                    var n = g - (D(r["deductions"]) ?? 0);
+                    Set(r, "gross", g, 2);
+                    Set(r, "net", n, 2);
+                    gross += g; net += n;
+                }
+                Set(d, "workers", count, 0);
+                Set(d, "totalGross", count > 0 ? gross : null, 2);
+                Set(d, "totalNet", count > 0 ? net : null, 2);
                 break;
             }
             case "procurement.booking":
@@ -488,8 +506,9 @@ public static class DocumentRules
             }
             case "procurement.supplier_po":
             case "procurement.pi":
+            case "accounts.supplier_bill":
             {
-                var table = type.Code == "procurement.pi" ? "lines" : "items";
+                var table = type.Code == "procurement.supplier_po" ? "items" : "lines";
                 var rows = DocJson.Rows(d, table).OfType<JsonObject>().ToList();
                 for (var i = 0; i < rows.Count; i++)
                 {
@@ -503,6 +522,11 @@ public static class DocumentRules
                         c.Error("deliveryDate", "date_order", "The delivery date must be on or after the PO date.");
                     DuplicateCodes(rows, "items", "itemCode", c, error: false);
                 }
+                else if (type.Code == "accounts.supplier_bill")
+                {
+                    if (DocJson.Date(d["billDate"]) is { } bd && bd > today) c.Error("billDate", "future_date", "The bill date can't be in the future.");
+                    if (S(d["supplierPoNumber"]) is null) c.Warn("supplierPoNumber", "no_supplier_po", "No supplier PO referenced: the bill can't be matched with an order and the goods received.");
+                }
                 else
                 {
                     if (DocJson.Date(d["piDate"]) is { } pi && pi > today) c.Error("piDate", "future_date", "The PI date can't be in the future.");
@@ -511,6 +535,29 @@ public static class DocumentRules
                 }
                 if (S(d["currency"]) is { } cur && !System.Text.RegularExpressions.Regex.IsMatch(cur, "^[A-Za-z]{3}$"))
                     c.Error("currency", "not_a_currency", "Use a 3-letter currency code (e.g. USD, BDT).");
+                break;
+            }
+            case "accounts.payment_voucher":
+            {
+                if (D(d["amount"]) is { } a && a <= 0) c.Error("amount", "zero_amount", "The amount must be more than zero.");
+                if (DocJson.Date(d["voucherDate"]) is { } vd && vd > today) c.Error("voucherDate", "future_date", "The voucher date can't be in the future.");
+                if (S(d["paymentMethod"]) == "CHEQUE" && S(d["chequeNo"]) is null) c.Miss("chequeNo", "Cheque number", "A cheque payment needs the cheque number.");
+                if (S(d["paymentMethod"]) is "BANK_TRANSFER" or "CHEQUE" && S(d["bankAccount"]) is null) c.Miss("bankAccount", "Bank account", "A bank payment needs the account it is paid from.");
+                if (S(d["purpose"]) is null) c.Miss("purpose", "Purpose", "Say what the payment is for.");
+                if (S(d["currency"]) is { } cur && !System.Text.RegularExpressions.Regex.IsMatch(cur, "^[A-Za-z]{3}$"))
+                    c.Error("currency", "not_a_currency", "Use a 3-letter currency code (e.g. USD, BDT).");
+                break;
+            }
+            case "accounts.salary_sheet":
+            {
+                var rows = DocJson.Rows(d, "rows").OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (D(rows[i]["net"]) is < 0) c.Error($"rows[{i}].deductions", "negative_net", $"Row {i + 1}: deductions are more than the gross pay.");
+                    if (D(rows[i]["presentDays"]) is > 31) c.Error($"rows[{i}].presentDays", "too_many_days", $"Row {i + 1}: present days can't be more than 31.");
+                    if ((D(rows[i]["otHours"]) ?? 0) > 0 && D(rows[i]["otRate"]) is null) c.Warn($"rows[{i}].otRate", "no_ot_rate", $"Row {i + 1}: overtime hours without a rate are not paid.");
+                }
+                DuplicateCodes(rows, "rows", "workerCode", c, error: true);
                 break;
             }
             case "procurement.booking":

@@ -56,6 +56,7 @@ public static class DocumentCategories
     public const string Commercial = "commercial";
     public const string Devices = "devices";
     public const string Procurement = "procurement";
+    public const string Accounts = "accounts";
 
     public static readonly IReadOnlyList<(string Code, string Name, string Permission, string Prefix)> All = new[]
     {
@@ -68,6 +69,7 @@ public static class DocumentCategories
         (Commercial, "Commercial & shipping", Permissions.DocCatCommercial, "COM"),
         (Devices, "Devices & maintenance", Permissions.DocCatDevices, "DEV"),
         (Procurement, "Procurement", Permissions.DocCatProcurement, "PUR"),
+        (Accounts, "Accounts & finance", Permissions.DocCatAccounts, "ACC"),
     };
 
     public static string? PermissionFor(string category) => All.FirstOrDefault(c => c.Code == category).Permission;
@@ -560,6 +562,41 @@ public static class DocumentCatalog
                 T("supplierPoNumber", "Supplier PO number"), T("currency", "Currency", true), T("paymentTerms", "Payment terms"),
                 Tbl("lines", "Lines", true, T("description", "Description", true), T("unit", "Unit"), N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),
                 C("totalQuantity", "Total quantity"), C("totalValue", "Total value"), Remarks,
+            }),
+        // ── Accounts & finance ──
+        new("accounts.supplier_bill", "Supplier Bill", DocumentCategories.Accounts,
+            "A supplier's bill, checked three ways before payment: against the supplier PO it quotes (value, currency, supplier) and, per item code, against the quantities received on approved GRNs.",
+            DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "billNo",
+            Keywords: new[] { "supplier bill", "supplier invoice", "bill no", "vendor invoice" },
+            Fields: new[]
+            {
+                T("supplier", "Supplier", true), T("billNo", "Bill number", true), D("billDate", "Bill date", true),
+                T("supplierPoNumber", "Supplier PO number"), T("currency", "Currency", true), D("dueDate", "Payment due"),
+                Tbl("lines", "Lines", true, T("itemCode", "Item code", lookup: "item"), T("description", "Description", true), T("unit", "Unit"),
+                    N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),
+                C("totalQuantity", "Total quantity"), C("totalValue", "Total value"), Remarks,
+            }),
+        new("accounts.payment_voucher", "Payment Voucher", DocumentCategories.Accounts,
+            "A payment out of the factory: payee, method, amount and purpose, verified and then approved by different people. A referenced supplier bill is checked (amount, currency).",
+            DocumentRisks.High, ApprovalLevels.ReviewAndApprove, PeriodKind.None, Generated: false, NumberField: "voucherNo",
+            Keywords: new[] { "payment voucher", "debit voucher", "voucher no", "cash voucher" },
+            Fields: new[]
+            {
+                T("voucherNo", "Voucher number", true), D("voucherDate", "Voucher date", true), T("payee", "Payee", true),
+                S("paymentMethod", "Payment method", true, "CASH", "CHEQUE", "BANK_TRANSFER", "MOBILE_BANKING", "LC"),
+                T("currency", "Currency", true), N("amount", "Amount", true), A("purpose", "Purpose"),
+                T("billReference", "Supplier bill number"), T("bankAccount", "Bank account"), T("chequeNo", "Cheque number"), Remarks,
+            }),
+        new("accounts.salary_sheet", "Salary Sheet", DocumentCategories.Accounts,
+            "Wages of a pay period per worker: gross (basic + allowances + overtime hours × rate) and net (gross − deductions) are calculated; present days and overtime are checked against the approved payroll input of the same period.",
+            DocumentRisks.High, ApprovalLevels.ReviewAndApprove, PeriodKind.Range, Generated: false,
+            Keywords: new[] { "salary sheet", "wage sheet", "pay sheet", "salary" },
+            Fields: new[]
+            {
+                Tbl("rows", "Workers", true, T("workerCode", "Worker ID", true, lookup: "worker"), CT("name", "Name"),
+                    I("presentDays", "Present days", true), N("basic", "Basic", true), N("allowances", "Allowances"),
+                    N("otHours", "OT hours", unit: "h"), N("otRate", "OT rate / h"), N("deductions", "Deductions"), C("gross", "Gross"), C("net", "Net")),
+                C("workers", "Workers", FieldKind.Integer), C("totalGross", "Total gross"), C("totalNet", "Total net"), Remarks,
             }),
         new("devices.log", "Device Log Report", DocumentCategories.Devices,
             "Device health of a period from the device event history: events, errors, warnings and offline periods per device.",

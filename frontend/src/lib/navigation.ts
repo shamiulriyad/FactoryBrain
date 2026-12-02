@@ -232,6 +232,11 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights"] },
   ],
+  AccountsOfficer: [
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "orders", "reports"] },
+    { id: "people", labelKey: "sidebar.people", items: ["workers"] },
+  ],
   ProcurementOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "orders", "inventory", "planning"] },

@@ -160,6 +160,29 @@ public sealed class DocumentEnricher
                 await GrnAgainstSupplierPoAsync(doc, d, rows, c, ct);
                 break;
             }
+            case "accounts.supplier_bill":
+                await BillThreeWayAsync(doc, d, c, ct);
+                break;
+            case "accounts.payment_voucher":
+            {
+                var no = DocJson.Str(d["billReference"]);
+                if (no is null) break;
+                var bills = await LiveByFieldAsync(doc, "accounts.supplier_bill", "billNo", no, ct);
+                if (bills.Count == 0) { c.Warn("billReference", "bill_not_found", "No supplier bill with this number: the payment can't be checked."); break; }
+                var bill = bills[0];
+                if (bill.Status != DocumentStatuses.Approved && bill.Status != DocumentStatuses.Archived)
+                    c.Warn("billReference", "bill_not_approved", $"Supplier bill {bill.Reference} is not approved yet.");
+                if (DocJson.Str(bill.Data["currency"]) is { } bc && DocJson.Str(d["currency"]) is { } vc && !string.Equals(bc, vc, StringComparison.OrdinalIgnoreCase))
+                    c.Warn("currency", "currency_mismatch", $"Supplier bill {bill.Reference} is in {bc}, this voucher in {vc}.");
+                // Earlier vouchers of the same bill count too: a bill is never paid twice over.
+                var paidBefore = (await LiveByFieldAsync(doc, "accounts.payment_voucher", "billReference", no, ct)).Sum(v => DocJson.Dec(v.Data["amount"]) ?? 0);
+                if (DocJson.Dec(bill.Data["totalValue"]) is { } bv && (DocJson.Dec(d["amount"]) ?? 0) + paidBefore > bv)
+                    c.Warn("amount", "over_bill", $"Payments against bill {bill.Reference} would total {(DocJson.Dec(d["amount"]) ?? 0) + paidBefore}, the bill is {bv}.");
+                break;
+            }
+            case "accounts.salary_sheet":
+                await SalaryAgainstPayrollAsync(doc, d, c, ct);
+                break;
             case "procurement.pi":
             {
                 var no = DocJson.Str(d["supplierPoNumber"]);
@@ -501,6 +524,83 @@ public sealed class DocumentEnricher
             var total = before.GetValueOrDefault(code) + (DocJson.Dec(rows[i]["receivedQty"]) ?? 0);
             if (total > o)
                 c.Warn($"items[{i}].receivedQty", "over_supplier_po", $"Row {i + 1}: {total} received against supplier PO {po.Reference} in all, {o} ordered.");
+        }
+    }
+
+    /// <summary>
+    /// Three-way match of a supplier bill: the supplier PO it quotes (value, currency, supplier)
+    /// and, per item code, the quantities received on approved GRNs quoting that PO.
+    /// </summary>
+    private async Task BillThreeWayAsync(FactoryDocument doc, JsonObject d, DocumentChecks c, CancellationToken ct)
+    {
+        var no = DocJson.Str(d["supplierPoNumber"]);
+        if (no is null) return;
+        var pos = await LiveByFieldAsync(doc, "procurement.supplier_po", "poNumber", no, ct);
+        if (pos.Count == 0) { c.Warn("supplierPoNumber", "supplier_po_not_found", "No supplier PO with this number: the bill can't be matched."); return; }
+        var po = pos[0];
+        if (po.Status != DocumentStatuses.Approved && po.Status != DocumentStatuses.Archived)
+            c.Warn("supplierPoNumber", "supplier_po_not_approved", $"Supplier PO {po.Reference} is not approved.");
+        if (DocJson.Str(po.Data["currency"]) is { } pc && DocJson.Str(d["currency"]) is { } bc && !string.Equals(pc, bc, StringComparison.OrdinalIgnoreCase))
+            c.Warn("currency", "currency_mismatch", $"Supplier PO {po.Reference} is in {pc}, this bill in {bc}.");
+        if (DocJson.Str(po.Data["supplier"]) is { } ps && DocJson.Str(d["supplier"]) is { } s && !string.Equals(ps.Trim(), s.Trim(), StringComparison.OrdinalIgnoreCase))
+            c.Warn("supplier", "supplier_mismatch", $"Supplier PO {po.Reference} is to {ps}.");
+        if (DocJson.Dec(po.Data["totalValue"]) is { } pv && DocJson.Dec(d["totalValue"]) is { } bv && bv > pv)
+            c.Warn("totalValue", "over_po_value", $"The bill ({bv}) is more than supplier PO {po.Reference} ({pv}).");
+        var received = (await LiveByFieldAsync(doc, "store.grn", "poReference", no, ct))
+            .Where(g => g.Status == DocumentStatuses.Approved || g.Status == DocumentStatuses.Archived)
+            .SelectMany(g => DocJson.Rows(g.Data, "items").OfType<JsonObject>())
+            .Where(r => DocJson.Str(r["itemCode"]) is not null)
+            .GroupBy(r => DocJson.Str(r["itemCode"])!.Trim().ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.Sum(r => DocJson.Dec(r["acceptedQty"]) ?? DocJson.Dec(r["receivedQty"]) ?? 0));
+        var rows = DocJson.Rows(d, "lines").OfType<JsonObject>().ToList();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (DocJson.Str(rows[i]["itemCode"])?.Trim().ToUpperInvariant() is not { } code) continue;
+            var billed = DocJson.Dec(rows[i]["quantity"]) ?? 0;
+            var got = received.GetValueOrDefault(code);
+            if (billed > got)
+                c.Warn($"lines[{i}].quantity", "billed_over_received", $"Row {i + 1}: {billed} billed for {code}, {got} accepted on approved GRNs of PO {po.Reference}.");
+        }
+    }
+
+    /// <summary>A salary sheet against the approved payroll input of the same period: present days and payable overtime per worker.</summary>
+    private async Task SalaryAgainstPayrollAsync(FactoryDocument doc, JsonObject d, DocumentChecks c, CancellationToken ct)
+    {
+        var rows = DocJson.Rows(d, "rows").OfType<JsonObject>().ToList();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var w = await WorkerAsync(doc.FactoryId, DocJson.Str(rows[i]["workerCode"]), ct);
+            if (DocJson.Str(rows[i]["workerCode"]) is not null && w is null) c.Error($"rows[{i}].workerCode", "unknown_worker", $"Row {i + 1}: no worker with this Worker ID in this factory.");
+            rows[i]["name"] = w?.FullName;
+        }
+        if (doc.PeriodFrom is not { } periodFrom || doc.PeriodTo is not { } periodTo) return;
+        var input = await (from x in _db.FactoryDocuments.AsNoTracking()
+                           join v in _db.FactoryDocumentVersions.AsNoTracking() on new { Id = x.Id, N = x.CurrentVersion } equals new { Id = v.DocumentId, N = v.Number }
+                           where x.FactoryId == doc.FactoryId && x.TypeCode == "hr.payroll_input" && x.PeriodFrom == periodFrom && x.PeriodTo == periodTo
+                                 && (x.Status == DocumentStatuses.Approved || x.Status == DocumentStatuses.Archived)
+                           select new { x.Reference, v.DataJson }).FirstOrDefaultAsync(ct);
+        if (input is null)
+        {
+            c.Warn("rows", "no_payroll_input", "No approved payroll input for this period: present days and overtime can't be checked.");
+            return;
+        }
+        var byWorker = DocJson.Rows(DocJson.Parse(input.DataJson), "rows").OfType<JsonObject>()
+            .Where(r => DocJson.Str(r["workerCode"]) is not null)
+            .ToDictionary(r => DocJson.Str(r["workerCode"])!.Trim().ToUpperInvariant(), r => r);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (DocJson.Str(rows[i]["workerCode"])?.Trim().ToUpperInvariant() is not { } code) continue;
+            if (!byWorker.TryGetValue(code, out var p))
+            {
+                c.Warn($"rows[{i}].workerCode", "not_in_payroll_input", $"Row {i + 1}: {code} is not on payroll input {input.Reference}.");
+                continue;
+            }
+            if (DocJson.Dec(rows[i]["presentDays"]) is { } days && DocJson.Dec(p["presentDays"]) is { } pd && days != pd)
+                c.Warn($"rows[{i}].presentDays", "present_days_mismatch", $"Row {i + 1}: {days} present days entered, payroll input {input.Reference} has {pd}.");
+            var otHours = DocJson.Dec(rows[i]["otHours"]) ?? 0;
+            var payable = (DocJson.Dec(p["payableOtMinutes"]) ?? 0) / 60m;
+            if (otHours > payable)
+                c.Warn($"rows[{i}].otHours", "ot_over_payable", $"Row {i + 1}: {otHours} OT hours entered, {Math.Round(payable, 2)} h confirmed payable on {input.Reference}.");
         }
     }
 

@@ -163,6 +163,9 @@ public sealed class DocumentEnricher
             case "accounts.supplier_bill":
                 await BillThreeWayAsync(doc, d, c, ct);
                 break;
+            case "security.gate_log":
+                await GateLogAsync(doc, d, c, ct);
+                break;
             case "accounts.payment_voucher":
             {
                 var no = DocJson.Str(d["billReference"]);
@@ -757,6 +760,96 @@ public sealed class DocumentEnricher
             if (otHours > payable)
                 c.Warn($"rows[{i}].otHours", "ot_over_payable", $"Row {i + 1}: {otHours} OT hours entered, {Math.Round(payable, 2)} h confirmed payable on {input.Reference}.");
         }
+    }
+
+    /// <summary>The live (not rejected or archived) gate passes with these numbers, by upper-case number.</summary>
+    internal static async Task<Dictionary<string, LiveDoc>> GatePassesAsync(BunonBrainDbContext db, Guid factoryId, IReadOnlyCollection<string> numbers, CancellationToken ct)
+    {
+        var keys = numbers.Select(n => $"store.gate_pass|{n.Trim().ToUpperInvariant()}").ToList();
+        var rows = await (from x in db.FactoryDocuments.AsNoTracking()
+                          join v in db.FactoryDocumentVersions.AsNoTracking() on new { Id = x.Id, N = x.CurrentVersion } equals new { Id = v.DocumentId, N = v.Number }
+                          where x.FactoryId == factoryId && x.TypeCode == "store.gate_pass" && x.DedupKey != null && keys.Contains(x.DedupKey)
+                                && x.Status != DocumentStatuses.Archived && x.Status != DocumentStatuses.Rejected
+                          select new { x.Id, x.Reference, x.Status, v.DataJson }).ToListAsync(ct);
+        return rows.Select(x => new LiveDoc(x.Id, x.Reference, x.Status, DocJson.Parse(x.DataJson)))
+            .Where(x => DocJson.Str(x.Data["passNo"]) is not null)
+            .GroupBy(x => DocJson.Str(x.Data["passNo"])!.ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+    }
+
+    /// <summary>What the gate should count for a movement on a pass: the whole pass in its own direction, what is still out when a returnable pass comes back.</summary>
+    internal static decimal? ExpectedAtGate(JsonObject pass, string? direction)
+    {
+        var passDir = DocJson.Str(pass["direction"]);
+        if (direction is null || passDir is null) return null;
+        if (direction == passDir) return DocJson.Dec(pass["totalQuantity"]);
+        var returnable = DocJson.Str(pass["passType"]) == "RETURNABLE" && passDir == "OUT";
+        return direction == "IN" && returnable ? DocJson.Dec(pass["outstanding"]) : null;
+    }
+
+    /// <summary>
+    /// Each movement against its gate pass: the pass must exist and be approved; the direction must be the pass's (or IN for a
+    /// returnable pass coming back); an outgoing pass is for its own date; the count must match; a pass goes out once.
+    /// </summary>
+    private async Task GateLogAsync(FactoryDocument doc, JsonObject d, DocumentChecks c, CancellationToken ct)
+    {
+        var rows = DocJson.Rows(d, "movements").OfType<JsonObject>().ToList();
+        var numbers = rows.Select(r => DocJson.Str(r["passNo"])?.ToUpperInvariant()).Where(x => x is not null).Select(x => x!).Distinct().ToList();
+        var passes = await GatePassesAsync(_db, doc.FactoryId, numbers, ct);
+        var day = doc.PeriodFrom;
+        // Outgoing movements already recorded on the other gate logs of the last two months.
+        var since = (day ?? DateOnly.FromDateTime(DateTime.UtcNow)).AddDays(-60);
+        var others = await (from x in _db.FactoryDocuments.AsNoTracking()
+                            join v in _db.FactoryDocumentVersions.AsNoTracking() on new { Id = x.Id, N = x.CurrentVersion } equals new { Id = v.DocumentId, N = v.Number }
+                            where x.FactoryId == doc.FactoryId && x.TypeCode == "security.gate_log" && x.Id != doc.Id && x.PeriodFrom >= since
+                                  && x.Status != DocumentStatuses.Archived && x.Status != DocumentStatuses.Rejected
+                            select new { x.Reference, v.DataJson }).ToListAsync(ct);
+        var wentOut = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var o in others)
+            foreach (var r in DocJson.Rows(DocJson.Parse(o.DataJson), "movements").OfType<JsonObject>())
+                if (DocJson.Str(r["direction"]) == "OUT" && DocJson.Str(r["passNo"])?.ToUpperInvariant() is { } n) wentOut.TryAdd(n, o.Reference);
+
+        int mismatches = 0, notApproved = 0;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            row.Remove("party"); row.Remove("expectedQty"); row.Remove("check");
+            if (DocJson.Str(row["passNo"])?.ToUpperInvariant() is not { } no) continue;
+            if (!passes.TryGetValue(no, out var pass))
+            {
+                c.Error($"movements[{i}].passNo", "pass_not_found", $"Row {i + 1}: no gate pass {no} in this factory; goods don't pass the gate without one.");
+                row["check"] = "NO PASS"; notApproved++;
+                continue;
+            }
+            var p = pass.Data;
+            row["passNo"] = DocJson.Str(p["passNo"]);
+            if (DocJson.Str(p["party"]) is { } party) row["party"] = party;
+            var dir = DocJson.Str(row["direction"]);
+            var passDir = DocJson.Str(p["direction"]);
+            var expected = ExpectedAtGate(p, dir);
+            if (dir is not null && passDir is not null && expected is null && dir != passDir)
+                c.Warn($"movements[{i}].direction", "wrong_direction", $"Row {i + 1}: pass {no} is for goods going {passDir.ToLowerInvariant()}.");
+            if (expected is { } e) row["expectedQty"] = DocJson.Num(e);
+            string check;
+            if (pass.Status != DocumentStatuses.Approved)
+            {
+                c.Warn($"movements[{i}].passNo", "pass_not_approved", $"Row {i + 1}: pass {pass.Reference} is {pass.Status.ToLowerInvariant().Replace('_', ' ')}, not approved: hold the goods until it is.");
+                check = "NOT APPROVED"; notApproved++;
+            }
+            else if (expected is { } ex && DocJson.Dec(row["countedQty"]) is { } counted && counted != ex)
+            {
+                c.Warn($"movements[{i}].countedQty", "count_mismatch", $"Row {i + 1}: {counted} counted at the gate, pass {no} says {ex}.");
+                check = "MISMATCH"; mismatches++;
+            }
+            else check = "OK";
+            row["check"] = check;
+            if (dir == "OUT" && passDir == "OUT" && day is { } dd && DocJson.Date(p["passDate"]) is { } pd && pd != dd)
+                c.Warn($"movements[{i}].passNo", "pass_date_differs", $"Row {i + 1}: pass {no} is dated {pd:yyyy-MM-dd}, not {dd:yyyy-MM-dd}.");
+            if (dir == "OUT" && wentOut.TryGetValue(no, out var where))
+                c.Warn($"movements[{i}].passNo", "already_out", $"Row {i + 1}: pass {no} was already used to take goods out ({where}).");
+        }
+        d["mismatches"] = mismatches;
+        d["notApproved"] = notApproved;
     }
 
     private async Task<List<LiveDoc>> LiveByFieldAsync(FactoryDocument self, string typeCode, string field, string value, CancellationToken ct)

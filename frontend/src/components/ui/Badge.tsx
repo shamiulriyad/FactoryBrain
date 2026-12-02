@@ -58,7 +58,8 @@ const ROLE_TONE: Record<string, BadgeTone> = {
   PlanningOfficer: "info",
   ProcurementOfficer: "warning",
   AccountsOfficer: "accent",
-  MaintenanceOfficer: "warning"
+  MaintenanceOfficer: "warning",
+  SecurityOfficer: "neutral"
 };
 
 /** Role chip (system role id → readable name), for the signed-in user and user lists. */

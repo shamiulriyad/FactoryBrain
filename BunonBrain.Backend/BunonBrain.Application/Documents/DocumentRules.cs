@@ -398,6 +398,16 @@ public static class DocumentRules
                 Set(d, "machineCount", machines, 0);
                 break;
             }
+            case "security.gate_log":
+                Set(d, "movementCount", DocJson.Rows(d, "movements").Count, 0);
+                break;
+            case "security.visitor_log":
+            {
+                var rows = DocJson.Rows(d, "visitors").OfType<JsonObject>().ToList();
+                Set(d, "visitorCount", rows.Count, 0);
+                Set(d, "stillInside", rows.Count(r => DocJson.Str(r["timeOut"]) is null), 0);
+                break;
+            }
             case "maintenance.spare_requisition":
             {
                 decimal total = 0; var any = false;
@@ -823,6 +833,39 @@ public static class DocumentRules
                 }
                 break;
             }
+            case "security.gate_log":
+            {
+                var rows = DocJson.Rows(d, "movements").OfType<JsonObject>().ToList();
+                var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    TimeRule(rows[i], "time", $"movements[{i}].time", $"Row {i + 1}", c);
+                    if (D(rows[i]["countedQty"]) is { } q && q < 0) c.Error($"movements[{i}].countedQty", "negative_quantity", $"Row {i + 1}: the count can't be negative.");
+                    if (S(rows[i]["passNo"]) is not { } no || S(rows[i]["direction"]) is not { } dir) continue;
+                    var key = $"{no}|{dir}";
+                    if (seen.TryGetValue(key, out var first)) c.Warn($"movements[{i}].passNo", "logged_twice", $"Rows {first + 1} and {i + 1} both record pass {no} going {dir.ToLowerInvariant()}.");
+                    else seen[key] = i;
+                }
+                break;
+            }
+            case "security.visitor_log":
+            {
+                var rows = DocJson.Rows(d, "visitors").OfType<JsonObject>().ToList();
+                var cards = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var tin = TimeRule(rows[i], "timeIn", $"visitors[{i}].timeIn", $"Visitor {i + 1}", c);
+                    var tout = TimeRule(rows[i], "timeOut", $"visitors[{i}].timeOut", $"Visitor {i + 1}", c);
+                    if (tin is { } a && tout is { } b && b < a) c.Error($"visitors[{i}].timeOut", "time_order", $"Visitor {i + 1}: out ({b:HH:mm}) is before in ({a:HH:mm}).");
+                    // A visitor card can be with one visitor still inside at a time.
+                    if (S(rows[i]["badgeNo"]) is { } card && tout is null)
+                    {
+                        if (cards.TryGetValue(card, out var first)) c.Warn($"visitors[{i}].badgeNo", "card_in_use", $"Visitors {first + 1} and {i + 1} both hold card {card} and neither has signed out.");
+                        else cards[card] = i;
+                    }
+                }
+                break;
+            }
             case "maintenance.spare_requisition":
             {
                 var rows = DocJson.Rows(d, "items").OfType<JsonObject>().ToList();
@@ -876,6 +919,15 @@ public static class DocumentRules
             if (item.Category is not null and not "FABRIC")
                 c.Warn("rolls", "rolls_not_fabric", $"{code} is not a FABRIC item but is received by roll.");
         }
+    }
+
+    /// <summary>A clock time typed as HH:mm (24 h); an error when it is something else.</summary>
+    private static TimeOnly? TimeRule(JsonObject row, string key, string path, string what, DocumentChecks c)
+    {
+        if (DocJson.Str(row[key]) is not { } raw) return null;
+        if (TimeOnly.TryParseExact(raw, new[] { "H:mm", "HH:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)) return t;
+        c.Error(path, "not_a_time", $"{what}: write the time as HH:mm (24 h), e.g. 14:30.");
+        return null;
     }
 
     private static void CurrencyRule(JsonObject d, DocumentChecks c)

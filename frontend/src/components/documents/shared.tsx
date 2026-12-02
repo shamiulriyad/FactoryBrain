@@ -302,7 +302,7 @@ function TableField({ field, rows, editable, checks, onChange, factoryId, aiSugg
                         {editable && !c.computed ? (
                           <div className="flex gap-1 items-start">
                             <Control field={c} value={r[c.key]} onChange={(v) => setCell(i, c.key, v)} disabled={false} invalid={bad} />
-                            {c.lookup === "item" || c.lookup === "worker" ? (
+                            {c.lookup && c.lookup !== "document" ? (
                               <LookupButton factoryId={factoryId} lookup={c.lookup} value={String(r[c.key] ?? "")}
                                 onFound={(found) => onChange(rows.map((row, j) => (j === i ? { ...row, ...pick(cols, found) } : row)))} />
                             ) : null}

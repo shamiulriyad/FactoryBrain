@@ -473,6 +473,16 @@ public sealed class DocumentGenerators
     private async Task<GeneratedContent> GateRegisterAsync(Guid factoryId, DateOnly day, CancellationToken ct)
     {
         var passes = await ApprovedDataAsync(factoryId, "store.gate_pass", ct);
+        // The latest movement security logged for each pass (approved gate movement logs up to the day).
+        var atGate = new Dictionary<string, (DateOnly Day, string Text)>(StringComparer.Ordinal);
+        foreach (var (_, log, logDay) in (await _db.FactoryDocuments.AsNoTracking()
+                     .Where(x => x.FactoryId == factoryId && x.TypeCode == "security.gate_log" && x.Status == DocumentStatuses.Approved && x.PeriodFrom <= day)
+                     .Join(_db.FactoryDocumentVersions.AsNoTracking(), x => new { Id = x.Id, N = x.CurrentVersion }, v => new { Id = v.DocumentId, N = v.Number },
+                         (x, v) => new { x.Reference, v.DataJson, x.PeriodFrom }).ToListAsync(ct))
+                     .Select(x => (x.Reference, DocJson.Parse(x.DataJson), x.PeriodFrom ?? DateOnly.MinValue)))
+            foreach (var m in DocJson.Rows(log, "movements").OfType<JsonObject>())
+                if (DocJson.Str(m["passNo"])?.ToUpperInvariant() is { } no && (!atGate.TryGetValue(no, out var seen) || seen.Day <= logDay))
+                    atGate[no] = (logDay, $"{DocJson.Str(m["direction"])} {logDay:yyyy-MM-dd} {DocJson.Str(m["time"])} {DocJson.Str(m["check"])}".Trim());
         var arr = new JsonArray();
         int today = 0, outCount = 0, overdue = 0;
         foreach (var (reference, d) in passes.OrderBy(p => DocJson.Date(p.Data["passDate"]) ?? DateOnly.MinValue).ThenBy(p => DocJson.Str(p.Data["passNo"]), StringComparer.Ordinal))
@@ -497,6 +507,7 @@ public sealed class DocumentGenerators
                 ["passType"] = DocJson.Str(d["passType"]), ["party"] = DocJson.Str(d["party"]), ["purpose"] = DocJson.Str(d["purpose"]),
                 ["quantity"] = DocJson.Dec(d["totalQuantity"]), ["outstanding"] = returnable ? outstanding : null,
                 ["expectedReturnDate"] = back?.ToString("yyyy-MM-dd", Inv), ["status"] = status, ["document"] = reference,
+                ["gateChecked"] = DocJson.Str(d["passNo"])?.ToUpperInvariant() is { } pn && atGate.TryGetValue(pn, out var g) ? g.Text : null,
             });
         }
         var data = new JsonObject { ["passesToday"] = today, ["returnablesOut"] = outCount, ["overdue"] = overdue, ["rows"] = arr };

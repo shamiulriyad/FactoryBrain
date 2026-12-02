@@ -58,6 +58,7 @@ public static class DocumentCategories
     public const string Procurement = "procurement";
     public const string Accounts = "accounts";
     public const string Maintenance = "maintenance";
+    public const string Security = "security";
 
     public static readonly IReadOnlyList<(string Code, string Name, string Permission, string Prefix)> All = new[]
     {
@@ -72,6 +73,7 @@ public static class DocumentCategories
         (Procurement, "Procurement", Permissions.DocCatProcurement, "PUR"),
         (Accounts, "Accounts & finance", Permissions.DocCatAccounts, "ACC"),
         (Maintenance, "Maintenance", Permissions.DocCatMaintenance, "MNT"),
+        (Security, "Security & gate", Permissions.DocCatSecurity, "SEC"),
     };
 
     public static string? PermissionFor(string category) => All.FirstOrDefault(c => c.Code == category).Permission;
@@ -287,7 +289,7 @@ public static class DocumentCatalog
                 C("totalAccepted", "Total accepted"), C("totalAmount", "Total amount"), C("rollCount", "Rolls", FieldKind.Integer), Remarks,
             }),
         new("store.gate_pass", "Gate Pass", DocumentCategories.Store,
-            "Goods leaving or entering through the factory gate, authorised before they move: returnable items need a return date and their returns are tracked; a pass is checked off at the gate.",
+            "Goods leaving or entering through the factory gate, authorised before they move: returnable items need a return date and their returns are tracked. Security checks the goods against the approved pass in the gate movement log.",
             DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "passNo",
             Keywords: new[] { "gate pass", "out pass", "returnable", "non-returnable", "gate out", "gate in" },
             Fields: new[]
@@ -309,7 +311,7 @@ public static class DocumentCatalog
             {
                 C("passesToday", "Passes that day", FieldKind.Integer), C("returnablesOut", "Returnable passes out", FieldKind.Integer), C("overdue", "Overdue returns", FieldKind.Integer),
                 GTbl("rows", "Gate passes", CT("passNo", "Pass"), CT("passDate", "Date"), CT("direction", "In / out"), CT("passType", "Type"), CT("party", "Party"),
-                    CT("purpose", "Purpose"), C("quantity", "Quantity"), C("outstanding", "Still out"), CT("expectedReturnDate", "Back by"), CT("status", "Status"), CT("document", "Document")),
+                    CT("purpose", "Purpose"), C("quantity", "Quantity"), C("outstanding", "Still out"), CT("expectedReturnDate", "Back by"), CT("status", "Status"), CT("gateChecked", "At the gate"), CT("document", "Document")),
                 Remarks,
             }),
         new("store.requisition", "Material Requisition", DocumentCategories.Store,
@@ -781,6 +783,30 @@ public static class DocumentCatalog
                 GTbl("pm", "Preventive maintenance", CT("machine", "Machine"), CT("task", "Task"), CT("frequency", "Every"), CT("lastDone", "Last done"),
                     CT("nextDue", "Next due"), C("daysLeft", "Days left", FieldKind.Integer), CT("status", "Status"), CT("plan", "Plan")),
                 Remarks,
+            }),
+        // ── Security & gate ──
+        new("security.gate_log", "Gate Movement Log", DocumentCategories.Security,
+            "One day's goods movements at the gate, each checked against its gate pass: the pass must exist and be approved, the direction and date must fit, and the count at the gate must match the pass (or what is still out on a returnable pass). A pass used twice to go out is flagged.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: false,
+            Keywords: new[] { "gate movement", "gate log", "security log", "gate check" },
+            Fields: new[]
+            {
+                Tbl("movements", "Movements", true, T("passNo", "Gate pass no.", true, lookup: "gate_pass"), S("direction", "Direction", true, "OUT", "IN"),
+                    T("time", "Time (HH:mm)", true), T("vehicleNo", "Vehicle no."), N("countedQty", "Counted at the gate", true),
+                    CT("party", "Party"), C("expectedQty", "On the pass"), CT("check", "Check"), T("checkedBy", "Checked by", true), T("note", "Note")),
+                C("movementCount", "Movements", FieldKind.Integer), C("mismatches", "Count mismatches", FieldKind.Integer), C("notApproved", "Without an approved pass", FieldKind.Integer),
+                Remarks,
+            }),
+        new("security.visitor_log", "Visitor Register", DocumentCategories.Security,
+            "The visitors of one day: who, from where, whom they met, the visitor card and the time in and out. Visitors not signed out are flagged.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: false,
+            Keywords: new[] { "visitor register", "visitor log", "visitors book", "guest register" },
+            Fields: new[]
+            {
+                Tbl("visitors", "Visitors", true, T("name", "Name", true), T("company", "Company / from"), T("contact", "Phone"), T("idNo", "ID / NID no."),
+                    T("purpose", "Purpose", true), T("host", "To meet", true), T("timeIn", "In (HH:mm)", true), T("timeOut", "Out (HH:mm)"),
+                    T("badgeNo", "Visitor card"), T("vehicleNo", "Vehicle no.")),
+                C("visitorCount", "Visitors", FieldKind.Integer), C("stillInside", "Not signed out", FieldKind.Integer), Remarks,
             }),
     };
 

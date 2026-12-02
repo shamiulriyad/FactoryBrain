@@ -944,6 +944,7 @@ public sealed class DocumentService : IDocumentService
             "worker" => caller.HasAny(Permissions.WorkersView, Permissions.DocCatHr, Permissions.DocCatCompliance, Permissions.DocCatAccounts, Permissions.DocumentsControl),
             "machine" => caller.HasAny(Permissions.DevicesView, Permissions.DocCatMaintenance, Permissions.DocumentsControl),
             "merch_order" => caller.HasAny(Permissions.MerchandisingView, Permissions.DocCatMerchandising, Permissions.DocCatCommercial, Permissions.DocCatQuality, Permissions.DocumentsControl),
+            "gate_pass" => caller.HasAny(Permissions.DocCatSecurity, Permissions.DocCatStore, Permissions.DocumentsControl),
             "document" => true,
             _ => false,
         };
@@ -990,6 +991,22 @@ public sealed class DocumentService : IDocumentService
                     ["deliveryDate"] = o.DeliveryDate?.ToString("yyyy-MM-dd", Inv), ["destination"] = o.Destination,
                 };
                 if (o.BreakdownJson is not null && JsonNode.Parse(o.BreakdownJson) is JsonArray bd) v["breakdown"] = bd;
+                foreach (var k in v.Where(kv => kv.Value is null).Select(kv => kv.Key).ToList()) v.Remove(k);
+                return new DocLookupResult(lookup, key, true, v, null);
+            }
+            case "gate_pass":
+            {
+                // What the gate needs to check a movement, nothing more (no prices, no other store documents).
+                if (!(await DocumentEnricher.GatePassesAsync(_db, factoryId, new[] { upper }, ct)).TryGetValue(upper, out var pass))
+                    return new DocLookupResult(lookup, key, false, null, $"No gate pass {key} in this factory.");
+                var p = pass.Data;
+                var v = new JsonObject
+                {
+                    ["passNo"] = DocJson.Str(p["passNo"]), ["reference"] = pass.Reference, ["status"] = pass.Status, ["direction"] = DocJson.Str(p["direction"]),
+                    ["passType"] = DocJson.Str(p["passType"]), ["party"] = DocJson.Str(p["party"]), ["passDate"] = DocJson.Str(p["passDate"]),
+                    ["expectedReturnDate"] = DocJson.Str(p["expectedReturnDate"]), ["vehicleNo"] = DocJson.Str(p["vehicleNo"]),
+                    ["expectedQty"] = DocumentEnricher.ExpectedAtGate(p, DocJson.Str(p["direction"])),
+                };
                 foreach (var k in v.Where(kv => kv.Value is null).Select(kv => kv.Key).ToList()) v.Remove(k);
                 return new DocLookupResult(lookup, key, true, v, null);
             }

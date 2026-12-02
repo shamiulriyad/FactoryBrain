@@ -512,6 +512,111 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Security_checks_goods_against_approved_gate_passes_and_keeps_the_visitor_register()
+    {
+        var (f, _) = await NewFactory();
+        var store = await NewPerson(R.StoreOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var guard = await NewPerson(R.SecurityOfficer, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        async Task<string> Pass(string no, bool approve)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+            {
+                factoryId = f, typeCode = "store.gate_pass", mode = "form",
+                data = new { passNo = no, passDate = Iso(today), direction = "OUT", passType = "RETURNABLE", party = "Juki service centre", purpose = "Repair",
+                    expectedReturnDate = Iso(today.AddDays(7)), items = new[] { new { description = "Sewing machine", unit = "pcs", quantity = 3 } } },
+            });
+            Is(HttpStatusCode.Created, r);
+            if (approve)
+            {
+                Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", store.Token, new { }));
+                Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+            }
+            return Id(r);
+        }
+        var approved = $"GP-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var draft = $"GP-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var approvedId = await Pass(approved, approve: true);
+        await Pass(draft, approve: false);
+
+        // Security can't open store documents, but can look up what the gate needs from a pass.
+        Is(HttpStatusCode.NotFound, await Send(HttpMethod.Get, $"/api/documents/{approvedId}", guard.Token));
+        var lookup = await Send(HttpMethod.Get, $"/api/documents/lookup?factoryId={f}&lookup=gate_pass&key={approved.ToLowerInvariant()}", guard.Token);
+        Is(HttpStatusCode.OK, lookup);
+        Assert.Equal(3m, lookup.Body.GetProperty("values").GetProperty("expectedQty").GetDecimal());
+
+        // The day's gate log: one pass counted short, one not approved, one that doesn't exist, a bad time.
+        var log = await Send(HttpMethod.Post, "/api/documents", guard.Token, new
+        {
+            factoryId = f, typeCode = "security.gate_log", mode = "form", periodFrom = Iso(today),
+            data = new
+            {
+                movements = new object[]
+                {
+                    new { passNo = approved.ToLowerInvariant(), direction = "OUT", time = "10:15", countedQty = 2, checkedBy = "Guard Rahim" },
+                    new { passNo = draft, direction = "OUT", time = "11:00", countedQty = 3, checkedBy = "Guard Rahim" },
+                    new { passNo = "GP-NOWHERE", direction = "OUT", time = "25:00", countedQty = 1, checkedBy = "Guard Rahim" },
+                },
+            },
+        });
+        Is(HttpStatusCode.Created, log);
+        Assert.Contains("count_mismatch", Codes(log, "warnings"));
+        Assert.Contains("pass_not_approved", Codes(log, "warnings"));
+        Assert.Contains("pass_not_found", Codes(log, "errors"));
+        Assert.Contains("not_a_time", Codes(log, "errors"));
+        var data = log.Body.GetProperty("data");
+        Assert.Equal("MISMATCH", data.GetProperty("movements")[0].GetProperty("check").GetString());
+        Assert.Equal("Juki service centre", data.GetProperty("movements")[0].GetProperty("party").GetString());
+        Assert.Equal(1, data.GetProperty("mismatches").GetInt32());
+        Assert.Equal(2, data.GetProperty("notApproved").GetInt32());
+
+        // Corrected, it is filed on submission; the store's gate register shows the check.
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Put, $"/api/documents/{Id(log)}", guard.Token, new
+        {
+            data = new { movements = new[] { new { passNo = approved, direction = "OUT", time = "10:15", countedQty = 3, checkedBy = "Guard Rahim" } } },
+        }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(log)}/submit", guard.Token, new { }));
+        var register = await Send(HttpMethod.Post, "/api/documents", store.Token, new { factoryId = f, typeCode = "store.gate_register", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var row = register.Body.GetProperty("data").GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("passNo").GetString() == approved);
+        Assert.StartsWith("OUT", row.GetProperty("gateChecked").GetString());
+
+        // A second outgoing log of the same pass is flagged.
+        var again = await Send(HttpMethod.Post, "/api/documents", guard.Token, new
+        {
+            factoryId = f, typeCode = "security.gate_log", mode = "form", periodFrom = Iso(today.AddDays(-1)),
+            data = new { movements = new[] { new { passNo = approved, direction = "OUT", time = "09:00", countedQty = 3, checkedBy = "Guard Karim" } } },
+        });
+        Is(HttpStatusCode.Created, again);
+        Assert.Contains("already_out", Codes(again, "warnings"));
+        Assert.Contains("pass_date_differs", Codes(again, "warnings"));
+
+        // Visitor register: out before in is refused; a visitor not signed out is counted.
+        var visitors = await Send(HttpMethod.Post, "/api/documents", guard.Token, new
+        {
+            factoryId = f, typeCode = "security.visitor_log", mode = "form", periodFrom = Iso(today),
+            data = new
+            {
+                visitors = new object[]
+                {
+                    new { name = "Buyer QA", company = "H&M", purpose = "Inline audit", host = "QC manager", timeIn = "09:30", timeOut = "09:00", badgeNo = "V-1" },
+                    new { name = "Mechanic", company = "Juki", purpose = "Machine service", host = "Maintenance", timeIn = "10:00", badgeNo = "V-2" },
+                },
+            },
+        });
+        Is(HttpStatusCode.Created, visitors);
+        Assert.Contains("time_order", Codes(visitors, "errors"));
+        Assert.Equal(1, visitors.Body.GetProperty("data").GetProperty("stillInside").GetInt32());
+
+        // Security approves nothing and prepares no store documents.
+        Assert.True((await Send(HttpMethod.Post, "/api/documents", guard.Token, new { factoryId = f, typeCode = "store.gate_pass", mode = "form", data = new { } })).Status
+            is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

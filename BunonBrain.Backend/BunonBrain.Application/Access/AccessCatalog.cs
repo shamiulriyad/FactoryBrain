@@ -144,6 +144,7 @@ public static class Permissions
     public const string DocCatProcurement   = "documents.cat.procurement";
     public const string DocCatAccounts      = "documents.cat.accounts";
     public const string DocCatMaintenance   = "documents.cat.maintenance";
+    public const string DocCatSecurity      = "documents.cat.security";
 
     // Email inbox
     public const string InboxView   = "inbox.view";
@@ -193,6 +194,9 @@ public static class SystemRoles
 
     // Engineering (factory scope).
     public const string MaintenanceOfficer = "MaintenanceOfficer";
+
+    // Security (factory scope).
+    public const string SecurityOfficer = "SecurityOfficer";
 }
 
 /// <summary>
@@ -303,6 +307,7 @@ public static class AccessCatalog
         P(Permissions.DocCatProcurement,    "Documents", "Procurement documents", "Supplier purchase orders, fabric / trims bookings and proforma invoices."),
         P(Permissions.DocCatAccounts,       "Documents", "Accounts documents", "Supplier bills, payment vouchers and salary sheets."),
         P(Permissions.DocCatMaintenance,    "Documents", "Maintenance documents", "Machine maintenance and breakdown records, preventive maintenance plans, spare parts requisitions and the machine downtime register."),
+        P(Permissions.DocCatSecurity,       "Documents", "Security documents", "The gate movement log (goods checked against their gate pass) and the visitor register."),
 
         P(Permissions.InboxView,   "Inbox", "Read the factory inbox", "Emails read from the factory mailboxes and their attachments; turn an attachment into a draft document (with your own document rights) or dismiss a message."),
         P(Permissions.InboxManage, "Inbox", "Manage mailboxes", "Connect factory mailboxes (IMAP, read-only), test them and read them now."),
@@ -322,7 +327,7 @@ public static class AccessCatalog
     public static readonly string[] DocumentCategoryPermissions =
     {
         Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-        Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance,
+        Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance, Permissions.DocCatSecurity,
     };
 
     private static readonly string[] SuperOnly = { SystemRoles.SuperAdmin };
@@ -361,7 +366,7 @@ public static class AccessCatalog
                 // Reviews and approves factory reports and important documents of every department.
                 Permissions.DocumentsView, Permissions.DocumentsReview, Permissions.DocumentsApprove, Permissions.DocumentsApproveHigh, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance, Permissions.DocCatSecurity,
                 Permissions.InventoryView,
             }),
 
@@ -432,7 +437,7 @@ public static class AccessCatalog
                 Permissions.FactoriesView, Permissions.LinesView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocumentsReview, Permissions.DocumentsControl, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance, Permissions.DocCatSecurity,
                 Permissions.InventoryView, Permissions.NotificationsView, Permissions.InboxView,
             }),
 
@@ -495,7 +500,7 @@ public static class AccessCatalog
                 // Reads the documents of every department and the status board; prepares, reviews and approves none.
                 Permissions.DocumentsView, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance, Permissions.DocCatSecurity,
             }),
 
         new RoleDefinition(SystemRoles.PlanningOfficer, "IE / Planning Officer",
@@ -537,6 +542,14 @@ public static class AccessCatalog
             {
                 Permissions.LinesView, Permissions.DevicesView, Permissions.ProductionView, Permissions.InventoryView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatMaintenance,
+                Permissions.NotificationsView,
+            }),
+
+        new RoleDefinition(SystemRoles.SecurityOfficer, "Security / Gate Officer",
+            "The factory gate: checks goods going out and coming in against their approved gate pass (count, direction, date) in the daily gate movement log, and keeps the visitor register. Store raises gate passes and the manager approves them; security approves nothing.",
+            RoleScope.Factory, 30, AdminTier, new[]
+            {
+                Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatSecurity,
                 Permissions.NotificationsView,
             }),
     };

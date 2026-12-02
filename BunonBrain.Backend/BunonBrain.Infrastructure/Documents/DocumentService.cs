@@ -274,7 +274,7 @@ public sealed class DocumentService : IDocumentService
         "hr.leave" => ("fromDate", "toDate"),
         "store.grn" => ("receivedOn", null), "store.issue" => ("issuedOn", null), "store.requisition" => ("requiredBy", null),
         "qc.aql" => ("inspectionDate", null), "qc.capa" => ("dueDate", null),
-        "compliance.audit" => ("auditDate", null), "compliance.safety" => ("inspectionDate", null), "compliance.training" => ("trainingDate", null),
+        "compliance.audit" => ("auditDate", null), "compliance.safety" => ("inspectionDate", null), "compliance.training" => ("trainingDate", null), "compliance.fire_drill" => ("drillDate", null),
         "commercial.invoice" => ("invoiceDate", null), "commercial.shipment" => ("etd", null),
         "maintenance.record" => ("maintenanceDate", null), "maintenance.pm_plan" => ("effectiveFrom", null), "maintenance.spare_requisition" => ("requestedOn", null),
         "merch.sample" => ("sentOn", "decisionOn"), "merch.po" => ("deliveryDate", null), "merch.order_sheet" => ("deliveryDate", null),

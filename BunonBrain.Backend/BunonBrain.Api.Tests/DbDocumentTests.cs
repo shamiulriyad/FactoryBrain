@@ -707,6 +707,46 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Fire_drills_measure_evacuation_and_flag_slow_drills_missing_people_and_long_gaps()
+    {
+        var (f, _) = await NewFactory();
+        var compliance = await NewPerson(R.ComplianceOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        async Task<Reply> Drill(object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", compliance.Token, new { factoryId = f, typeCode = "compliance.fire_drill", mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+
+        // Eight months ago: a good drill, approved.
+        var old = await Drill(new { drillDate = Iso(today.AddMonths(-8)), drillType = "ANNOUNCED", building = "Main building, floors 1-4", alarmTime = "10:00", allClearTime = "10:02",
+            peopleInside = 500, peopleCounted = 500, conductedBy = "Compliance team" });
+        Assert.Equal(2m, old.Body.GetProperty("data").GetProperty("evacuationMinutes").GetDecimal());
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(old)}/submit", compliance.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(old)}/approve", manager.Token, new { }));
+
+        // Today: 4 minutes and 3 people missing, no corrective action, next drill a year away, eight months after the last.
+        var slow = await Drill(new { drillDate = Iso(today), drillType = "UNANNOUNCED", building = "Main building, floors 1-4", alarmTime = "14:00", allClearTime = "14:04",
+            peopleInside = 520, peopleCounted = 517, conductedBy = "Compliance team", nextDrillDue = Iso(today.AddYears(1)) });
+        var data = slow.Body.GetProperty("data");
+        Assert.Equal(4m, data.GetProperty("evacuationMinutes").GetDecimal());
+        Assert.Equal(99.4m, data.GetProperty("accountedPct").GetDecimal());
+        var warnings = Codes(slow, "warnings");
+        foreach (var code in new[] { "evacuation_slow", "people_unaccounted", "next_drill_late", "drill_gap" }) Assert.Contains(code, warnings);
+        Assert.Contains(slow.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "correctiveActions");
+
+        // Everyone out before the alarm is refused.
+        var wrong = await Drill(new { drillDate = Iso(today), drillType = "ANNOUNCED", building = "B", alarmTime = "10:00", allClearTime = "09:58",
+            peopleInside = 10, peopleCounted = 11, conductedBy = "X" });
+        Assert.Contains("time_order", Codes(wrong, "errors"));
+        Assert.Contains("more_counted_than_inside", Codes(wrong, "errors"));
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

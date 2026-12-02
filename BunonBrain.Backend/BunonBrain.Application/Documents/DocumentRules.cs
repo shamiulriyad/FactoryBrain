@@ -424,6 +424,13 @@ public static class DocumentRules
                 if (avg is { } a) d["lotResult"] = a > limit ? "FAIL" : failed > 0 ? "PASS (rolls failed)" : "PASS"; else d.Remove("lotResult");
                 break;
             }
+            case "compliance.fire_drill":
+            {
+                var alarm = ParseTime(DocJson.Str(d["alarmTime"])); var clear = ParseTime(DocJson.Str(d["allClearTime"]));
+                Set(d, "evacuationMinutes", alarm is { } a && clear is { } b && b >= a ? (decimal)(b - a).TotalMinutes : null, 1);
+                Set(d, "accountedPct", D(d["peopleInside"]) is > 0 and { } inside && D(d["peopleCounted"]) is { } counted ? counted * 100m / inside : null, 1);
+                break;
+            }
             case "security.gate_log":
                 Set(d, "movementCount", DocJson.Rows(d, "movements").Count, 0);
                 break;
@@ -859,6 +866,28 @@ public static class DocumentRules
                 }
                 break;
             }
+            case "compliance.fire_drill":
+            {
+                var alarm = TimeRule(d, "alarmTime", "alarmTime", "Alarm", c);
+                var clear = TimeRule(d, "allClearTime", "allClearTime", "Everyone out", c);
+                if (alarm is { } a && clear is { } b && b < a) c.Error("allClearTime", "time_order", "Everyone out can't be before the alarm.");
+                var drill = DocJson.Date(d["drillDate"]);
+                if (drill is { } dd && dd > today) c.Error("drillDate", "future_date", "Record the drill after it took place.");
+                if (D(d["peopleCounted"]) is { } counted && D(d["peopleInside"]) is { } inside && counted > inside)
+                    c.Error("peopleCounted", "more_counted_than_inside", $"{counted} counted at the assembly point but {inside} were inside.");
+                var slow = D(d["evacuationMinutes"]) is { } m && m > FireDrill.Target(D(d["targetMinutes"]));
+                if (slow) c.Warn("evacuationMinutes", "evacuation_slow", $"Evacuation took {D(d["evacuationMinutes"])} min, the target is {FireDrill.Target(D(d["targetMinutes"]))} min.");
+                var missingPeople = D(d["peopleInside"]) is { } pi && D(d["peopleCounted"]) is { } pc && pc < pi ? pi - pc : 0;
+                if (missingPeople > 0) c.Warn("peopleCounted", "people_unaccounted", $"{missingPeople} people were not accounted for at the assembly point.");
+                if ((slow || missingPeople > 0) && S(d["correctiveActions"]) is null)
+                    c.Miss("correctiveActions", "Corrective actions", "The drill found a problem: give the corrective actions.");
+                if (DocJson.Date(d["nextDrillDue"]) is { } next && drill is { } d0)
+                {
+                    if (next <= d0) c.Error("nextDrillDue", "date_order", "The next drill must be after this one.");
+                    else if (next > d0.AddMonths(FireDrill.MaxIntervalMonths)) c.Warn("nextDrillDue", "next_drill_late", $"The next drill is more than {FireDrill.MaxIntervalMonths} months away.");
+                }
+                break;
+            }
             case "merch.sample":
             {
                 var status = S(d["buyerStatus"]);
@@ -988,6 +1017,10 @@ public static class DocumentRules
                 c.Warn("rolls", "rolls_not_fabric", $"{code} is not a FABRIC item but is received by roll.");
         }
     }
+
+    /// <summary>A clock time typed as HH:mm (24 h), or null.</summary>
+    public static TimeOnly? ParseTime(string? raw) =>
+        raw is not null && TimeOnly.TryParseExact(raw.Trim(), new[] { "H:mm", "HH:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
 
     /// <summary>A clock time typed as HH:mm (24 h); an error when it is something else.</summary>
     private static TimeOnly? TimeRule(JsonObject row, string key, string path, string what, DocumentChecks c)

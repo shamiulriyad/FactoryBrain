@@ -166,6 +166,19 @@ public sealed class DocumentEnricher
             case "security.gate_log":
                 await GateLogAsync(doc, d, c, ct);
                 break;
+            case "compliance.fire_drill":
+            {
+                if (DocJson.Date(d["drillDate"]) is not { } day) break;
+                // The approved drill before this one: more than the interval in between is a gap.
+                var earlier = await (from x in _db.FactoryDocuments.AsNoTracking()
+                                     where x.FactoryId == doc.FactoryId && x.TypeCode == "compliance.fire_drill" && x.Id != doc.Id && x.PeriodFrom < day
+                                           && (x.Status == DocumentStatuses.Approved || (x.Status == DocumentStatuses.Archived && x.DecidedAt != null))
+                                     orderby x.PeriodFrom descending
+                                     select new { x.Reference, x.PeriodFrom }).FirstOrDefaultAsync(ct);
+                if (earlier?.PeriodFrom is { } last && last.AddMonths(FireDrill.MaxIntervalMonths) < day)
+                    c.Warn("drillDate", "drill_gap", $"The previous drill ({earlier.Reference}) was on {last:yyyy-MM-dd}, more than {FireDrill.MaxIntervalMonths} months before this one.");
+                break;
+            }
             case "merch.sample":
             {
                 var po = DocJson.Str(d["buyerPo"]);

@@ -548,6 +548,18 @@ public static class DocumentCatalog
                 C("attendeeCount", "Attendees", FieldKind.Integer), Remarks,
             }),
 
+        new("compliance.fire_drill", "Fire Drill Record", DocumentCategories.Compliance,
+            "One fire / evacuation drill: alarm to everyone out (minutes calculated) against the target, people counted at the assembly point against the people inside, observations and corrective actions. A slow evacuation or people not accounted for needs a corrective action; a next drill more than 6 months later, or a gap of more than 6 months since the last approved drill, is flagged.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false,
+            Keywords: new[] { "fire drill", "evacuation drill", "mock drill", "fire evacuation" },
+            Fields: new[]
+            {
+                D("drillDate", "Drill date", true), S("drillType", "Drill", true, "ANNOUNCED", "UNANNOUNCED", "NIGHT_SHIFT"), T("shift", "Shift"), T("building", "Building / floors", true),
+                T("alarmTime", "Alarm (HH:mm)", true), T("allClearTime", "Everyone out (HH:mm)", true), N("targetMinutes", "Target (min)"), C("evacuationMinutes", "Evacuation (min)"),
+                I("peopleInside", "People inside", true), I("peopleCounted", "Counted at the assembly point", true), C("accountedPct", "Accounted for", unit: "%"),
+                I("exitsUsed", "Exits used"), A("observations", "Observations"), A("correctiveActions", "Corrective actions"),
+                T("conductedBy", "Conducted by", true), T("observer", "Fire service / external observer"), D("nextDrillDue", "Next drill due"), Remarks,
+            }),
         new("compliance.license", "License / Certificate", DocumentCategories.Compliance,
             "A license, permit or certification the factory must keep valid (trade, factory, fire, boiler, environment, ETP, bond, IRC / ERC, BGMEA, building safety, BSCI / WRAP / Sedex and other buyer certifications), with its expiry. Reminders go out 30, 15 and 7 days before it expires and when it has expired; a renewal is a new document with the new expiry.",
             // No number-based duplicate key: a renewal often keeps the license number.

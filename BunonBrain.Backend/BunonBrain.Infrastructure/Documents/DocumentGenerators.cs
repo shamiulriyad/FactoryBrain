@@ -56,6 +56,7 @@ public sealed class DocumentGenerators
             "compliance.expiry_register" => await ExpiryRegisterAsync(factoryId, to, ct),
             "store.gate_register" => await GateRegisterAsync(factoryId, to, ct),
             "commercial.lc_position" => await LcPositionAsync(factoryId, to, ct),
+            "maintenance.downtime_register" => await MaintenanceRegisterAsync(factoryId, from, to, ct),
             _ => throw new InvalidOperationException($"No generator for {type.Code}."),
         };
     }
@@ -502,6 +503,53 @@ public sealed class DocumentGenerators
         var gaps = new List<DocumentIssue>();
         if (arr.Count == 0) gaps.Add(new DocumentIssue("rows", "no_gate_passes", "No approved gate pass on this day and nothing returnable is out."));
         return new GeneratedContent(data, gaps, arr.Count > 0);
+    }
+
+    // ── Maintenance ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Approved breakdown records of the period by cause and by machine (parts cost of every approved record of the period),
+    /// and the preventive maintenance tasks as of the last day. A breakdown without a cause or downtime is reported as a gap.
+    /// </summary>
+    private async Task<GeneratedContent> MaintenanceRegisterAsync(Guid factoryId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var work = await MaintenanceRegister.WorkAsync(_db, factoryId, from, to, ct);
+        var gaps = new List<DocumentIssue>();
+        var breakdowns = work.Where(w => DocJson.Str(w.Data["maintenanceType"]) == "BREAKDOWN").ToList();
+        var noCause = breakdowns.Count(w => DocJson.Str(w.Data["breakdownCause"]) is null);
+        var noMinutes = breakdowns.Count(w => DocJson.Dec(w.Data["downtimeMinutes"]) is null);
+        if (noCause > 0) gaps.Add(new DocumentIssue("byCause", "cause_not_recorded", $"{noCause} breakdown(s) without a recorded cause are listed as NOT RECORDED."));
+        if (noMinutes > 0) gaps.Add(new DocumentIssue("downtimeMinutes", "downtime_not_recorded", $"{noMinutes} breakdown(s) without downtime minutes add nothing to the downtime."));
+
+        var byCause = new JsonArray();
+        foreach (var g in breakdowns.GroupBy(w => DocJson.Str(w.Data["breakdownCause"]) ?? "NOT RECORDED").OrderByDescending(g => g.Sum(w => DocJson.Dec(w.Data["downtimeMinutes"]) ?? 0)).ThenBy(g => g.Key, StringComparer.Ordinal))
+            byCause.Add(new JsonObject { ["cause"] = g.Key, ["breakdowns"] = g.Count(), ["minutes"] = g.Sum(w => DocJson.Dec(w.Data["downtimeMinutes"]) ?? 0) });
+
+        var byMachine = new JsonArray();
+        foreach (var g in work.GroupBy(w => (DocJson.Str(w.Data["machineCode"]) ?? "").ToUpperInvariant()).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var bd = g.Where(w => DocJson.Str(w.Data["maintenanceType"]) == "BREAKDOWN").ToList();
+            byMachine.Add(new JsonObject
+            {
+                ["machine"] = DocJson.Str(g.First().Data["machineCode"]), ["machineType"] = DocJson.Str(g.First().Data["machineType"]),
+                ["breakdowns"] = bd.Count, ["minutes"] = bd.Sum(w => DocJson.Dec(w.Data["downtimeMinutes"]) ?? 0),
+                ["partsCost"] = DocJson.Num(g.Sum(w => DocJson.Dec(w.Data["partsCost"]) ?? 0), 2),
+            });
+        }
+
+        var pm = await MaintenanceRegister.CurrentAsync(_db, factoryId, to, ct);
+        var pmRows = new JsonArray();
+        foreach (var e in pm) pmRows.Add(MaintenanceRegister.Row(e));
+        if (pm.Count == 0) gaps.Add(new DocumentIssue("pm", "no_pm_plan", "No approved preventive maintenance plan is in force."));
+
+        var data = new JsonObject
+        {
+            ["breakdowns"] = breakdowns.Count, ["downtimeMinutes"] = breakdowns.Sum(w => DocJson.Dec(w.Data["downtimeMinutes"]) ?? 0),
+            ["partsCost"] = DocJson.Num(work.Sum(w => DocJson.Dec(w.Data["partsCost"]) ?? 0), 2),
+            ["pmOverdue"] = pm.Count(e => e.Status == "OVERDUE"), ["pmDueSoon"] = pm.Count(e => e.Status == "DUE SOON"),
+            ["byCause"] = byCause, ["byMachine"] = byMachine, ["pm"] = pmRows,
+        };
+        return new GeneratedContent(data, gaps, work.Count > 0 || pm.Count > 0);
     }
 
     // ── Compliance: licenses and certificates ───────────────────────────────

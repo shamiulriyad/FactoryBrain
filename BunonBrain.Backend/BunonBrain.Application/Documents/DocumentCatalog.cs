@@ -57,6 +57,7 @@ public static class DocumentCategories
     public const string Devices = "devices";
     public const string Procurement = "procurement";
     public const string Accounts = "accounts";
+    public const string Maintenance = "maintenance";
 
     public static readonly IReadOnlyList<(string Code, string Name, string Permission, string Prefix)> All = new[]
     {
@@ -67,9 +68,10 @@ public static class DocumentCategories
         (Merchandising, "Merchandising", Permissions.DocCatMerchandising, "MER"),
         (Compliance, "Compliance", Permissions.DocCatCompliance, "CMP"),
         (Commercial, "Commercial & shipping", Permissions.DocCatCommercial, "COM"),
-        (Devices, "Devices & maintenance", Permissions.DocCatDevices, "DEV"),
+        (Devices, "Devices", Permissions.DocCatDevices, "DEV"),
         (Procurement, "Procurement", Permissions.DocCatProcurement, "PUR"),
         (Accounts, "Accounts & finance", Permissions.DocCatAccounts, "ACC"),
+        (Maintenance, "Maintenance", Permissions.DocCatMaintenance, "MNT"),
     };
 
     public static string? PermissionFor(string category) => All.FirstOrDefault(c => c.Code == category).Permission;
@@ -629,7 +631,6 @@ public static class DocumentCatalog
                 Remarks,
             }),
 
-        // ── Devices ─────────────────────────────────────────────────────────
         // ── Procurement ──
         new("procurement.supplier_po", "Supplier Purchase Order", DocumentCategories.Procurement,
             "An order to a supplier for fabric, trims or accessories; line amounts and totals are calculated. Goods received (GRN) quoting the PO number are checked against it.",
@@ -715,6 +716,7 @@ public static class DocumentCatalog
                     N("otHours", "OT hours", unit: "h"), N("otRate", "OT rate / h"), N("deductions", "Deductions"), C("gross", "Gross"), C("net", "Net")),
                 C("workers", "Workers", FieldKind.Integer), C("totalGross", "Total gross"), C("totalNet", "Total net"), Remarks,
             }),
+        // ── Devices ──
         new("devices.log", "Device Log Report", DocumentCategories.Devices,
             "Device health of a period from the device event history: events, errors, warnings and offline periods per device.",
             DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Range, Generated: true,
@@ -727,17 +729,58 @@ public static class DocumentCatalog
                 GTbl("issues", "Errors and warnings", CT("at", "When"), CT("device", "Device"), CT("type", "Event"), CT("severity", "Severity"), CT("message", "Message")),
                 Remarks,
             }),
-        new("devices.maintenance", "Maintenance Record", DocumentCategories.Devices,
-            "Preventive or breakdown maintenance of a machine, filled from the machine register.",
+        // ── Maintenance ──
+        new("maintenance.record", "Maintenance / Breakdown Record", DocumentCategories.Maintenance,
+            "Preventive, breakdown or calibration work on one machine, filled from the machine register: for a breakdown the cause of the stoppage and the downtime, the parts replaced and their cost. A preventive record marks the plan's task as done.",
             DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false,
-            Keywords: new[] { "maintenance", "machine repair", "service record" },
+            Keywords: new[] { "maintenance", "machine repair", "service record", "breakdown", "machine breakdown" },
             Fields: new[]
             {
                 T("machineCode", "Machine (asset tag)", true, lookup: "machine"), CT("machineType", "Machine type"), CT("brand", "Brand"), CT("serialNumber", "Serial no."),
-                S("maintenanceType", "Type", true, "PREVENTIVE", "BREAKDOWN", "CALIBRATION"), D("maintenanceDate", "Date", true), I("downtimeMinutes", "Downtime (min)"),
+                S("maintenanceType", "Type", true, "PREVENTIVE", "BREAKDOWN", "CALIBRATION"), D("maintenanceDate", "Date", true),
+                S("breakdownCause", "Cause of the stoppage", false, MaintenancePlan.Causes), I("downtimeMinutes", "Downtime (min)"),
+                T("pmTask", "Plan task done", help: "For preventive work: the task as written in the preventive maintenance plan. Empty = every planned task of this machine."),
                 T("technician", "Technician", true), A("problem", "Problem"), A("actionTaken", "Action taken", true),
                 Tbl("parts", "Parts replaced", false, T("part", "Part", true), N("quantity", "Qty", true), N("cost", "Cost")), C("partsCost", "Parts cost"),
                 D("nextDueDate", "Next due"),
+            }),
+        new("maintenance.pm_plan", "Preventive Maintenance Plan", DocumentCategories.Maintenance,
+            "Which machine needs which preventive task how often (weekly to yearly). The next due date of each task is calculated from the last time it was done; reminders go out a week before and when it is overdue. A newer approved plan replaces an older one task by task.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "planNo",
+            Keywords: new[] { "preventive maintenance", "pm plan", "pm schedule", "maintenance schedule", "maintenance plan" },
+            Fields: new[]
+            {
+                T("planNo", "Plan no.", true), D("effectiveFrom", "Effective from", true), T("responsible", "Responsible"),
+                Tbl("tasks", "Tasks", true, T("machineCode", "Machine (asset tag)", true, lookup: "machine"), CT("machineType", "Machine type"),
+                    T("task", "Task", true), S("frequency", "Every", true, MaintenancePlan.Frequencies), D("lastDoneOn", "Last done"), CT("nextDueOn", "Next due")),
+                C("taskCount", "Tasks", FieldKind.Integer), C("machineCount", "Machines", FieldKind.Integer), Remarks,
+            }),
+        new("maintenance.spare_requisition", "Spare Parts Requisition", DocumentCategories.Maintenance,
+            "Spare parts asked from the store for a breakdown, preventive work or to keep in hand: each part is checked against the store stock; parts the store doesn't hold must be bought.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "reqNo",
+            Keywords: new[] { "spare parts", "spares requisition", "spare requisition", "parts request" },
+            Fields: new[]
+            {
+                T("reqNo", "Requisition no.", true), D("requestedOn", "Requested on", true), S("purpose", "For", true, "BREAKDOWN", "PREVENTIVE", "STOCK_UP"),
+                S("urgency", "Urgency", false, "NORMAL", "URGENT"), T("machineCode", "Machine (asset tag)", lookup: "machine"), CT("machineType", "Machine type"),
+                Tbl("items", "Parts", true, T("itemCode", "Item code", lookup: "item"), T("description", "Part", true), T("unit", "Unit", true),
+                    N("quantity", "Quantity", true), C("inStock", "In store"), N("unitCost", "Unit cost"), C("amount", "Amount")),
+                C("totalAmount", "Total amount"), Remarks,
+            }),
+        new("maintenance.downtime_register", "Machine Downtime & PM Register", DocumentCategories.Maintenance,
+            "Machine stoppages of a period from the approved breakdown records, by cause and by machine, with parts cost; and every preventive maintenance task with its next due date as of the period's last day (overdue and due soon first).",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Range, Generated: true,
+            Keywords: new[] { "downtime register", "breakdown register", "machine downtime", "pm status" },
+            Fields: new[]
+            {
+                C("breakdowns", "Breakdowns", FieldKind.Integer), C("downtimeMinutes", "Downtime (min)"), C("partsCost", "Parts cost"),
+                C("pmOverdue", "PM overdue", FieldKind.Integer), C("pmDueSoon", "PM due within a week", FieldKind.Integer),
+                GTbl("byCause", "Stoppages by cause", CT("cause", "Cause"), C("breakdowns", "Breakdowns", FieldKind.Integer), C("minutes", "Minutes")),
+                GTbl("byMachine", "By machine", CT("machine", "Machine"), CT("machineType", "Type"), C("breakdowns", "Breakdowns", FieldKind.Integer),
+                    C("minutes", "Minutes"), C("partsCost", "Parts cost")),
+                GTbl("pm", "Preventive maintenance", CT("machine", "Machine"), CT("task", "Task"), CT("frequency", "Every"), CT("lastDone", "Last done"),
+                    CT("nextDue", "Next due"), C("daysLeft", "Days left", FieldKind.Integer), CT("status", "Status"), CT("plan", "Plan")),
+                Remarks,
             }),
     };
 

@@ -276,7 +276,8 @@ public sealed class DocumentService : IDocumentService
         "qc.aql" => ("inspectionDate", null), "qc.capa" => ("dueDate", null),
         "compliance.audit" => ("auditDate", null), "compliance.safety" => ("inspectionDate", null), "compliance.training" => ("trainingDate", null),
         "commercial.invoice" => ("invoiceDate", null), "commercial.shipment" => ("etd", null),
-        "devices.maintenance" => ("maintenanceDate", null), "merch.po" => ("deliveryDate", null), "merch.order_sheet" => ("deliveryDate", null),
+        "maintenance.record" => ("maintenanceDate", null), "maintenance.pm_plan" => ("effectiveFrom", null), "maintenance.spare_requisition" => ("requestedOn", null),
+        "merch.po" => ("deliveryDate", null), "merch.order_sheet" => ("deliveryDate", null),
         "procurement.supplier_po" => ("poDate", null), "procurement.booking" => ("bookedOn", null), "procurement.pi" => ("piDate", null),
         "accounts.supplier_bill" => ("billDate", null), "accounts.payment_voucher" => ("voucherDate", null),
         "compliance.license" => ("issuedOn", "expiresOn"), "store.gate_pass" => ("passDate", null),
@@ -939,9 +940,9 @@ public sealed class DocumentService : IDocumentService
         if (factory is null) return AccessResult<DocLookupResult>.NotFound("factory_not_found", "No factory in your scope.");
         var allowed = lookup switch
         {
-            "item" => caller.HasAny(Permissions.InventoryView, Permissions.DocCatStore, Permissions.DocumentsControl),
+            "item" => caller.HasAny(Permissions.InventoryView, Permissions.DocCatStore, Permissions.DocCatMaintenance, Permissions.DocumentsControl),
             "worker" => caller.HasAny(Permissions.WorkersView, Permissions.DocCatHr, Permissions.DocCatCompliance, Permissions.DocCatAccounts, Permissions.DocumentsControl),
-            "machine" => caller.HasAny(Permissions.DevicesView, Permissions.DocCatDevices, Permissions.DocumentsControl),
+            "machine" => caller.HasAny(Permissions.DevicesView, Permissions.DocCatMaintenance, Permissions.DocumentsControl),
             "merch_order" => caller.HasAny(Permissions.MerchandisingView, Permissions.DocCatMerchandising, Permissions.DocCatCommercial, Permissions.DocCatQuality, Permissions.DocumentsControl),
             "document" => true,
             _ => false,

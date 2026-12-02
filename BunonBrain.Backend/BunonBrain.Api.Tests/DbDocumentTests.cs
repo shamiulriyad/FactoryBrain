@@ -414,6 +414,104 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Maintenance_records_breakdowns_plans_preventive_work_and_reminds_before_it_is_due()
+    {
+        var (f, _) = await NewFactory();
+        var maint = await NewPerson(R.MaintenanceOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var devices = await NewPerson(R.DeviceAdmin, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var machine = $"M-{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+        await Db(async db => { db.Machines.Add(new Machine { FactoryId = f, Code = machine, MachineType = "Single needle lockstitch", Brand = "Juki" }); await db.SaveChangesAsync(); });
+
+        async Task<Reply> Create(string type, object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", maint.Token, new { factoryId = f, typeCode = type, mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+        async Task Approve(Reply r)
+        {
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", maint.Token, new { }));
+            Is(HttpStatusCode.Forbidden, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", maint.Token, new { }));
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+        }
+
+        // A breakdown needs its cause and downtime; the machine details come from the register.
+        var incomplete = await Create("maintenance.record", new { machineCode = machine.ToLowerInvariant(), maintenanceType = "BREAKDOWN", maintenanceDate = Iso(today),
+            technician = "Mechanic Selim", problem = "Thread breaking", actionTaken = "Replaced the hook" });
+        var missing = incomplete.Body.GetProperty("checks").GetProperty("missing").EnumerateArray().Select(m => m.GetProperty("field").GetString()).ToList();
+        Assert.Contains("breakdownCause", missing);
+        Assert.Contains("downtimeMinutes", missing);
+        Assert.Equal("Single needle lockstitch", incomplete.Body.GetProperty("data").GetProperty("machineType").GetString());
+        Assert.Equal("maintenance", incomplete.Body.GetProperty("document").GetProperty("category").GetString());
+        var breakdown = await Create("maintenance.record", new { machineCode = machine, maintenanceType = "BREAKDOWN", maintenanceDate = Iso(today), breakdownCause = "MECHANICAL",
+            downtimeMinutes = 45, technician = "Mechanic Selim", problem = "Thread breaking", actionTaken = "Replaced the hook",
+            parts = new[] { new { part = "Rotary hook", quantity = 1, cost = 850 } } });
+        Assert.Equal(850m, breakdown.Body.GetProperty("data").GetProperty("partsCost").GetDecimal());
+        await Approve(breakdown);
+
+        // The IT / device administrator no longer sees maintenance documents.
+        Is(HttpStatusCode.NotFound, await Send(HttpMethod.Get, $"/api/documents/{Id(breakdown)}", devices.Token));
+
+        // A plan: unknown machines and the same task twice are refused.
+        var bad = await Create("maintenance.pm_plan", new { planNo = $"PM-{Guid.NewGuid():N}"[..12], effectiveFrom = Iso(today.AddDays(-60)),
+            tasks = new[] { new { machineCode = "M-NOWHERE", task = "Oil", frequency = "MONTHLY" }, new { machineCode = machine, task = "Oil", frequency = "MONTHLY" },
+                            new { machineCode = machine, task = "oil", frequency = "WEEKLY" } } });
+        Assert.Contains("unknown_machine", Codes(bad, "errors"));
+        Assert.Contains("duplicate_task", Codes(bad, "errors"));
+
+        // Oiling was last done 40 days ago (monthly: overdue); the belt check is yearly and due within a week.
+        var plan = await Create("maintenance.pm_plan", new { planNo = $"PM-{Guid.NewGuid():N}"[..12], effectiveFrom = Iso(today.AddDays(-60)), responsible = "Maintenance in-charge",
+            tasks = new[] { new { machineCode = machine, task = "Oil and clean", frequency = "MONTHLY", lastDoneOn = Iso(today.AddDays(-40)) },
+                            new { machineCode = machine, task = "Belt check", frequency = "YEARLY", lastDoneOn = Iso(today.AddDays(-360)) } } });
+        var oilDue = today.AddDays(-40).AddMonths(1);
+        Assert.Equal(Iso(oilDue), plan.Body.GetProperty("data").GetProperty("tasks")[0].GetProperty("nextDueOn").GetString());
+        Assert.Contains("pm_overdue", Codes(plan, "warnings"));
+        await Approve(plan);
+
+        // Reminders go to maintenance once per task, due date and step.
+        await Db(async db =>
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                using var scope = Api.Services.CreateScope();
+                var sp = scope.ServiceProvider;
+                await BunonBrain.Infrastructure.Documents.DocumentAutomationWorker.MaintenanceRemindersAsync(
+                    sp.GetRequiredService<BunonBrainDbContext>(), sp.GetRequiredService<BunonBrain.Infrastructure.Documents.DocumentNotifier>(), f, today, default);
+            }
+            var key = BunonBrain.Application.Documents.MaintenancePlan.TaskKey(machine, "Oil and clean");
+            Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == maint.Id && n.DedupKey == $"pm:{f}:{key}:{oilDue:yyyyMMdd}:overdue"));
+            Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == maint.Id && n.Kind == "maintenance.due" && n.DedupKey!.EndsWith(":due")));
+            Assert.Equal(0, await db.UserNotifications.CountAsync(n => n.UserId == devices.Id && n.Kind == "maintenance.due"));
+        });
+
+        // The oiling is done today (the task name in any case): the register moves its due date a month on.
+        var oiled = await Create("maintenance.record", new { machineCode = machine, maintenanceType = "PREVENTIVE", maintenanceDate = Iso(today), pmTask = "OIL AND CLEAN",
+            technician = "Mechanic Selim", actionTaken = "Oiled and cleaned" });
+        await Approve(oiled);
+        var register = await Send(HttpMethod.Post, "/api/documents", maint.Token, new { factoryId = f, typeCode = "maintenance.downtime_register", periodFrom = Iso(today.AddDays(-6)), periodTo = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var data = register.Body.GetProperty("data");
+        Assert.Equal(1, data.GetProperty("breakdowns").GetInt32());
+        Assert.Equal(45m, data.GetProperty("downtimeMinutes").GetDecimal());
+        Assert.Equal("MECHANICAL", data.GetProperty("byCause")[0].GetProperty("cause").GetString());
+        Assert.Equal(0, data.GetProperty("pmOverdue").GetInt32());
+        Assert.Equal(1, data.GetProperty("pmDueSoon").GetInt32());
+        var oil = data.GetProperty("pm").EnumerateArray().Single(r => r.GetProperty("task").GetString() == "Oil and clean");
+        Assert.Equal(Iso(today.AddMonths(1)), oil.GetProperty("nextDue").GetString());
+        Assert.Equal("OK", oil.GetProperty("status").GetString());
+
+        // Spare parts: a breakdown request needs its machine; parts the store doesn't hold have to be bought.
+        var spares = await Create("maintenance.spare_requisition", new { reqNo = $"SR-{Guid.NewGuid():N}"[..12], requestedOn = Iso(today), purpose = "BREAKDOWN",
+            items = new[] { new { itemCode = "SP-HOOK-NONE", description = "Rotary hook", unit = "pcs", quantity = 2, unitCost = 850 } } });
+        Assert.Contains(spares.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "machineCode");
+        Assert.Contains("not_in_store", Codes(spares, "warnings"));
+        Assert.Equal(1700m, spares.Body.GetProperty("data").GetProperty("totalAmount").GetDecimal());
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

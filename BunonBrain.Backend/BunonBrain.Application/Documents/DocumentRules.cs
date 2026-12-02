@@ -377,10 +377,37 @@ public static class DocumentRules
                 Set(d, "totalNetKg", net, 2); Set(d, "totalGrossKg", gross, 2);
                 break;
             }
-            case "devices.maintenance":
+            case "maintenance.record":
             {
                 var rows = DocJson.Rows(d, "parts").OfType<JsonObject>().ToList();
                 Set(d, "partsCost", rows.Count == 0 ? null : rows.Sum(r => D(r["cost"]) ?? 0), 2);
+                break;
+            }
+            case "maintenance.pm_plan":
+            {
+                var rows = DocJson.Rows(d, "tasks").OfType<JsonObject>().ToList();
+                var from = DocJson.Date(d["effectiveFrom"]);
+                foreach (var r in rows)
+                {
+                    // Never done: due from the day the plan starts.
+                    var due = DocJson.Date(r["lastDoneOn"]) is { } done ? MaintenancePlan.NextDue(done, DocJson.Str(r["frequency"])) : from;
+                    if (due is { } x) r["nextDueOn"] = x.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); else r.Remove("nextDueOn");
+                }
+                Set(d, "taskCount", rows.Count, 0);
+                var machines = rows.Select(r => DocJson.Str(r["machineCode"])?.ToUpperInvariant()).Where(x => x is not null).Distinct().Count();
+                Set(d, "machineCount", machines, 0);
+                break;
+            }
+            case "maintenance.spare_requisition":
+            {
+                decimal total = 0; var any = false;
+                foreach (var r in DocJson.Rows(d, "items").OfType<JsonObject>())
+                {
+                    var amt = D(r["quantity"]) is { } q && D(r["unitCost"]) is { } u ? q * u : (decimal?)null;
+                    Set(r, "amount", amt, 2);
+                    if (amt is { } a) { total += a; any = true; }
+                }
+                Set(d, "totalAmount", any ? total : null, 2);
                 break;
             }
         }
@@ -762,9 +789,50 @@ public static class DocumentRules
             case "commercial.shipment":
                 if (DocJson.Date(d["etd"]) is { } etd && DocJson.Date(d["eta"]) is { } eta && eta < etd) c.Error("eta", "date_order", "ETA can't be before ETD.");
                 break;
-            case "devices.maintenance":
-                if (S(d["maintenanceType"]) == "BREAKDOWN" && S(d["problem"]) is null) c.Miss("problem", "Problem", "A breakdown needs the problem description.");
+            case "maintenance.record":
+            {
+                if (S(d["maintenanceType"]) == "BREAKDOWN")
+                {
+                    if (S(d["problem"]) is null) c.Miss("problem", "Problem", "A breakdown needs the problem description.");
+                    if (S(d["breakdownCause"]) is null) c.Miss("breakdownCause", "Cause of the stoppage", "A breakdown needs the cause of the stoppage (it feeds the downtime register).");
+                    if (D(d["downtimeMinutes"]) is null) c.Miss("downtimeMinutes", "Downtime (min)", "A breakdown needs the minutes the machine was stopped.");
+                }
+                else if (S(d["breakdownCause"]) is not null) c.Warn("breakdownCause", "cause_without_breakdown", "A stoppage cause is only counted for breakdowns.");
+                if (D(d["downtimeMinutes"]) is { } dm && dm < 0) c.Error("downtimeMinutes", "negative_downtime", "Downtime can't be negative.");
+                if (DocJson.Date(d["maintenanceDate"]) is { } md && md > today) c.Error("maintenanceDate", "future_date", "Record maintenance after it is done: the date can't be in the future.");
+                if (DocJson.Date(d["maintenanceDate"]) is { } m2 && DocJson.Date(d["nextDueDate"]) is { } nd && nd <= m2) c.Error("nextDueDate", "date_order", "Next due must be after the maintenance date.");
+                var parts = DocJson.Rows(d, "parts").OfType<JsonObject>().ToList();
+                for (var i = 0; i < parts.Count; i++)
+                    if (D(parts[i]["quantity"]) is { } q && q <= 0) c.Error($"parts[{i}].quantity", "zero_quantity", $"Part {i + 1}: quantity must be more than zero.");
                 break;
+            }
+            case "maintenance.pm_plan":
+            {
+                var rows = DocJson.Rows(d, "tasks").OfType<JsonObject>().ToList();
+                var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (DocJson.Date(rows[i]["lastDoneOn"]) is { } done && done > today)
+                        c.Error($"tasks[{i}].lastDoneOn", "future_date", $"Task {i + 1}: last done can't be in the future.");
+                    else if (DocJson.Date(rows[i]["nextDueOn"]) is { } due && due < today)
+                        c.Warn($"tasks[{i}].nextDueOn", "pm_overdue", $"Task {i + 1}: {S(rows[i]["task"])} on {S(rows[i]["machineCode"])} was due on {due:yyyy-MM-dd}.");
+                    if (S(rows[i]["machineCode"]) is not { } m || S(rows[i]["task"]) is not { } t) continue;
+                    var key = MaintenancePlan.TaskKey(m, t);
+                    if (seen.TryGetValue(key, out var first)) c.Error($"tasks[{i}].task", "duplicate_task", $"Tasks {first + 1} and {i + 1} are the same task on {m}.");
+                    else seen[key] = i;
+                }
+                break;
+            }
+            case "maintenance.spare_requisition":
+            {
+                var rows = DocJson.Rows(d, "items").OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                    if (D(rows[i]["quantity"]) is { } q && q <= 0) c.Error($"items[{i}].quantity", "zero_quantity", $"Row {i + 1}: quantity must be more than zero.");
+                DuplicateCodes(rows, "items", "itemCode", c, error: false);
+                if (DocJson.Date(d["requestedOn"]) is { } on && on > today) c.Error("requestedOn", "future_date", "Requested on can't be in the future.");
+                if (S(d["purpose"]) == "BREAKDOWN" && S(d["machineCode"]) is null) c.Miss("machineCode", "Machine", "Parts for a breakdown need the machine they are for.");
+                break;
+            }
         }
     }
 

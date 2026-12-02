@@ -199,6 +199,7 @@ public static class DemoIdentities
         [SystemRoles.PlanningOfficer] = "Tahmina Rahman",
         [SystemRoles.ProcurementOfficer] = "Mizanur Rahman",
         [SystemRoles.AccountsOfficer] = "Nasima Khatun",
+        [SystemRoles.MaintenanceOfficer] = "Jahangir Alam",
     };
 
     public static IReadOnlyList<DemoIdentity> All { get; } = AccessCatalog.AllRoles

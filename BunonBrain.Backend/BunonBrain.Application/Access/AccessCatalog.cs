@@ -143,6 +143,7 @@ public static class Permissions
     public const string DocCatDevices       = "documents.cat.devices";
     public const string DocCatProcurement   = "documents.cat.procurement";
     public const string DocCatAccounts      = "documents.cat.accounts";
+    public const string DocCatMaintenance   = "documents.cat.maintenance";
 
     // Email inbox
     public const string InboxView   = "inbox.view";
@@ -189,6 +190,9 @@ public static class SystemRoles
     // Purchasing and finance (factory scope).
     public const string ProcurementOfficer = "ProcurementOfficer";
     public const string AccountsOfficer    = "AccountsOfficer";
+
+    // Engineering (factory scope).
+    public const string MaintenanceOfficer = "MaintenanceOfficer";
 }
 
 /// <summary>
@@ -295,9 +299,10 @@ public static class AccessCatalog
         P(Permissions.DocCatMerchandising,  "Documents", "Merchandising documents", "Purchase orders, order sheets, BOM, costing sheets and buyer instructions."),
         P(Permissions.DocCatCompliance,     "Documents", "Compliance documents", "Compliance audits, safety inspections and training records."),
         P(Permissions.DocCatCommercial,     "Documents", "Commercial documents", "Commercial invoices, packing lists and shipment documents."),
-        P(Permissions.DocCatDevices,        "Documents", "Device documents", "Device log reports and maintenance records."),
+        P(Permissions.DocCatDevices,        "Documents", "Device documents", "Device log reports (heartbeats, errors and offline periods)."),
         P(Permissions.DocCatProcurement,    "Documents", "Procurement documents", "Supplier purchase orders, fabric / trims bookings and proforma invoices."),
         P(Permissions.DocCatAccounts,       "Documents", "Accounts documents", "Supplier bills, payment vouchers and salary sheets."),
+        P(Permissions.DocCatMaintenance,    "Documents", "Maintenance documents", "Machine maintenance and breakdown records, preventive maintenance plans, spare parts requisitions and the machine downtime register."),
 
         P(Permissions.InboxView,   "Inbox", "Read the factory inbox", "Emails read from the factory mailboxes and their attachments; turn an attachment into a draft document (with your own document rights) or dismiss a message."),
         P(Permissions.InboxManage, "Inbox", "Manage mailboxes", "Connect factory mailboxes (IMAP, read-only), test them and read them now."),
@@ -317,7 +322,7 @@ public static class AccessCatalog
     public static readonly string[] DocumentCategoryPermissions =
     {
         Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-        Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts,
+        Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance,
     };
 
     private static readonly string[] SuperOnly = { SystemRoles.SuperAdmin };
@@ -356,7 +361,7 @@ public static class AccessCatalog
                 // Reviews and approves factory reports and important documents of every department.
                 Permissions.DocumentsView, Permissions.DocumentsReview, Permissions.DocumentsApprove, Permissions.DocumentsApproveHigh, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance,
                 Permissions.InventoryView,
             }),
 
@@ -409,7 +414,7 @@ public static class AccessCatalog
                 Permissions.LinesView,
                 Permissions.DevicesView, Permissions.DevicesManage, Permissions.DevicesLogsView, Permissions.DevicesSimulate,
                 Permissions.CamerasView, Permissions.CamerasManage, Permissions.MonitoringEventsIngest, Permissions.NotificationsView,
-                // Device logs, maintenance records and system-generated logs.
+                // Device logs and system-generated logs (machine maintenance belongs to the Maintenance Officer).
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatDevices,
             }),
 
@@ -427,7 +432,7 @@ public static class AccessCatalog
                 Permissions.FactoriesView, Permissions.LinesView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocumentsReview, Permissions.DocumentsControl, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance,
                 Permissions.InventoryView, Permissions.NotificationsView, Permissions.InboxView,
             }),
 
@@ -490,7 +495,7 @@ public static class AccessCatalog
                 // Reads the documents of every department and the status board; prepares, reviews and approves none.
                 Permissions.DocumentsView, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
-                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts,
+                Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance,
             }),
 
         new RoleDefinition(SystemRoles.PlanningOfficer, "IE / Planning Officer",
@@ -524,6 +529,15 @@ public static class AccessCatalog
                 Permissions.ReportsView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatAccounts,
                 Permissions.NotificationsView, Permissions.InboxView,
+            }),
+
+        new RoleDefinition(SystemRoles.MaintenanceOfficer, "Maintenance Officer",
+            "Keeps the machines running: breakdown and maintenance records with the cause of each stoppage, preventive maintenance plans with due-date reminders, spare parts requisitions checked against store stock, and the machine downtime register. Reads machine health and production; approves nothing.",
+            RoleScope.Factory, 40, AdminTier, new[]
+            {
+                Permissions.LinesView, Permissions.DevicesView, Permissions.ProductionView, Permissions.InventoryView,
+                Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatMaintenance,
+                Permissions.NotificationsView,
             }),
     };
 

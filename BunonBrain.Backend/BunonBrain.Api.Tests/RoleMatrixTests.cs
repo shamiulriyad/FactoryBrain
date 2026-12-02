@@ -26,7 +26,7 @@ public sealed class RoleMatrixTests
         Assert.Equal(
             new[] { R.SuperAdmin, R.FactoryAdmin, R.FactoryManager, R.ProductionSupervisor, R.MonitoringOperator, R.HrOfficer, R.DeviceAdmin, R.Worker,
                     R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
-                    R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer }.OrderBy(x => x),
+                    R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer }.OrderBy(x => x),
             AccessCatalog.AllRoles.Select(r => r.Id).OrderBy(x => x));
         Assert.All(AccessCatalog.AllRoles, r => Assert.All(r.Permissions, p => Assert.NotNull(AccessCatalog.Permission(p))));
     }
@@ -142,11 +142,12 @@ public sealed class RoleMatrixTests
         Assert.Equal(new[] { P.DocCatProduction }, Cats(R.PlanningOfficer));
         Assert.Equal(new[] { P.DocCatProcurement }, Cats(R.ProcurementOfficer));
         Assert.Equal(new[] { P.DocCatAccounts }, Cats(R.AccountsOfficer));
+        Assert.Equal(new[] { P.DocCatMaintenance }, Cats(R.MaintenanceOfficer));
 
         // Approval stays with management: preparers and the document controller can't approve.
         foreach (var role in new[] { R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
                                      R.ProductionSupervisor, R.HrOfficer, R.DeviceAdmin, R.MonitoringOperator, R.Worker,
-                                     R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer })
+                                     R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer })
         {
             Assert.DoesNotContain(P.DocumentsApprove, PermsOf(role));
             Assert.DoesNotContain(P.DocumentsApproveHigh, PermsOf(role));
@@ -192,6 +193,19 @@ public sealed class RoleMatrixTests
     }
 
     [Fact]
+    public void The_maintenance_officer_keeps_machine_maintenance_and_the_device_administrator_no_longer_does()
+    {
+        var perms = PermsOf(R.MaintenanceOfficer);
+        Assert.Equal(RoleScope.Factory, AccessCatalog.Role(R.MaintenanceOfficer)!.Scope);
+        foreach (var work in new[] { P.DocumentsView, P.DocumentsCreate, P.DocCatMaintenance, P.DevicesView, P.ProductionView, P.InventoryView })
+            Assert.Contains(work, perms);
+        // Reads machine health but doesn't configure devices, move stock or decide anything.
+        foreach (var other in new[] { P.DevicesManage, P.DevicesSimulate, P.InventoryManage, P.ProductionManage, P.DocumentsReview, P.ApprovalsDecide, P.WorkersView })
+            Assert.DoesNotContain(other, perms);
+        Assert.DoesNotContain(P.DocCatMaintenance, PermsOf(R.DeviceAdmin));
+    }
+
+    [Fact]
     public void Super_admin_grants_every_role_factory_admin_grants_only_lower_roles_and_nobody_else_grants_anything()
     {
         string[] Grantable(string role) => AccessCatalog.GrantableBy(new[] { role }, PermsOf(role).ToArray()).OrderBy(x => x).ToArray();
@@ -199,7 +213,7 @@ public sealed class RoleMatrixTests
         Assert.Equal(AccessCatalog.AllRoles.Select(r => r.Id).OrderBy(x => x), Grantable(R.SuperAdmin));
         var lower = new[] { R.FactoryManager, R.ProductionSupervisor, R.MonitoringOperator, R.HrOfficer, R.DeviceAdmin, R.Worker,
             R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
-            R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer };
+            R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer };
         Assert.Equal(lower.OrderBy(x => x), Grantable(R.FactoryAdmin));
         foreach (var role in lower)
             Assert.Empty(Grantable(role));

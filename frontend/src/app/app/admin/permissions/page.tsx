@@ -43,7 +43,8 @@ const SHORT: Record<string, string> = {
   ManagementViewer: "Mgmt view",
   PlanningOfficer: "IE / Plan",
   ProcurementOfficer: "Purch.",
-  AccountsOfficer: "Accts"
+  AccountsOfficer: "Accts",
+  MaintenanceOfficer: "Maint."
 };
 
 function Matrix() {

@@ -245,7 +245,7 @@ public sealed class DocumentEnricher
                 }
                 break;
             }
-            case "devices.maintenance":
+            case "maintenance.record":
             {
                 var code = DocJson.Str(d["machineCode"])?.ToUpperInvariant();
                 var m = code is null ? null : await _db.Machines.AsNoTracking().FirstOrDefaultAsync(x => x.FactoryId == doc.FactoryId && x.Code == code, ct);
@@ -255,6 +255,53 @@ public sealed class DocumentEnricher
                 if (m.MachineType is not null) d["machineType"] = m.MachineType; else d.Remove("machineType");
                 if (m.Brand is not null) d["brand"] = m.Brand; else d.Remove("brand");
                 if (m.SerialNumber is not null) d["serialNumber"] = m.SerialNumber; else d.Remove("serialNumber");
+                break;
+            }
+            case "maintenance.pm_plan":
+            {
+                var rows = DocJson.Rows(d, "tasks").OfType<JsonObject>().ToList();
+                var codes = rows.Select(r => DocJson.Str(r["machineCode"])?.ToUpperInvariant()).Where(x => x is not null).Distinct().ToList();
+                var machines = await _db.Machines.AsNoTracking().Where(x => x.FactoryId == doc.FactoryId && codes.Contains(x.Code)).ToDictionaryAsync(x => x.Code, ct);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (DocJson.Str(rows[i]["machineCode"])?.ToUpperInvariant() is not { } code) continue;
+                    if (!machines.TryGetValue(code, out var m)) { rows[i].Remove("machineType"); c.Error($"tasks[{i}].machineCode", "unknown_machine", $"Task {i + 1}: no machine {code} in this factory."); continue; }
+                    rows[i]["machineCode"] = m.Code;
+                    if (m.MachineType is not null) rows[i]["machineType"] = m.MachineType; else rows[i].Remove("machineType");
+                }
+                break;
+            }
+            case "maintenance.spare_requisition":
+            {
+                var code = DocJson.Str(d["machineCode"])?.ToUpperInvariant();
+                var m = code is null ? null : await _db.Machines.AsNoTracking().FirstOrDefaultAsync(x => x.FactoryId == doc.FactoryId && x.Code == code, ct);
+                if (code is not null && m is null) c.Error("machineCode", "unknown_machine", "No machine with this asset tag in this factory.");
+                if (m is not null) { d["machineCode"] = m.Code; if (m.MachineType is not null) d["machineType"] = m.MachineType; else d.Remove("machineType"); }
+                else d.Remove("machineType");
+                var rows = DocJson.Rows(d, "items").OfType<JsonObject>().ToList();
+                var codes = rows.Select(r => DocJson.Str(r["itemCode"])?.ToUpperInvariant()).Where(x => x is not null).Distinct().ToList();
+                var items = await _db.InventoryItems.AsNoTracking().Where(i => i.FactoryId == doc.FactoryId && codes.Contains(i.CodeKey)).ToDictionaryAsync(i => i.CodeKey, ct);
+                var balances = await BalancesAsync(doc.FactoryId, items.Values.Select(i => i.Id).ToList(), ct);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    rows[i].Remove("inStock");
+                    if (DocJson.Str(rows[i]["itemCode"])?.ToUpperInvariant() is not { } ic)
+                    {
+                        c.Warn($"items[{i}].itemCode", "no_item_code", $"Row {i + 1}: without a store item code the store stock can't be checked.");
+                        continue;
+                    }
+                    if (!items.TryGetValue(ic, out var it))
+                    {
+                        c.Warn($"items[{i}].itemCode", "not_in_store", $"Row {i + 1}: the store holds no item {ic}; it has to be bought.");
+                        continue;
+                    }
+                    var bal = balances.GetValueOrDefault(it.Id.ToString());
+                    rows[i]["itemCode"] = it.Code; rows[i]["inStock"] = bal;
+                    if (DocJson.Str(rows[i]["unit"]) is { } unit && !string.Equals(unit, it.Unit, StringComparison.OrdinalIgnoreCase))
+                        c.Error($"items[{i}].unit", "unit_mismatch", $"Row {i + 1}: {it.Code} is kept in {it.Unit}, not {unit}.");
+                    if (DocJson.Dec(rows[i]["quantity"]) is { } q && q > bal)
+                        c.Warn($"items[{i}].quantity", "exceeds_stock", $"Row {i + 1}: {q} asked, {bal} {it.Unit} of {it.Code} in store; the rest has to be bought.");
+                }
                 break;
             }
             case "commercial.invoice":

@@ -617,6 +617,47 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Fabric_is_scored_with_the_four_point_system_per_roll_and_per_lot()
+    {
+        var (f, _) = await NewFactory();
+        var qc = await NewPerson(R.QcOfficer, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        // Roll 1: 100 yd × 60 in, 5 × 1 pt + 2 × 4 pt = 13 points → 13 × 3600 / 6000 = 7.8.
+        // Roll 2: 50 yd × 58 in (ticket 60), 10 × 4 pt = 40 points → 40 × 3600 / 2900 = 49.7 (fails 40).
+        var r = await Send(HttpMethod.Post, "/api/documents", qc.Token, new
+        {
+            factoryId = f, typeCode = "qc.fabric_inspection", mode = "form",
+            data = new
+            {
+                reportNo = $"FI-{Guid.NewGuid():N}"[..12], inspectionDate = Iso(today), supplier = "ABC Textiles", fabric = "Single jersey 160 GSM", color = "Navy",
+                rollsReceived = 30, inspector = "QC Shirin",
+                rolls = new object[]
+                {
+                    new { rollNumber = "R-1", ticketLengthYd = 100, actualLengthYd = 100, ticketWidthIn = 60, cuttableWidthIn = 60, points1 = 5, points4 = 2 },
+                    new { rollNumber = "R-2", ticketLengthYd = 52, actualLengthYd = 50, ticketWidthIn = 60, cuttableWidthIn = 58, points4 = 10 },
+                },
+            },
+        });
+        Is(HttpStatusCode.Created, r);
+        var data = r.Body.GetProperty("data");
+        var rolls = data.GetProperty("rolls");
+        Assert.Equal(13, rolls[0].GetProperty("points").GetInt32());
+        Assert.Equal(7.8m, rolls[0].GetProperty("pointsPer100").GetDecimal());
+        Assert.Equal("PASS", rolls[0].GetProperty("result").GetString());
+        Assert.Equal(49.7m, rolls[1].GetProperty("pointsPer100").GetDecimal());
+        Assert.Equal("FAIL", rolls[1].GetProperty("result").GetString());
+        // Lot: 53 points over 6000 + 2900 sq in·yd → 21.4, passes with a failed roll; 2 of 30 rolls is under 10 %.
+        Assert.Equal(21.4m, data.GetProperty("averagePer100").GetDecimal());
+        Assert.Equal("PASS (rolls failed)", data.GetProperty("lotResult").GetString());
+        Assert.Equal(1, data.GetProperty("rollsFailed").GetInt32());
+        var warnings = Codes(r, "warnings");
+        foreach (var code in new[] { "roll_failed", "short_length", "short_width", "sample_too_small" }) Assert.Contains(code, warnings);
+        Assert.DoesNotContain("lot_failed", warnings);
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

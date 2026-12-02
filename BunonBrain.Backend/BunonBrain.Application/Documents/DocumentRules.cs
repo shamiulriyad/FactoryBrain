@@ -398,6 +398,32 @@ public static class DocumentRules
                 Set(d, "machineCount", machines, 0);
                 break;
             }
+            case "qc.fabric_inspection":
+            {
+                var limit = FabricInspection.Limit(D(d["acceptLimit"]));
+                int count = 0, failed = 0, points = 0; decimal yards = 0, area = 0;
+                foreach (var r in DocJson.Rows(d, "rolls").OfType<JsonObject>())
+                {
+                    count++;
+                    var p = (int)((D(r["points1"]) ?? 0) + 2 * (D(r["points2"]) ?? 0) + 3 * (D(r["points3"]) ?? 0) + 4 * (D(r["points4"]) ?? 0));
+                    Set(r, "points", p, 0);
+                    points += p;
+                    var per = FabricInspection.Per100(p, D(r["actualLengthYd"]), D(r["cuttableWidthIn"]));
+                    Set(r, "pointsPer100", per, 1);
+                    if (per is { } x) { r["result"] = x > limit ? "FAIL" : "PASS"; if (x > limit) failed++; } else r.Remove("result");
+                    if (D(r["actualLengthYd"]) is > 0 and { } len && D(r["cuttableWidthIn"]) is > 0 and { } w) { yards += len; area += len * w; }
+                }
+                Set(d, "rollsInspected", count, 0);
+                Set(d, "rollsFailed", count > 0 ? failed : null, 0);
+                Set(d, "inspectedYards", count > 0 ? yards : null, 2);
+                Set(d, "totalPoints", count > 0 ? points : null, 0);
+                // Lot average weighted by area: all points over all inspected square yards.
+                decimal? avg = area > 0 ? points * 3600m / area : null;
+                Set(d, "averagePer100", avg, 1);
+                Set(d, "inspectedPct", D(d["rollsReceived"]) is > 0 and { } rec ? count * 100m / rec : null, 1);
+                if (avg is { } a) d["lotResult"] = a > limit ? "FAIL" : failed > 0 ? "PASS (rolls failed)" : "PASS"; else d.Remove("lotResult");
+                break;
+            }
             case "security.gate_log":
                 Set(d, "movementCount", DocJson.Rows(d, "movements").Count, 0);
                 break;
@@ -831,6 +857,32 @@ public static class DocumentRules
                     if (seen.TryGetValue(key, out var first)) c.Error($"tasks[{i}].task", "duplicate_task", $"Tasks {first + 1} and {i + 1} are the same task on {m}.");
                     else seen[key] = i;
                 }
+                break;
+            }
+            case "qc.fabric_inspection":
+            {
+                var rows = DocJson.Rows(d, "rolls").OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var r = rows[i];
+                    foreach (var k in new[] { "points1", "points2", "points3", "points4" })
+                        if (D(r[k]) is < 0) c.Error($"rolls[{i}].{k}", "negative_count", $"Roll row {i + 1}: a defect count can't be negative.");
+                    if (D(r["actualLengthYd"]) is <= 0) c.Error($"rolls[{i}].actualLengthYd", "zero_length", $"Roll row {i + 1}: the inspected length must be more than zero.");
+                    if (D(r["cuttableWidthIn"]) is <= 0) c.Error($"rolls[{i}].cuttableWidthIn", "zero_width", $"Roll row {i + 1}: the cuttable width must be more than zero.");
+                    if (D(r["actualLengthYd"]) is { } len && D(r["ticketLengthYd"]) is { } tl && len < tl)
+                        c.Warn($"rolls[{i}].actualLengthYd", "short_length", $"Roll {S(r["rollNumber"]) ?? (i + 1).ToString(CultureInfo.InvariantCulture)}: {len} yd measured, the ticket says {tl} yd.");
+                    if (D(r["cuttableWidthIn"]) is { } w && D(r["ticketWidthIn"]) is { } tw && w < tw)
+                        c.Warn($"rolls[{i}].cuttableWidthIn", "short_width", $"Roll {S(r["rollNumber"]) ?? (i + 1).ToString(CultureInfo.InvariantCulture)}: cuttable width {w} in, the ticket says {tw} in.");
+                    if (S(r["result"]) == "FAIL")
+                        c.Warn($"rolls[{i}].pointsPer100", "roll_failed", $"Roll {S(r["rollNumber"]) ?? (i + 1).ToString(CultureInfo.InvariantCulture)}: {D(r["pointsPer100"])} points / 100 sq yd is above the limit.");
+                }
+                DuplicateCodes(rows, "rolls", "rollNumber", c, error: true);
+                if (D(d["acceptLimit"]) is <= 0) c.Error("acceptLimit", "limit_range", "The acceptance limit must be more than zero.");
+                if (DocJson.Date(d["inspectionDate"]) is { } on && on > today) c.Error("inspectionDate", "future_date", "The inspection date can't be in the future.");
+                if (D(d["rollsReceived"]) is { } rec && rows.Count > rec) c.Error("rollsReceived", "more_rolls_than_received", $"{rows.Count} rolls inspected but only {rec} received.");
+                if (D(d["inspectedPct"]) is { } pct && pct < FabricInspection.MinSamplePct)
+                    c.Warn("rollsReceived", "sample_too_small", $"Only {pct} % of the rolls were inspected; inspect at least {FabricInspection.MinSamplePct} %.");
+                if (S(d["lotResult"]) == "FAIL") c.Warn("averagePer100", "lot_failed", $"The lot averages {D(d["averagePer100"])} points / 100 sq yd, above the limit of {FabricInspection.Limit(D(d["acceptLimit"]))}.");
                 break;
             }
             case "security.gate_log":

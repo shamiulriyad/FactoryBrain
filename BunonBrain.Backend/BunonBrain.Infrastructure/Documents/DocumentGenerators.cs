@@ -56,6 +56,8 @@ public sealed class DocumentGenerators
             "compliance.expiry_register" => await ExpiryRegisterAsync(factoryId, to, ct),
             "store.gate_register" => await GateRegisterAsync(factoryId, to, ct),
             "commercial.lc_position" => await LcPositionAsync(factoryId, to, ct),
+            "merch.sample_status" => await SampleStatusAsync(factoryId, to, ct),
+            "maintenance.downtime_register" => await MaintenanceRegisterAsync(factoryId, from, to, ct),
             _ => throw new InvalidOperationException($"No generator for {type.Code}."),
         };
     }
@@ -472,6 +474,16 @@ public sealed class DocumentGenerators
     private async Task<GeneratedContent> GateRegisterAsync(Guid factoryId, DateOnly day, CancellationToken ct)
     {
         var passes = await ApprovedDataAsync(factoryId, "store.gate_pass", ct);
+        // The latest movement security logged for each pass (approved gate movement logs up to the day).
+        var atGate = new Dictionary<string, (DateOnly Day, string Text)>(StringComparer.Ordinal);
+        foreach (var (_, log, logDay) in (await _db.FactoryDocuments.AsNoTracking()
+                     .Where(x => x.FactoryId == factoryId && x.TypeCode == "security.gate_log" && x.Status == DocumentStatuses.Approved && x.PeriodFrom <= day)
+                     .Join(_db.FactoryDocumentVersions.AsNoTracking(), x => new { Id = x.Id, N = x.CurrentVersion }, v => new { Id = v.DocumentId, N = v.Number },
+                         (x, v) => new { x.Reference, v.DataJson, x.PeriodFrom }).ToListAsync(ct))
+                     .Select(x => (x.Reference, DocJson.Parse(x.DataJson), x.PeriodFrom ?? DateOnly.MinValue)))
+            foreach (var m in DocJson.Rows(log, "movements").OfType<JsonObject>())
+                if (DocJson.Str(m["passNo"])?.ToUpperInvariant() is { } no && (!atGate.TryGetValue(no, out var seen) || seen.Day <= logDay))
+                    atGate[no] = (logDay, $"{DocJson.Str(m["direction"])} {logDay:yyyy-MM-dd} {DocJson.Str(m["time"])} {DocJson.Str(m["check"])}".Trim());
         var arr = new JsonArray();
         int today = 0, outCount = 0, overdue = 0;
         foreach (var (reference, d) in passes.OrderBy(p => DocJson.Date(p.Data["passDate"]) ?? DateOnly.MinValue).ThenBy(p => DocJson.Str(p.Data["passNo"]), StringComparer.Ordinal))
@@ -496,12 +508,115 @@ public sealed class DocumentGenerators
                 ["passType"] = DocJson.Str(d["passType"]), ["party"] = DocJson.Str(d["party"]), ["purpose"] = DocJson.Str(d["purpose"]),
                 ["quantity"] = DocJson.Dec(d["totalQuantity"]), ["outstanding"] = returnable ? outstanding : null,
                 ["expectedReturnDate"] = back?.ToString("yyyy-MM-dd", Inv), ["status"] = status, ["document"] = reference,
+                ["gateChecked"] = DocJson.Str(d["passNo"])?.ToUpperInvariant() is { } pn && atGate.TryGetValue(pn, out var g) ? g.Text : null,
             });
         }
         var data = new JsonObject { ["passesToday"] = today, ["returnablesOut"] = outCount, ["overdue"] = overdue, ["rows"] = arr };
         var gaps = new List<DocumentIssue>();
         if (arr.Count == 0) gaps.Add(new DocumentIssue("rows", "no_gate_passes", "No approved gate pass on this day and nothing returnable is out."));
         return new GeneratedContent(data, gaps, arr.Count > 0);
+    }
+
+    // ── Merchandising: samples ──────────────────────────────────────────────
+
+    /// <summary>The latest round of each sample (buyer PO, type, colour) sent on or before the day, and the active orders delivering soon without an approved PP sample.</summary>
+    private async Task<GeneratedContent> SampleStatusAsync(Guid factoryId, DateOnly day, CancellationToken ct)
+    {
+        var samples = (await ApprovedDataAsync(factoryId, "merch.sample", ct))
+            .Select(x => (x.Reference, x.Data, Sent: DocJson.Date(x.Data["sentOn"])))
+            .Where(x => x.Sent is { } s && s <= day).ToList();
+        var latest = samples
+            .GroupBy(x => ((DocJson.Str(x.Data["buyerPo"]) ?? "").ToUpperInvariant(), DocJson.Str(x.Data["sampleType"]) ?? "", (DocJson.Str(x.Data["color"]) ?? "").ToUpperInvariant()))
+            .Select(g => g.OrderByDescending(x => DocJson.Dec(x.Data["round"]) ?? 0).ThenByDescending(x => x.Sent).First())
+            .OrderBy(x => DocJson.Str(x.Data["buyerPo"]), StringComparer.Ordinal).ThenBy(x => Array.IndexOf(SampleTracking.Types, DocJson.Str(x.Data["sampleType"]))).ToList();
+        var arr = new JsonArray();
+        int pending = 0, overdue = 0, rejected = 0;
+        foreach (var (reference, d, sent) in latest)
+        {
+            // A decision after the day doesn't count yet.
+            var decided = DocJson.Date(d["decisionOn"]);
+            var status = decided is { } dd && dd > day ? SampleTracking.Pending : DocJson.Str(d["buyerStatus"]) ?? SampleTracking.Pending;
+            var flag = "";
+            if (status == SampleTracking.Pending)
+            {
+                pending++;
+                if (DocJson.Date(d["replyDueBy"]) is { } due && due < day) { overdue++; flag = "OVERDUE"; }
+            }
+            else if (status == SampleTracking.Rejected) { rejected++; flag = "RESUBMIT"; }
+            arr.Add(new JsonObject
+            {
+                ["buyerPo"] = DocJson.Str(d["buyerPo"]), ["buyer"] = DocJson.Str(d["buyer"]), ["sampleType"] = DocJson.Str(d["sampleType"]), ["color"] = DocJson.Str(d["color"]),
+                ["round"] = DocJson.Dec(d["round"]) is { } r ? (int)r : null, ["sentOn"] = sent?.ToString("yyyy-MM-dd", Inv), ["status"] = status,
+                ["daysWaiting"] = status == SampleTracking.Pending && sent is { } s ? day.DayNumber - s.DayNumber : null, ["flag"] = flag, ["document"] = reference,
+            });
+        }
+
+        var horizon = day.AddDays(SampleTracking.PpWindowDays);
+        var orders = await _db.MerchOrders.AsNoTracking()
+            .Where(o => o.FactoryId == factoryId && o.Status == MerchOrderStatus.Active && o.DeliveryDate != null && o.DeliveryDate >= day && o.DeliveryDate <= horizon)
+            .OrderBy(o => o.DeliveryDate).ToListAsync(ct);
+        var gaps = new JsonArray();
+        foreach (var o in orders)
+        {
+            var pp = latest.Where(x => string.Equals(DocJson.Str(x.Data["buyerPo"]), o.BuyerOrderNumber, StringComparison.OrdinalIgnoreCase) && DocJson.Str(x.Data["sampleType"]) == "PP").ToList();
+            if (pp.Any(x => SampleTracking.IsApproved(DocJson.Str(x.Data["buyerStatus"])) && DocJson.Date(x.Data["decisionOn"]) is { } dd && dd <= day)) continue;
+            gaps.Add(new JsonObject
+            {
+                ["buyerPo"] = o.BuyerOrderNumber, ["buyer"] = o.Buyer, ["deliveryDate"] = o.DeliveryDate?.ToString("yyyy-MM-dd", Inv),
+                ["ppStatus"] = pp.Count == 0 ? "NOT SENT" : DocJson.Str(pp[0].Data["buyerStatus"]) ?? SampleTracking.Pending,
+            });
+        }
+        var data = new JsonObject { ["pending"] = pending, ["overdue"] = overdue, ["rejected"] = rejected, ["ppMissing"] = gaps.Count, ["rows"] = arr, ["ppGaps"] = gaps };
+        var issues = new List<DocumentIssue>();
+        if (latest.Count == 0) issues.Add(new DocumentIssue("rows", "no_samples", "No sample submission is filed up to this day."));
+        return new GeneratedContent(data, issues, latest.Count > 0 || orders.Count > 0);
+    }
+
+    // ── Maintenance ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Approved breakdown records of the period by cause and by machine (parts cost of every approved record of the period),
+    /// and the preventive maintenance tasks as of the last day. A breakdown without a cause or downtime is reported as a gap.
+    /// </summary>
+    private async Task<GeneratedContent> MaintenanceRegisterAsync(Guid factoryId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var work = await MaintenanceRegister.WorkAsync(_db, factoryId, from, to, ct);
+        var gaps = new List<DocumentIssue>();
+        var breakdowns = work.Where(w => DocJson.Str(w.Data["maintenanceType"]) == "BREAKDOWN").ToList();
+        var noCause = breakdowns.Count(w => DocJson.Str(w.Data["breakdownCause"]) is null);
+        var noMinutes = breakdowns.Count(w => DocJson.Dec(w.Data["downtimeMinutes"]) is null);
+        if (noCause > 0) gaps.Add(new DocumentIssue("byCause", "cause_not_recorded", $"{noCause} breakdown(s) without a recorded cause are listed as NOT RECORDED."));
+        if (noMinutes > 0) gaps.Add(new DocumentIssue("downtimeMinutes", "downtime_not_recorded", $"{noMinutes} breakdown(s) without downtime minutes add nothing to the downtime."));
+
+        var byCause = new JsonArray();
+        foreach (var g in breakdowns.GroupBy(w => DocJson.Str(w.Data["breakdownCause"]) ?? "NOT RECORDED").OrderByDescending(g => g.Sum(w => DocJson.Dec(w.Data["downtimeMinutes"]) ?? 0)).ThenBy(g => g.Key, StringComparer.Ordinal))
+            byCause.Add(new JsonObject { ["cause"] = g.Key, ["breakdowns"] = g.Count(), ["minutes"] = g.Sum(w => DocJson.Dec(w.Data["downtimeMinutes"]) ?? 0) });
+
+        var byMachine = new JsonArray();
+        foreach (var g in work.GroupBy(w => (DocJson.Str(w.Data["machineCode"]) ?? "").ToUpperInvariant()).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var bd = g.Where(w => DocJson.Str(w.Data["maintenanceType"]) == "BREAKDOWN").ToList();
+            byMachine.Add(new JsonObject
+            {
+                ["machine"] = DocJson.Str(g.First().Data["machineCode"]), ["machineType"] = DocJson.Str(g.First().Data["machineType"]),
+                ["breakdowns"] = bd.Count, ["minutes"] = bd.Sum(w => DocJson.Dec(w.Data["downtimeMinutes"]) ?? 0),
+                ["partsCost"] = DocJson.Num(g.Sum(w => DocJson.Dec(w.Data["partsCost"]) ?? 0), 2),
+            });
+        }
+
+        var pm = await MaintenanceRegister.CurrentAsync(_db, factoryId, to, ct);
+        var pmRows = new JsonArray();
+        foreach (var e in pm) pmRows.Add(MaintenanceRegister.Row(e));
+        if (pm.Count == 0) gaps.Add(new DocumentIssue("pm", "no_pm_plan", "No approved preventive maintenance plan is in force."));
+
+        var data = new JsonObject
+        {
+            ["breakdowns"] = breakdowns.Count, ["downtimeMinutes"] = breakdowns.Sum(w => DocJson.Dec(w.Data["downtimeMinutes"]) ?? 0),
+            ["partsCost"] = DocJson.Num(work.Sum(w => DocJson.Dec(w.Data["partsCost"]) ?? 0), 2),
+            ["pmOverdue"] = pm.Count(e => e.Status == "OVERDUE"), ["pmDueSoon"] = pm.Count(e => e.Status == "DUE SOON"),
+            ["byCause"] = byCause, ["byMachine"] = byMachine, ["pm"] = pmRows,
+        };
+        return new GeneratedContent(data, gaps, work.Count > 0 || pm.Count > 0);
     }
 
     // ── Compliance: licenses and certificates ───────────────────────────────

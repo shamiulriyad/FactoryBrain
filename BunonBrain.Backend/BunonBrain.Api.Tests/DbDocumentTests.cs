@@ -414,6 +414,396 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Maintenance_records_breakdowns_plans_preventive_work_and_reminds_before_it_is_due()
+    {
+        var (f, _) = await NewFactory();
+        var maint = await NewPerson(R.MaintenanceOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var devices = await NewPerson(R.DeviceAdmin, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var machine = $"M-{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+        await Db(async db => { db.Machines.Add(new Machine { FactoryId = f, Code = machine, MachineType = "Single needle lockstitch", Brand = "Juki" }); await db.SaveChangesAsync(); });
+
+        async Task<Reply> Create(string type, object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", maint.Token, new { factoryId = f, typeCode = type, mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+        async Task Approve(Reply r)
+        {
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", maint.Token, new { }));
+            Is(HttpStatusCode.Forbidden, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", maint.Token, new { }));
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+        }
+
+        // A breakdown needs its cause and downtime; the machine details come from the register.
+        var incomplete = await Create("maintenance.record", new { machineCode = machine.ToLowerInvariant(), maintenanceType = "BREAKDOWN", maintenanceDate = Iso(today),
+            technician = "Mechanic Selim", problem = "Thread breaking", actionTaken = "Replaced the hook" });
+        var missing = incomplete.Body.GetProperty("checks").GetProperty("missing").EnumerateArray().Select(m => m.GetProperty("field").GetString()).ToList();
+        Assert.Contains("breakdownCause", missing);
+        Assert.Contains("downtimeMinutes", missing);
+        Assert.Equal("Single needle lockstitch", incomplete.Body.GetProperty("data").GetProperty("machineType").GetString());
+        Assert.Equal("maintenance", incomplete.Body.GetProperty("document").GetProperty("category").GetString());
+        var breakdown = await Create("maintenance.record", new { machineCode = machine, maintenanceType = "BREAKDOWN", maintenanceDate = Iso(today), breakdownCause = "MECHANICAL",
+            downtimeMinutes = 45, technician = "Mechanic Selim", problem = "Thread breaking", actionTaken = "Replaced the hook",
+            parts = new[] { new { part = "Rotary hook", quantity = 1, cost = 850 } } });
+        Assert.Equal(850m, breakdown.Body.GetProperty("data").GetProperty("partsCost").GetDecimal());
+        await Approve(breakdown);
+
+        // The IT / device administrator no longer sees maintenance documents.
+        Is(HttpStatusCode.NotFound, await Send(HttpMethod.Get, $"/api/documents/{Id(breakdown)}", devices.Token));
+
+        // A plan: unknown machines and the same task twice are refused.
+        var bad = await Create("maintenance.pm_plan", new { planNo = $"PM-{Guid.NewGuid():N}"[..12], effectiveFrom = Iso(today.AddDays(-60)),
+            tasks = new[] { new { machineCode = "M-NOWHERE", task = "Oil", frequency = "MONTHLY" }, new { machineCode = machine, task = "Oil", frequency = "MONTHLY" },
+                            new { machineCode = machine, task = "oil", frequency = "WEEKLY" } } });
+        Assert.Contains("unknown_machine", Codes(bad, "errors"));
+        Assert.Contains("duplicate_task", Codes(bad, "errors"));
+
+        // Oiling was last done 40 days ago (monthly: overdue); the belt check is yearly and due within a week.
+        var plan = await Create("maintenance.pm_plan", new { planNo = $"PM-{Guid.NewGuid():N}"[..12], effectiveFrom = Iso(today.AddDays(-60)), responsible = "Maintenance in-charge",
+            tasks = new[] { new { machineCode = machine, task = "Oil and clean", frequency = "MONTHLY", lastDoneOn = Iso(today.AddDays(-40)) },
+                            new { machineCode = machine, task = "Belt check", frequency = "YEARLY", lastDoneOn = Iso(today.AddDays(-360)) } } });
+        var oilDue = today.AddDays(-40).AddMonths(1);
+        Assert.Equal(Iso(oilDue), plan.Body.GetProperty("data").GetProperty("tasks")[0].GetProperty("nextDueOn").GetString());
+        Assert.Contains("pm_overdue", Codes(plan, "warnings"));
+        await Approve(plan);
+
+        // Reminders go to maintenance once per task, due date and step.
+        await Db(async db =>
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                using var scope = Api.Services.CreateScope();
+                var sp = scope.ServiceProvider;
+                await BunonBrain.Infrastructure.Documents.DocumentAutomationWorker.MaintenanceRemindersAsync(
+                    sp.GetRequiredService<BunonBrainDbContext>(), sp.GetRequiredService<BunonBrain.Infrastructure.Documents.DocumentNotifier>(), f, today, default);
+            }
+            var key = BunonBrain.Application.Documents.MaintenancePlan.TaskKey(machine, "Oil and clean");
+            Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == maint.Id && n.DedupKey == $"pm:{f}:{key}:{oilDue:yyyyMMdd}:overdue"));
+            Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == maint.Id && n.Kind == "maintenance.due" && n.DedupKey!.EndsWith(":due")));
+            Assert.Equal(0, await db.UserNotifications.CountAsync(n => n.UserId == devices.Id && n.Kind == "maintenance.due"));
+        });
+
+        // The oiling is done today (the task name in any case): the register moves its due date a month on.
+        var oiled = await Create("maintenance.record", new { machineCode = machine, maintenanceType = "PREVENTIVE", maintenanceDate = Iso(today), pmTask = "OIL AND CLEAN",
+            technician = "Mechanic Selim", actionTaken = "Oiled and cleaned" });
+        await Approve(oiled);
+        var register = await Send(HttpMethod.Post, "/api/documents", maint.Token, new { factoryId = f, typeCode = "maintenance.downtime_register", periodFrom = Iso(today.AddDays(-6)), periodTo = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var data = register.Body.GetProperty("data");
+        Assert.Equal(1, data.GetProperty("breakdowns").GetInt32());
+        Assert.Equal(45m, data.GetProperty("downtimeMinutes").GetDecimal());
+        Assert.Equal("MECHANICAL", data.GetProperty("byCause")[0].GetProperty("cause").GetString());
+        Assert.Equal(0, data.GetProperty("pmOverdue").GetInt32());
+        Assert.Equal(1, data.GetProperty("pmDueSoon").GetInt32());
+        var oil = data.GetProperty("pm").EnumerateArray().Single(r => r.GetProperty("task").GetString() == "Oil and clean");
+        Assert.Equal(Iso(today.AddMonths(1)), oil.GetProperty("nextDue").GetString());
+        Assert.Equal("OK", oil.GetProperty("status").GetString());
+
+        // Spare parts: a breakdown request needs its machine; parts the store doesn't hold have to be bought.
+        var spares = await Create("maintenance.spare_requisition", new { reqNo = $"SR-{Guid.NewGuid():N}"[..12], requestedOn = Iso(today), purpose = "BREAKDOWN",
+            items = new[] { new { itemCode = "SP-HOOK-NONE", description = "Rotary hook", unit = "pcs", quantity = 2, unitCost = 850 } } });
+        Assert.Contains(spares.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "machineCode");
+        Assert.Contains("not_in_store", Codes(spares, "warnings"));
+        Assert.Equal(1700m, spares.Body.GetProperty("data").GetProperty("totalAmount").GetDecimal());
+    }
+
+    [DockerFact]
+    public async Task Security_checks_goods_against_approved_gate_passes_and_keeps_the_visitor_register()
+    {
+        var (f, _) = await NewFactory();
+        var store = await NewPerson(R.StoreOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var guard = await NewPerson(R.SecurityOfficer, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        async Task<string> Pass(string no, bool approve)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+            {
+                factoryId = f, typeCode = "store.gate_pass", mode = "form",
+                data = new { passNo = no, passDate = Iso(today), direction = "OUT", passType = "RETURNABLE", party = "Juki service centre", purpose = "Repair",
+                    expectedReturnDate = Iso(today.AddDays(7)), items = new[] { new { description = "Sewing machine", unit = "pcs", quantity = 3 } } },
+            });
+            Is(HttpStatusCode.Created, r);
+            if (approve)
+            {
+                Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", store.Token, new { }));
+                Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+            }
+            return Id(r);
+        }
+        var approved = $"GP-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var draft = $"GP-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var approvedId = await Pass(approved, approve: true);
+        await Pass(draft, approve: false);
+
+        // Security can't open store documents, but can look up what the gate needs from a pass.
+        Is(HttpStatusCode.NotFound, await Send(HttpMethod.Get, $"/api/documents/{approvedId}", guard.Token));
+        var lookup = await Send(HttpMethod.Get, $"/api/documents/lookup?factoryId={f}&lookup=gate_pass&key={approved.ToLowerInvariant()}", guard.Token);
+        Is(HttpStatusCode.OK, lookup);
+        Assert.Equal(3m, lookup.Body.GetProperty("values").GetProperty("expectedQty").GetDecimal());
+
+        // The day's gate log: one pass counted short, one not approved, one that doesn't exist, a bad time.
+        var log = await Send(HttpMethod.Post, "/api/documents", guard.Token, new
+        {
+            factoryId = f, typeCode = "security.gate_log", mode = "form", periodFrom = Iso(today),
+            data = new
+            {
+                movements = new object[]
+                {
+                    new { passNo = approved.ToLowerInvariant(), direction = "OUT", time = "10:15", countedQty = 2, checkedBy = "Guard Rahim" },
+                    new { passNo = draft, direction = "OUT", time = "11:00", countedQty = 3, checkedBy = "Guard Rahim" },
+                    new { passNo = "GP-NOWHERE", direction = "OUT", time = "25:00", countedQty = 1, checkedBy = "Guard Rahim" },
+                },
+            },
+        });
+        Is(HttpStatusCode.Created, log);
+        Assert.Contains("count_mismatch", Codes(log, "warnings"));
+        Assert.Contains("pass_not_approved", Codes(log, "warnings"));
+        Assert.Contains("pass_not_found", Codes(log, "errors"));
+        Assert.Contains("not_a_time", Codes(log, "errors"));
+        var data = log.Body.GetProperty("data");
+        Assert.Equal("MISMATCH", data.GetProperty("movements")[0].GetProperty("check").GetString());
+        Assert.Equal("Juki service centre", data.GetProperty("movements")[0].GetProperty("party").GetString());
+        Assert.Equal(1, data.GetProperty("mismatches").GetInt32());
+        Assert.Equal(2, data.GetProperty("notApproved").GetInt32());
+
+        // Corrected, it is filed on submission; the store's gate register shows the check.
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Put, $"/api/documents/{Id(log)}", guard.Token, new
+        {
+            data = new { movements = new[] { new { passNo = approved, direction = "OUT", time = "10:15", countedQty = 3, checkedBy = "Guard Rahim" } } },
+        }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(log)}/submit", guard.Token, new { }));
+        var register = await Send(HttpMethod.Post, "/api/documents", store.Token, new { factoryId = f, typeCode = "store.gate_register", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var row = register.Body.GetProperty("data").GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("passNo").GetString() == approved);
+        Assert.StartsWith("OUT", row.GetProperty("gateChecked").GetString());
+
+        // A second outgoing log of the same pass is flagged.
+        var again = await Send(HttpMethod.Post, "/api/documents", guard.Token, new
+        {
+            factoryId = f, typeCode = "security.gate_log", mode = "form", periodFrom = Iso(today.AddDays(-1)),
+            data = new { movements = new[] { new { passNo = approved, direction = "OUT", time = "09:00", countedQty = 3, checkedBy = "Guard Karim" } } },
+        });
+        Is(HttpStatusCode.Created, again);
+        Assert.Contains("already_out", Codes(again, "warnings"));
+        Assert.Contains("pass_date_differs", Codes(again, "warnings"));
+
+        // Visitor register: out before in is refused; a visitor not signed out is counted.
+        var visitors = await Send(HttpMethod.Post, "/api/documents", guard.Token, new
+        {
+            factoryId = f, typeCode = "security.visitor_log", mode = "form", periodFrom = Iso(today),
+            data = new
+            {
+                visitors = new object[]
+                {
+                    new { name = "Buyer QA", company = "H&M", purpose = "Inline audit", host = "QC manager", timeIn = "09:30", timeOut = "09:00", badgeNo = "V-1" },
+                    new { name = "Mechanic", company = "Juki", purpose = "Machine service", host = "Maintenance", timeIn = "10:00", badgeNo = "V-2" },
+                },
+            },
+        });
+        Is(HttpStatusCode.Created, visitors);
+        Assert.Contains("time_order", Codes(visitors, "errors"));
+        Assert.Equal(1, visitors.Body.GetProperty("data").GetProperty("stillInside").GetInt32());
+
+        // Security approves nothing and prepares no store documents.
+        Assert.True((await Send(HttpMethod.Post, "/api/documents", guard.Token, new { factoryId = f, typeCode = "store.gate_pass", mode = "form", data = new { } })).Status
+            is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
+    }
+
+    [DockerFact]
+    public async Task Fabric_is_scored_with_the_four_point_system_per_roll_and_per_lot()
+    {
+        var (f, _) = await NewFactory();
+        var qc = await NewPerson(R.QcOfficer, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        // Roll 1: 100 yd × 60 in, 5 × 1 pt + 2 × 4 pt = 13 points → 13 × 3600 / 6000 = 7.8.
+        // Roll 2: 50 yd × 58 in (ticket 60), 10 × 4 pt = 40 points → 40 × 3600 / 2900 = 49.7 (fails 40).
+        var r = await Send(HttpMethod.Post, "/api/documents", qc.Token, new
+        {
+            factoryId = f, typeCode = "qc.fabric_inspection", mode = "form",
+            data = new
+            {
+                reportNo = $"FI-{Guid.NewGuid():N}"[..12], inspectionDate = Iso(today), supplier = "ABC Textiles", fabric = "Single jersey 160 GSM", color = "Navy",
+                rollsReceived = 30, inspector = "QC Shirin",
+                rolls = new object[]
+                {
+                    new { rollNumber = "R-1", ticketLengthYd = 100, actualLengthYd = 100, ticketWidthIn = 60, cuttableWidthIn = 60, points1 = 5, points4 = 2 },
+                    new { rollNumber = "R-2", ticketLengthYd = 52, actualLengthYd = 50, ticketWidthIn = 60, cuttableWidthIn = 58, points4 = 10 },
+                },
+            },
+        });
+        Is(HttpStatusCode.Created, r);
+        var data = r.Body.GetProperty("data");
+        var rolls = data.GetProperty("rolls");
+        Assert.Equal(13, rolls[0].GetProperty("points").GetInt32());
+        Assert.Equal(7.8m, rolls[0].GetProperty("pointsPer100").GetDecimal());
+        Assert.Equal("PASS", rolls[0].GetProperty("result").GetString());
+        Assert.Equal(49.7m, rolls[1].GetProperty("pointsPer100").GetDecimal());
+        Assert.Equal("FAIL", rolls[1].GetProperty("result").GetString());
+        // Lot: 53 points over 6000 + 2900 sq in·yd → 21.4, passes with a failed roll; 2 of 30 rolls is under 10 %.
+        Assert.Equal(21.4m, data.GetProperty("averagePer100").GetDecimal());
+        Assert.Equal("PASS (rolls failed)", data.GetProperty("lotResult").GetString());
+        Assert.Equal(1, data.GetProperty("rollsFailed").GetInt32());
+        var warnings = Codes(r, "warnings");
+        foreach (var code in new[] { "roll_failed", "short_length", "short_width", "sample_too_small" }) Assert.Contains(code, warnings);
+        Assert.DoesNotContain("lot_failed", warnings);
+    }
+
+    [DockerFact]
+    public async Task Samples_are_tracked_until_the_buyer_decides_and_orders_without_pp_approval_are_flagged()
+    {
+        var (f, _) = await NewFactory();
+        var merch = await NewPerson(R.Merchandiser, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var po = $"PO-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        await Db(async db =>
+        {
+            db.MerchOrders.Add(new MerchOrder { FactoryId = f, Reference = $"MO-{Guid.NewGuid():N}"[..12], Buyer = "H&M", BuyerKey = "h&m", BuyerOrderNumber = po,
+                StyleRef = "TS-101", DeliveryDate = today.AddDays(30), CreatedByEmail = "test@documents.test" });
+            await db.SaveChangesAsync();
+        });
+
+        async Task<Reply> Sample(object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", merch.Token, new { factoryId = f, typeCode = "merch.sample", mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+
+        // A rejected lab dip needs the decision date and the buyer's comments; the buyer and style come from the order.
+        var rejected = await Sample(new { sampleRef = $"S-{Guid.NewGuid():N}"[..10], buyerPo = po.ToLowerInvariant(), sampleType = "LAB_DIP", round = 1, color = "Navy",
+            sentOn = Iso(today.AddDays(-10)), buyerStatus = "REJECTED" });
+        var missing = rejected.Body.GetProperty("checks").GetProperty("missing").EnumerateArray().Select(m => m.GetProperty("field").GetString()).ToList();
+        Assert.Contains("decisionOn", missing);
+        Assert.Contains("buyerComments", missing);
+        Assert.Equal("H&M", rejected.Body.GetProperty("data").GetProperty("buyer").GetString());
+        Assert.Equal("TS-101", rejected.Body.GetProperty("data").GetProperty("style").GetString());
+
+        // A PP sample waiting past its reply date is flagged; filed on submission.
+        var pp = await Sample(new { sampleRef = $"S-{Guid.NewGuid():N}"[..10], buyerPo = po, sampleType = "PP", round = 1, color = "Navy",
+            sentOn = Iso(today.AddDays(-8)), replyDueBy = Iso(today.AddDays(-1)), buyerStatus = "PENDING" });
+        Assert.Contains("reply_overdue", Codes(pp, "warnings"));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(pp)}/submit", merch.Token, new { }));
+        Assert.Equal("APPROVED", Status(await Send(HttpMethod.Get, $"/api/documents/{Id(pp)}", merch.Token)));
+
+        // The status report: one sample waiting and overdue, and the order delivering in 30 days has no approved PP sample.
+        var report = await Send(HttpMethod.Post, "/api/documents", merch.Token, new { factoryId = f, typeCode = "merch.sample_status", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, report);
+        var data = report.Body.GetProperty("data");
+        Assert.Equal(1, data.GetProperty("pending").GetInt32());
+        Assert.Equal(1, data.GetProperty("overdue").GetInt32());
+        Assert.Equal(1, data.GetProperty("ppMissing").GetInt32());
+        Assert.Equal("PENDING", data.GetProperty("ppGaps")[0].GetProperty("ppStatus").GetString());
+        Assert.Equal(8, data.GetProperty("rows")[0].GetProperty("daysWaiting").GetInt32());
+    }
+
+    [DockerFact]
+    public async Task Fire_drills_measure_evacuation_and_flag_slow_drills_missing_people_and_long_gaps()
+    {
+        var (f, _) = await NewFactory();
+        var compliance = await NewPerson(R.ComplianceOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        async Task<Reply> Drill(object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", compliance.Token, new { factoryId = f, typeCode = "compliance.fire_drill", mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+
+        // Eight months ago: a good drill, approved.
+        var old = await Drill(new { drillDate = Iso(today.AddMonths(-8)), drillType = "ANNOUNCED", building = "Main building, floors 1-4", alarmTime = "10:00", allClearTime = "10:02",
+            peopleInside = 500, peopleCounted = 500, conductedBy = "Compliance team" });
+        Assert.Equal(2m, old.Body.GetProperty("data").GetProperty("evacuationMinutes").GetDecimal());
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(old)}/submit", compliance.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(old)}/approve", manager.Token, new { }));
+
+        // Today: 4 minutes and 3 people missing, no corrective action, next drill a year away, eight months after the last.
+        var slow = await Drill(new { drillDate = Iso(today), drillType = "UNANNOUNCED", building = "Main building, floors 1-4", alarmTime = "14:00", allClearTime = "14:04",
+            peopleInside = 520, peopleCounted = 517, conductedBy = "Compliance team", nextDrillDue = Iso(today.AddYears(1)) });
+        var data = slow.Body.GetProperty("data");
+        Assert.Equal(4m, data.GetProperty("evacuationMinutes").GetDecimal());
+        Assert.Equal(99.4m, data.GetProperty("accountedPct").GetDecimal());
+        var warnings = Codes(slow, "warnings");
+        foreach (var code in new[] { "evacuation_slow", "people_unaccounted", "next_drill_late", "drill_gap" }) Assert.Contains(code, warnings);
+        Assert.Contains(slow.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "correctiveActions");
+
+        // Everyone out before the alarm is refused.
+        var wrong = await Drill(new { drillDate = Iso(today), drillType = "ANNOUNCED", building = "B", alarmTime = "10:00", allClearTime = "09:58",
+            peopleInside = 10, peopleCounted = 11, conductedBy = "X" });
+        Assert.Contains("time_order", Codes(wrong, "errors"));
+        Assert.Contains("more_counted_than_inside", Codes(wrong, "errors"));
+    }
+
+    [DockerFact]
+    public async Task Hr_letters_are_filled_from_the_directory_and_check_wages_cards_and_age()
+    {
+        var (f, _) = await NewFactory();
+        var hr = await NewPerson(R.HrOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var code = $"WH-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var joined = today.AddYears(-1);
+        await Db(async db =>
+        {
+            db.Workers.Add(new WorkerProfile { Id = Guid.NewGuid(), WorkerNumber = await TestWorkers.NextNumberAsync(db), FactoryId = f, WorkerCode = code, FullName = "Rahima Khatun",
+                Designation = "Sewing Operator", Grade = "7", JoinedOn = joined, DateOfBirth = joined.AddYears(-17) });
+            await db.SaveChangesAsync();
+        });
+
+        async Task<Reply> Create(string type, object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", hr.Token, new { factoryId = f, typeCode = type, mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+
+        // Appointment letter: details from the directory; a wage below the minimum and a low house rent are flagged.
+        var letter = await Create("hr.appointment_letter", new { letterNo = $"AL-{Guid.NewGuid():N}"[..10], workerCode = code.ToLowerInvariant(), issueDate = Iso(today),
+            probationMonths = 3, basic = 6000, houseRent = 2000, medical = 750, conveyance = 450, food = 1250 });
+        var data = letter.Body.GetProperty("data");
+        Assert.Equal("Rahima Khatun", data.GetProperty("fullName").GetString());
+        Assert.Equal("Sewing Operator", data.GetProperty("designation").GetString());
+        Assert.Equal(Iso(joined), data.GetProperty("joinedOn").GetString());
+        Assert.Equal(10450m, data.GetProperty("gross").GetDecimal());
+        Assert.Contains("below_minimum_wage", Codes(letter, "warnings"));
+        Assert.Contains("house_rent_low", Codes(letter, "warnings"));
+
+        // ID card: an approved card makes a second one for the same worker flagged.
+        var card = await Create("hr.id_card", new { cardNo = $"ID-{Guid.NewGuid():N}"[..10], workerCode = code, issueDate = Iso(today), validUntil = Iso(today.AddYears(2)), bloodGroup = "B+" });
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(card)}/submit", hr.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(card)}/approve", manager.Token, new { }));
+        var second = await Create("hr.id_card", new { cardNo = $"ID-{Guid.NewGuid():N}"[..10], workerCode = code, issueDate = Iso(today) });
+        Assert.Contains("card_already_issued", Codes(second, "warnings"));
+
+        // Service book: date of birth taken from the directory; 17 at joining is an adolescent worker; one book per worker.
+        var book = await Create("hr.service_book", new { workerCode = code, fatherName = "Abdul Karim", motherName = "Rokeya Begum", permanentAddress = "Village, Upazila, District",
+            wageHistory = new[] { new { effectiveFrom = Iso(joined), basic = 6700, gross = 12500 }, new { effectiveFrom = Iso(joined.AddMonths(6)), basic = 6700, gross = 12000 } } });
+        Assert.Equal(Iso(joined.AddYears(-17)), book.Body.GetProperty("data").GetProperty("dateOfBirth").GetString());
+        Assert.Contains("adolescent_at_joining", Codes(book, "warnings"));
+        Assert.Contains("wage_reduced", Codes(book, "warnings"));
+        var again = await Send(HttpMethod.Post, "/api/documents", hr.Token, new { factoryId = f, typeCode = "hr.service_book", mode = "form",
+            data = new { workerCode = code, fatherName = "X", motherName = "Y", permanentAddress = "Z" } });
+        Assert.Equal(HttpStatusCode.Conflict, again.Status);
+
+        // An unknown worker is an error.
+        var unknown = await Create("hr.id_card", new { cardNo = $"ID-{Guid.NewGuid():N}"[..10], workerCode = "W-NOBODY", issueDate = Iso(today) });
+        Assert.Contains("unknown_worker", Codes(unknown, "errors"));
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

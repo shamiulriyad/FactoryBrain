@@ -38,7 +38,7 @@ English.
 | 🔍 | **Quality inspection** | Upload garment photos, AI defect detection with boxes (configurable vision provider), inspector review and corrections, inspection history, defect rates and DHU from reviewed records |
 | 👷 | **Workforce (demo)** | Worker directory and profiles, manual roll-call attendance, leave and overtime, neutral performance, machine skills and training, grievances and confidential wellbeing on browser-only demo data |
 | 🚨 | **Floor alerts** | Alerts stored by the backend and broadcast over SignalR (`/hubs/factory`) |
-| 🔐 | **Access control** | Eighteen roles, permission-based, scoped to factories and production lines ([ACCESS_CONTROL.md](ACCESS_CONTROL.md)) |
+| 🔐 | **Access control** | Twenty roles, permission-based, scoped to factories and production lines ([ACCESS_CONTROL.md](ACCESS_CONTROL.md)) |
 | 🧵 | **Workers & workstations** | Worker register, RFID cards, workstation assignments and transfers |
 | 🕒 | **Attendance & shifts** | Shifts, attendance, breaks and overtime with approvals |
 | 📷 | **Cameras & devices** | Camera registration, coverage, video sources (encrypted credentials), polygon zones; IoT devices with heartbeat health and a device simulator |
@@ -47,7 +47,7 @@ English.
 | 📊 | **Factory analytics & reports** | Factory overview, production (line / shift / machine, hourly / daily, planned vs actual), machine uptime and downtime (missing data is never downtime), workforce (attendance, overtime, assignments), AI activity observations (estimates, aggregate only) and rule-based operational insights with evidence; daily / weekly / monthly and topic reports as CSV / PDF, scoped and audited ([ANALYTICS.md](ANALYTICS.md)) |
 | 🎯 | **Production planning & targets** | Orders with a lifecycle and history, garment styles and operation sequences, allocation of orders over lines (with a recorded override beyond the order quantity), versioned targets, capacity estimates that say what is missing instead of guessing, daily plans (review, approval, publication, revisions), planned vs actual from the IoT counters (verified output counters only), delay and capacity exceptions with their evidence, and plan-vs-actual reports ([PLANNING.md](PLANNING.md)) |
 | 📧 | **Email inbox** | Factory mailboxes read over IMAP (read-only, nothing is sent): mail from buyers, suppliers and banks with its document attachments, the document type each one points to, a draft document from an attachment in one step, dismiss; per factory, audited |
-| 📄 | **Factory documentation automation** | 55 document types across production, HR, store, quality, merchandising, compliance, commercial, devices, procurement and accounts: reports generated from records, forms with server-side calculations (AQL, costing, totals, stock), uploads read by rules first and the configured AI only for missing fields, versions, approval by type and risk, PDF / Excel / Word downloads, missing-document and overdue notifications, and a store stock ledger ([DOCUMENTS.md](DOCUMENTS.md)) |
+| 📄 | **Factory documentation automation** | 67 document types across production, HR, store, quality, merchandising, compliance, commercial, devices, procurement, accounts, maintenance and security: reports generated from records, forms with server-side calculations (AQL, costing, totals, stock), uploads read by rules first and the configured AI only for missing fields, versions, approval by type and risk, PDF / Excel / Word downloads, missing-document and overdue notifications, and a store stock ledger ([DOCUMENTS.md](DOCUMENTS.md)) |
 | 🏭 | **Machine monitoring & IoT** | Machine states from sensor telemetry (RUNNING / IDLE / STOPPED / ERROR, OFFLINE or UNKNOWN when sensors can't be trusted, maintenance), production counts from piece counters with configurable counting rules, shifts and audited corrections, machine alerts through the existing alert workflow, device health; MQTT (preferred), HTTP device keys and an IoT simulator through one pipeline. Simulated and real data never mix ([IOT_INTEGRATION.md](IOT_INTEGRATION.md)) |
 | 👁 | **Computer vision (Python)** | Separate FastAPI service in [`computer-vision/`](computer-vision/): YOLO person detection + ByteTrack tracking + zone association, plus optional activity recognition (YOLO pose + temporal classification of basic posture / movement: standing, sitting, walking, bending, reaching, or unknown) and a garment-activity pipeline (dataset tools, training, evaluation and live inference of a CNN + GRU model for sewing, cutting, packing…; no model trained yet, accuracy pending), sending REAL events to the monitoring room. No face recognition, no worker identities, no productivity scoring |
 | 🎭 | **Demo mode** | With no LLM key, Ask and agent runs return deterministic canned answers |
@@ -206,13 +206,13 @@ The Python keys carry a `PYRAG_` prefix so they never clash with the API's
 - Every API route except `/health` and `/api/auth/{login,refresh,logout}`
   needs a signed-in user. Create the first **Super Admin** with `SEED_ADMIN_EMAIL` /
   `SEED_ADMIN_PASSWORD`, then sign in at `/login`. Access is role-based with
-  factory and production-line scope: eighteen system roles (Super Admin, Factory
+  factory and production-line scope: twenty system roles (Super Admin, Factory
   Admin, Factory Manager, Production Supervisor, Monitoring Operator, HR /
   Attendance Officer, IT / Device Administrator, Worker, and the documentation
   roles Document Controller, Merchandiser, Store / Inventory Officer, QC / QA
   Officer, Compliance Officer, Commercial / Shipping Officer, and Management
-  Viewer, IE / Planning Officer, Procurement / Purchase Officer and Accounts /
-  Finance Officer) grant module
+  Viewer, IE / Planning Officer, Procurement / Purchase Officer, Accounts /
+  Finance Officer, Maintenance Officer and Security / Gate Officer) grant module
   permissions, and the API checks a permission on every request. See
   [ACCESS_CONTROL.md](ACCESS_CONTROL.md) for the matrix, the rules and the
   user / role / factory APIs. `ADMIN_API_TOKEN` is retired and no longer read.

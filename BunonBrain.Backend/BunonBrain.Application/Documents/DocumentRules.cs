@@ -377,10 +377,86 @@ public static class DocumentRules
                 Set(d, "totalNetKg", net, 2); Set(d, "totalGrossKg", gross, 2);
                 break;
             }
-            case "devices.maintenance":
+            case "maintenance.record":
             {
                 var rows = DocJson.Rows(d, "parts").OfType<JsonObject>().ToList();
                 Set(d, "partsCost", rows.Count == 0 ? null : rows.Sum(r => D(r["cost"]) ?? 0), 2);
+                break;
+            }
+            case "maintenance.pm_plan":
+            {
+                var rows = DocJson.Rows(d, "tasks").OfType<JsonObject>().ToList();
+                var from = DocJson.Date(d["effectiveFrom"]);
+                foreach (var r in rows)
+                {
+                    // Never done: due from the day the plan starts.
+                    var due = DocJson.Date(r["lastDoneOn"]) is { } done ? MaintenancePlan.NextDue(done, DocJson.Str(r["frequency"])) : from;
+                    if (due is { } x) r["nextDueOn"] = x.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); else r.Remove("nextDueOn");
+                }
+                Set(d, "taskCount", rows.Count, 0);
+                var machines = rows.Select(r => DocJson.Str(r["machineCode"])?.ToUpperInvariant()).Where(x => x is not null).Distinct().Count();
+                Set(d, "machineCount", machines, 0);
+                break;
+            }
+            case "qc.fabric_inspection":
+            {
+                var limit = FabricInspection.Limit(D(d["acceptLimit"]));
+                int count = 0, failed = 0, points = 0; decimal yards = 0, area = 0;
+                foreach (var r in DocJson.Rows(d, "rolls").OfType<JsonObject>())
+                {
+                    count++;
+                    var p = (int)((D(r["points1"]) ?? 0) + 2 * (D(r["points2"]) ?? 0) + 3 * (D(r["points3"]) ?? 0) + 4 * (D(r["points4"]) ?? 0));
+                    Set(r, "points", p, 0);
+                    points += p;
+                    var per = FabricInspection.Per100(p, D(r["actualLengthYd"]), D(r["cuttableWidthIn"]));
+                    Set(r, "pointsPer100", per, 1);
+                    if (per is { } x) { r["result"] = x > limit ? "FAIL" : "PASS"; if (x > limit) failed++; } else r.Remove("result");
+                    if (D(r["actualLengthYd"]) is > 0 and { } len && D(r["cuttableWidthIn"]) is > 0 and { } w) { yards += len; area += len * w; }
+                }
+                Set(d, "rollsInspected", count, 0);
+                Set(d, "rollsFailed", count > 0 ? failed : null, 0);
+                Set(d, "inspectedYards", count > 0 ? yards : null, 2);
+                Set(d, "totalPoints", count > 0 ? points : null, 0);
+                // Lot average weighted by area: all points over all inspected square yards.
+                decimal? avg = area > 0 ? points * 3600m / area : null;
+                Set(d, "averagePer100", avg, 1);
+                Set(d, "inspectedPct", D(d["rollsReceived"]) is > 0 and { } rec ? count * 100m / rec : null, 1);
+                if (avg is { } a) d["lotResult"] = a > limit ? "FAIL" : failed > 0 ? "PASS (rolls failed)" : "PASS"; else d.Remove("lotResult");
+                break;
+            }
+            case "hr.appointment_letter":
+            {
+                var parts = new[] { "basic", "houseRent", "medical", "conveyance", "food" }.Select(k => D(d[k])).ToList();
+                Set(d, "gross", parts.Any(p => p is not null) ? parts.Sum(p => p ?? 0) : null, 2);
+                break;
+            }
+            case "compliance.fire_drill":
+            {
+                var alarm = ParseTime(DocJson.Str(d["alarmTime"])); var clear = ParseTime(DocJson.Str(d["allClearTime"]));
+                Set(d, "evacuationMinutes", alarm is { } a && clear is { } b && b >= a ? (decimal)(b - a).TotalMinutes : null, 1);
+                Set(d, "accountedPct", D(d["peopleInside"]) is > 0 and { } inside && D(d["peopleCounted"]) is { } counted ? counted * 100m / inside : null, 1);
+                break;
+            }
+            case "security.gate_log":
+                Set(d, "movementCount", DocJson.Rows(d, "movements").Count, 0);
+                break;
+            case "security.visitor_log":
+            {
+                var rows = DocJson.Rows(d, "visitors").OfType<JsonObject>().ToList();
+                Set(d, "visitorCount", rows.Count, 0);
+                Set(d, "stillInside", rows.Count(r => DocJson.Str(r["timeOut"]) is null), 0);
+                break;
+            }
+            case "maintenance.spare_requisition":
+            {
+                decimal total = 0; var any = false;
+                foreach (var r in DocJson.Rows(d, "items").OfType<JsonObject>())
+                {
+                    var amt = D(r["quantity"]) is { } q && D(r["unitCost"]) is { } u ? q * u : (decimal?)null;
+                    Set(r, "amount", amt, 2);
+                    if (amt is { } a) { total += a; any = true; }
+                }
+                Set(d, "totalAmount", any ? total : null, 2);
                 break;
             }
         }
@@ -762,9 +838,178 @@ public static class DocumentRules
             case "commercial.shipment":
                 if (DocJson.Date(d["etd"]) is { } etd && DocJson.Date(d["eta"]) is { } eta && eta < etd) c.Error("eta", "date_order", "ETA can't be before ETD.");
                 break;
-            case "devices.maintenance":
-                if (S(d["maintenanceType"]) == "BREAKDOWN" && S(d["problem"]) is null) c.Miss("problem", "Problem", "A breakdown needs the problem description.");
+            case "maintenance.record":
+            {
+                if (S(d["maintenanceType"]) == "BREAKDOWN")
+                {
+                    if (S(d["problem"]) is null) c.Miss("problem", "Problem", "A breakdown needs the problem description.");
+                    if (S(d["breakdownCause"]) is null) c.Miss("breakdownCause", "Cause of the stoppage", "A breakdown needs the cause of the stoppage (it feeds the downtime register).");
+                    if (D(d["downtimeMinutes"]) is null) c.Miss("downtimeMinutes", "Downtime (min)", "A breakdown needs the minutes the machine was stopped.");
+                }
+                else if (S(d["breakdownCause"]) is not null) c.Warn("breakdownCause", "cause_without_breakdown", "A stoppage cause is only counted for breakdowns.");
+                if (D(d["downtimeMinutes"]) is { } dm && dm < 0) c.Error("downtimeMinutes", "negative_downtime", "Downtime can't be negative.");
+                if (DocJson.Date(d["maintenanceDate"]) is { } md && md > today) c.Error("maintenanceDate", "future_date", "Record maintenance after it is done: the date can't be in the future.");
+                if (DocJson.Date(d["maintenanceDate"]) is { } m2 && DocJson.Date(d["nextDueDate"]) is { } nd && nd <= m2) c.Error("nextDueDate", "date_order", "Next due must be after the maintenance date.");
+                var parts = DocJson.Rows(d, "parts").OfType<JsonObject>().ToList();
+                for (var i = 0; i < parts.Count; i++)
+                    if (D(parts[i]["quantity"]) is { } q && q <= 0) c.Error($"parts[{i}].quantity", "zero_quantity", $"Part {i + 1}: quantity must be more than zero.");
                 break;
+            }
+            case "maintenance.pm_plan":
+            {
+                var rows = DocJson.Rows(d, "tasks").OfType<JsonObject>().ToList();
+                var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (DocJson.Date(rows[i]["lastDoneOn"]) is { } done && done > today)
+                        c.Error($"tasks[{i}].lastDoneOn", "future_date", $"Task {i + 1}: last done can't be in the future.");
+                    else if (DocJson.Date(rows[i]["nextDueOn"]) is { } due && due < today)
+                        c.Warn($"tasks[{i}].nextDueOn", "pm_overdue", $"Task {i + 1}: {S(rows[i]["task"])} on {S(rows[i]["machineCode"])} was due on {due:yyyy-MM-dd}.");
+                    if (S(rows[i]["machineCode"]) is not { } m || S(rows[i]["task"]) is not { } t) continue;
+                    var key = MaintenancePlan.TaskKey(m, t);
+                    if (seen.TryGetValue(key, out var first)) c.Error($"tasks[{i}].task", "duplicate_task", $"Tasks {first + 1} and {i + 1} are the same task on {m}.");
+                    else seen[key] = i;
+                }
+                break;
+            }
+            case "hr.appointment_letter":
+            {
+                foreach (var k in new[] { "basic", "houseRent", "medical", "conveyance", "food" })
+                    if (D(d[k]) is < 0) c.Error(k, "negative_amount", "Amounts can't be negative.");
+                if (D(d["basic"]) is { } basic && D(d["houseRent"]) is { } rent && rent < basic * HrStandards.MinHouseRentShare)
+                    c.Warn("houseRent", "house_rent_low", $"House rent ({rent}) is less than half of the basic ({basic}).");
+                if (D(d["gross"]) is { } gross && gross < HrStandards.MinimumGross)
+                    c.Warn("gross", "below_minimum_wage", $"The gross wage ({gross}) is below the garment-sector minimum wage ({HrStandards.MinimumGross}).");
+                if (D(d["probationMonths"]) is { } pm && (pm < 0 || pm > HrStandards.MaxProbationMonths))
+                    c.Warn("probationMonths", "probation_range", $"Probation is usually 0–{HrStandards.MaxProbationMonths} months.");
+                if (DocJson.Date(d["issueDate"]) is { } iss && iss > today) c.Error("issueDate", "future_date", "The issue date can't be in the future.");
+                break;
+            }
+            case "hr.id_card":
+                if (DocJson.Date(d["issueDate"]) is { } i1 && DocJson.Date(d["validUntil"]) is { } v1 && v1 <= i1) c.Error("validUntil", "date_order", "Valid until must be after the issue date.");
+                if (DocJson.Date(d["issueDate"]) is { } i2 && i2 > today) c.Error("issueDate", "future_date", "The issue date can't be in the future.");
+                break;
+            case "hr.service_book":
+            {
+                if (DocJson.Date(d["dateOfBirth"]) is { } dob && dob >= today) c.Error("dateOfBirth", "future_date", "The date of birth must be in the past.");
+                var wages = DocJson.Rows(d, "wageHistory").OfType<JsonObject>().ToList();
+                for (var i = 0; i < wages.Count; i++)
+                {
+                    if (D(wages[i]["basic"]) is { } b && D(wages[i]["gross"]) is { } g && g < b) c.Error($"wageHistory[{i}].gross", "gross_below_basic", $"Row {i + 1}: gross is below basic.");
+                    if (i > 0 && DocJson.Date(wages[i]["effectiveFrom"]) is { } cur && DocJson.Date(wages[i - 1]["effectiveFrom"]) is { } prev && cur <= prev)
+                        c.Error($"wageHistory[{i}].effectiveFrom", "date_order", $"Row {i + 1}: list the wage history oldest first.");
+                    if (i > 0 && D(wages[i]["gross"]) is { } g2 && D(wages[i - 1]["gross"]) is { } g1 && g2 < g1)
+                        c.Warn($"wageHistory[{i}].gross", "wage_reduced", $"Row {i + 1}: the gross wage went down ({g1} to {g2}); give the reason.");
+                }
+                break;
+            }
+            case "compliance.fire_drill":
+            {
+                var alarm = TimeRule(d, "alarmTime", "alarmTime", "Alarm", c);
+                var clear = TimeRule(d, "allClearTime", "allClearTime", "Everyone out", c);
+                if (alarm is { } a && clear is { } b && b < a) c.Error("allClearTime", "time_order", "Everyone out can't be before the alarm.");
+                var drill = DocJson.Date(d["drillDate"]);
+                if (drill is { } dd && dd > today) c.Error("drillDate", "future_date", "Record the drill after it took place.");
+                if (D(d["peopleCounted"]) is { } counted && D(d["peopleInside"]) is { } inside && counted > inside)
+                    c.Error("peopleCounted", "more_counted_than_inside", $"{counted} counted at the assembly point but {inside} were inside.");
+                var slow = D(d["evacuationMinutes"]) is { } m && m > FireDrill.Target(D(d["targetMinutes"]));
+                if (slow) c.Warn("evacuationMinutes", "evacuation_slow", $"Evacuation took {D(d["evacuationMinutes"])} min, the target is {FireDrill.Target(D(d["targetMinutes"]))} min.");
+                var missingPeople = D(d["peopleInside"]) is { } pi && D(d["peopleCounted"]) is { } pc && pc < pi ? pi - pc : 0;
+                if (missingPeople > 0) c.Warn("peopleCounted", "people_unaccounted", $"{missingPeople} people were not accounted for at the assembly point.");
+                if ((slow || missingPeople > 0) && S(d["correctiveActions"]) is null)
+                    c.Miss("correctiveActions", "Corrective actions", "The drill found a problem: give the corrective actions.");
+                if (DocJson.Date(d["nextDrillDue"]) is { } next && drill is { } d0)
+                {
+                    if (next <= d0) c.Error("nextDrillDue", "date_order", "The next drill must be after this one.");
+                    else if (next > d0.AddMonths(FireDrill.MaxIntervalMonths)) c.Warn("nextDrillDue", "next_drill_late", $"The next drill is more than {FireDrill.MaxIntervalMonths} months away.");
+                }
+                break;
+            }
+            case "merch.sample":
+            {
+                var status = S(d["buyerStatus"]);
+                var sent = DocJson.Date(d["sentOn"]); var decided = DocJson.Date(d["decisionOn"]);
+                if (sent is { } s1 && s1 > today) c.Error("sentOn", "future_date", "Sent on can't be in the future.");
+                if (status is not null && status != SampleTracking.Pending && decided is null) c.Miss("decisionOn", "Decided on", "Give the day the buyer decided.");
+                if (status == SampleTracking.Pending && decided is not null) c.Error("decisionOn", "decision_while_pending", "A pending sample has no decision date.");
+                if (sent is { } s2 && decided is { } d2 && d2 < s2) c.Error("decisionOn", "date_order", "The buyer can't decide before the sample was sent.");
+                if (decided is { } d3 && d3 > today) c.Error("decisionOn", "future_date", "Decided on can't be in the future.");
+                if (status is SampleTracking.Rejected or SampleTracking.ApprovedWithComments && S(d["buyerComments"]) is null)
+                    c.Miss("buyerComments", "Buyer's comments", "Record the buyer's comments: they say what to change.");
+                if (status == SampleTracking.Pending && DocJson.Date(d["replyDueBy"]) is { } due && due < today)
+                    c.Warn("replyDueBy", "reply_overdue", $"The buyer's reply was due on {due:yyyy-MM-dd}: follow up.");
+                if (D(d["round"]) is < 1) c.Error("round", "round_range", "The submission number starts at 1.");
+                break;
+            }
+            case "qc.fabric_inspection":
+            {
+                var rows = DocJson.Rows(d, "rolls").OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var r = rows[i];
+                    foreach (var k in new[] { "points1", "points2", "points3", "points4" })
+                        if (D(r[k]) is < 0) c.Error($"rolls[{i}].{k}", "negative_count", $"Roll row {i + 1}: a defect count can't be negative.");
+                    if (D(r["actualLengthYd"]) is <= 0) c.Error($"rolls[{i}].actualLengthYd", "zero_length", $"Roll row {i + 1}: the inspected length must be more than zero.");
+                    if (D(r["cuttableWidthIn"]) is <= 0) c.Error($"rolls[{i}].cuttableWidthIn", "zero_width", $"Roll row {i + 1}: the cuttable width must be more than zero.");
+                    if (D(r["actualLengthYd"]) is { } len && D(r["ticketLengthYd"]) is { } tl && len < tl)
+                        c.Warn($"rolls[{i}].actualLengthYd", "short_length", $"Roll {S(r["rollNumber"]) ?? (i + 1).ToString(CultureInfo.InvariantCulture)}: {len} yd measured, the ticket says {tl} yd.");
+                    if (D(r["cuttableWidthIn"]) is { } w && D(r["ticketWidthIn"]) is { } tw && w < tw)
+                        c.Warn($"rolls[{i}].cuttableWidthIn", "short_width", $"Roll {S(r["rollNumber"]) ?? (i + 1).ToString(CultureInfo.InvariantCulture)}: cuttable width {w} in, the ticket says {tw} in.");
+                    if (S(r["result"]) == "FAIL")
+                        c.Warn($"rolls[{i}].pointsPer100", "roll_failed", $"Roll {S(r["rollNumber"]) ?? (i + 1).ToString(CultureInfo.InvariantCulture)}: {D(r["pointsPer100"])} points / 100 sq yd is above the limit.");
+                }
+                DuplicateCodes(rows, "rolls", "rollNumber", c, error: true);
+                if (D(d["acceptLimit"]) is <= 0) c.Error("acceptLimit", "limit_range", "The acceptance limit must be more than zero.");
+                if (DocJson.Date(d["inspectionDate"]) is { } on && on > today) c.Error("inspectionDate", "future_date", "The inspection date can't be in the future.");
+                if (D(d["rollsReceived"]) is { } rec && rows.Count > rec) c.Error("rollsReceived", "more_rolls_than_received", $"{rows.Count} rolls inspected but only {rec} received.");
+                if (D(d["inspectedPct"]) is { } pct && pct < FabricInspection.MinSamplePct)
+                    c.Warn("rollsReceived", "sample_too_small", $"Only {pct} % of the rolls were inspected; inspect at least {FabricInspection.MinSamplePct} %.");
+                if (S(d["lotResult"]) == "FAIL") c.Warn("averagePer100", "lot_failed", $"The lot averages {D(d["averagePer100"])} points / 100 sq yd, above the limit of {FabricInspection.Limit(D(d["acceptLimit"]))}.");
+                break;
+            }
+            case "security.gate_log":
+            {
+                var rows = DocJson.Rows(d, "movements").OfType<JsonObject>().ToList();
+                var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    TimeRule(rows[i], "time", $"movements[{i}].time", $"Row {i + 1}", c);
+                    if (D(rows[i]["countedQty"]) is { } q && q < 0) c.Error($"movements[{i}].countedQty", "negative_quantity", $"Row {i + 1}: the count can't be negative.");
+                    if (S(rows[i]["passNo"]) is not { } no || S(rows[i]["direction"]) is not { } dir) continue;
+                    var key = $"{no}|{dir}";
+                    if (seen.TryGetValue(key, out var first)) c.Warn($"movements[{i}].passNo", "logged_twice", $"Rows {first + 1} and {i + 1} both record pass {no} going {dir.ToLowerInvariant()}.");
+                    else seen[key] = i;
+                }
+                break;
+            }
+            case "security.visitor_log":
+            {
+                var rows = DocJson.Rows(d, "visitors").OfType<JsonObject>().ToList();
+                var cards = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var tin = TimeRule(rows[i], "timeIn", $"visitors[{i}].timeIn", $"Visitor {i + 1}", c);
+                    var tout = TimeRule(rows[i], "timeOut", $"visitors[{i}].timeOut", $"Visitor {i + 1}", c);
+                    if (tin is { } a && tout is { } b && b < a) c.Error($"visitors[{i}].timeOut", "time_order", $"Visitor {i + 1}: out ({b:HH:mm}) is before in ({a:HH:mm}).");
+                    // A visitor card can be with one visitor still inside at a time.
+                    if (S(rows[i]["badgeNo"]) is { } card && tout is null)
+                    {
+                        if (cards.TryGetValue(card, out var first)) c.Warn($"visitors[{i}].badgeNo", "card_in_use", $"Visitors {first + 1} and {i + 1} both hold card {card} and neither has signed out.");
+                        else cards[card] = i;
+                    }
+                }
+                break;
+            }
+            case "maintenance.spare_requisition":
+            {
+                var rows = DocJson.Rows(d, "items").OfType<JsonObject>().ToList();
+                for (var i = 0; i < rows.Count; i++)
+                    if (D(rows[i]["quantity"]) is { } q && q <= 0) c.Error($"items[{i}].quantity", "zero_quantity", $"Row {i + 1}: quantity must be more than zero.");
+                DuplicateCodes(rows, "items", "itemCode", c, error: false);
+                if (DocJson.Date(d["requestedOn"]) is { } on && on > today) c.Error("requestedOn", "future_date", "Requested on can't be in the future.");
+                if (S(d["purpose"]) == "BREAKDOWN" && S(d["machineCode"]) is null) c.Miss("machineCode", "Machine", "Parts for a breakdown need the machine they are for.");
+                break;
+            }
         }
     }
 
@@ -808,6 +1053,19 @@ public static class DocumentRules
             if (item.Category is not null and not "FABRIC")
                 c.Warn("rolls", "rolls_not_fabric", $"{code} is not a FABRIC item but is received by roll.");
         }
+    }
+
+    /// <summary>A clock time typed as HH:mm (24 h), or null.</summary>
+    public static TimeOnly? ParseTime(string? raw) =>
+        raw is not null && TimeOnly.TryParseExact(raw.Trim(), new[] { "H:mm", "HH:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
+
+    /// <summary>A clock time typed as HH:mm (24 h); an error when it is something else.</summary>
+    private static TimeOnly? TimeRule(JsonObject row, string key, string path, string what, DocumentChecks c)
+    {
+        if (DocJson.Str(row[key]) is not { } raw) return null;
+        if (TimeOnly.TryParseExact(raw, new[] { "H:mm", "HH:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)) return t;
+        c.Error(path, "not_a_time", $"{what}: write the time as HH:mm (24 h), e.g. 14:30.");
+        return null;
     }
 
     private static void CurrencyRule(JsonObject d, DocumentChecks c)

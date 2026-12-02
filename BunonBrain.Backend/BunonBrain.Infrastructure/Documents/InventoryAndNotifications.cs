@@ -284,6 +284,8 @@ public sealed class DocumentAutomationWorker : BackgroundService
         }
         // 4. Licenses and certificates about to expire or expired.
         await LicenseRemindersAsync(db, notifier, factoryId, clock.Today(now), ct);
+        // 5. Preventive maintenance due within a week or overdue.
+        await MaintenanceRemindersAsync(db, notifier, factoryId, clock.Today(now), ct);
 
         foreach (var o in board.Items.Where(i => i.Kind == "OVERDUE_DECISION" && i.DocumentId is not null))
         {
@@ -318,6 +320,29 @@ public sealed class DocumentAutomationWorker : BackgroundService
                 : $"{e.Name}{(e.LicenseNo is null ? "" : $" ({e.LicenseNo})")} expires on {e.ExpiresOn:yyyy-MM-dd}. Start the renewal{(e.Responsible is null ? "" : $" ({e.Responsible})")}.";
             await notifier.NotifyAsync(users, factoryId, "license.expiry", title, body, $"/app/documents/{e.DocumentId}",
                 "factory_document", e.DocumentId.ToString(), $"license:{e.DocumentId}:{step}", ct);
+        }
+    }
+
+    /// <summary>
+    /// One notification per preventive task, due date and step (due within a week, overdue) to the people who keep
+    /// maintenance documents and the ones who approve them. Doing the task (an approved preventive record) moves the
+    /// due date, so the next cycle reminds again.
+    /// </summary>
+    internal static async Task MaintenanceRemindersAsync(BunonBrainDbContext db, DocumentNotifier notifier, Guid factoryId, DateOnly today, CancellationToken ct)
+    {
+        var due = (await MaintenanceRegister.CurrentAsync(db, factoryId, today, ct)).Where(e => MaintenanceRegister.ReminderStep(e.DaysLeft) is not null).ToList();
+        if (due.Count == 0) return;
+        var users = await notifier.ResponsibleAsync(factoryId, DocumentCategories.Maintenance, null,
+            new[] { Permissions.DocumentsCreate, Permissions.DocumentsApprove, Permissions.DocumentsControl }, ct);
+        foreach (var e in due)
+        {
+            var step = MaintenanceRegister.ReminderStep(e.DaysLeft)!;
+            var title = step == "overdue" ? $"Overdue: {e.Task} on {e.MachineCode}" : $"{e.Task} on {e.MachineCode} is due in {e.DaysLeft} day(s)";
+            var body = $"Preventive maintenance \"{e.Task}\" ({e.Frequency.ToLowerInvariant().Replace('_', '-')}) on machine {e.MachineCode} is due on {e.NextDue:yyyy-MM-dd}"
+                + (e.LastDone is { } l ? $"; last done {l:yyyy-MM-dd}." : "; never recorded as done.")
+                + " Record the work as a maintenance record when it is done.";
+            await notifier.NotifyAsync(users, factoryId, "maintenance.due", title, body, $"/app/documents/{e.PlanId}",
+                "factory_document", e.PlanId.ToString(), $"pm:{factoryId}:{MaintenancePlan.TaskKey(e.MachineCode, e.Task)}:{e.NextDue:yyyyMMdd}:{step}", ct);
         }
     }
 

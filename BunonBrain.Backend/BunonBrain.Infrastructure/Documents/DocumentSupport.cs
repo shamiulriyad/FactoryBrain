@@ -163,6 +163,62 @@ public sealed class DocumentEnricher
             case "accounts.supplier_bill":
                 await BillThreeWayAsync(doc, d, c, ct);
                 break;
+            case "security.gate_log":
+                await GateLogAsync(doc, d, c, ct);
+                break;
+            case "hr.appointment_letter":
+            case "hr.id_card":
+            case "hr.service_book":
+            {
+                var w = await WorkerProfileAsync(doc.FactoryId, d, c, ct);
+                if (w is null) break;
+                if (type.Code == "hr.id_card")
+                {
+                    if (w.Status != "Active") c.Warn("workerCode", "worker_not_active", $"{w.WorkerCode} is {w.Status.ToLowerInvariant()}.");
+                    var issue = DocJson.Date(d["issueDate"]);
+                    var live = (await LiveByFieldAsync(doc, "hr.id_card", "workerCode", w.WorkerCode, ct))
+                        .Where(x => DocJson.Date(x.Data["validUntil"]) is not { } until || issue is null || until >= issue).ToList();
+                    if (live.Count > 0) c.Warn("workerCode", "card_already_issued", $"{w.WorkerCode} already has a card ({live[0].Reference}): withdraw it first.");
+                }
+                if (type.Code == "hr.service_book")
+                {
+                    var dob = DocJson.Date(d["dateOfBirth"]);
+                    if (dob is null && w.DateOfBirth is { } known) { d["dateOfBirth"] = known.ToString("yyyy-MM-dd", Inv); dob = known; }
+                    else if (dob is { } entered && w.DateOfBirth is { } dir && entered != dir)
+                        c.Warn("dateOfBirth", "dob_differs", $"The worker directory has {dir:yyyy-MM-dd} as the date of birth.");
+                    if (dob is { } b && w.JoinedOn is { } joined)
+                    {
+                        var age = HrStandards.AgeOn(b, joined);
+                        if (age < HrStandards.MinimumAge) c.Error("dateOfBirth", "under_age", $"The worker was {age} at joining: under {HrStandards.MinimumAge} can't be employed.");
+                        else if (age < HrStandards.AdultAge) c.Warn("dateOfBirth", "adolescent_at_joining", $"The worker was {age} at joining: an adolescent worker (fitness certificate and limited hours).");
+                    }
+                }
+                break;
+            }
+            case "compliance.fire_drill":
+            {
+                if (DocJson.Date(d["drillDate"]) is not { } day) break;
+                // The approved drill before this one: more than the interval in between is a gap.
+                var earlier = await (from x in _db.FactoryDocuments.AsNoTracking()
+                                     where x.FactoryId == doc.FactoryId && x.TypeCode == "compliance.fire_drill" && x.Id != doc.Id && x.PeriodFrom < day
+                                           && (x.Status == DocumentStatuses.Approved || (x.Status == DocumentStatuses.Archived && x.DecidedAt != null))
+                                     orderby x.PeriodFrom descending
+                                     select new { x.Reference, x.PeriodFrom }).FirstOrDefaultAsync(ct);
+                if (earlier?.PeriodFrom is { } last && last.AddMonths(FireDrill.MaxIntervalMonths) < day)
+                    c.Warn("drillDate", "drill_gap", $"The previous drill ({earlier.Reference}) was on {last:yyyy-MM-dd}, more than {FireDrill.MaxIntervalMonths} months before this one.");
+                break;
+            }
+            case "merch.sample":
+            {
+                var po = DocJson.Str(d["buyerPo"]);
+                var order = po is null ? null : await _db.MerchOrders.AsNoTracking().Where(o => o.FactoryId == doc.FactoryId && o.BuyerOrderNumber.ToUpper() == po.ToUpper())
+                    .OrderByDescending(o => o.UpdatedAt).FirstOrDefaultAsync(ct);
+                if (po is not null && order is null) { d.Remove("buyer"); c.Warn("buyerPo", "po_not_found", "No buyer order with this PO number in merchandising."); break; }
+                if (order is null) break;
+                d["buyerPo"] = order.BuyerOrderNumber; d["buyer"] = order.Buyer;
+                if (DocJson.Str(d["style"]) is null && order.StyleRef is not null) d["style"] = order.StyleRef;
+                break;
+            }
             case "accounts.payment_voucher":
             {
                 var no = DocJson.Str(d["billReference"]);
@@ -245,7 +301,7 @@ public sealed class DocumentEnricher
                 }
                 break;
             }
-            case "devices.maintenance":
+            case "maintenance.record":
             {
                 var code = DocJson.Str(d["machineCode"])?.ToUpperInvariant();
                 var m = code is null ? null : await _db.Machines.AsNoTracking().FirstOrDefaultAsync(x => x.FactoryId == doc.FactoryId && x.Code == code, ct);
@@ -255,6 +311,53 @@ public sealed class DocumentEnricher
                 if (m.MachineType is not null) d["machineType"] = m.MachineType; else d.Remove("machineType");
                 if (m.Brand is not null) d["brand"] = m.Brand; else d.Remove("brand");
                 if (m.SerialNumber is not null) d["serialNumber"] = m.SerialNumber; else d.Remove("serialNumber");
+                break;
+            }
+            case "maintenance.pm_plan":
+            {
+                var rows = DocJson.Rows(d, "tasks").OfType<JsonObject>().ToList();
+                var codes = rows.Select(r => DocJson.Str(r["machineCode"])?.ToUpperInvariant()).Where(x => x is not null).Distinct().ToList();
+                var machines = await _db.Machines.AsNoTracking().Where(x => x.FactoryId == doc.FactoryId && codes.Contains(x.Code)).ToDictionaryAsync(x => x.Code, ct);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (DocJson.Str(rows[i]["machineCode"])?.ToUpperInvariant() is not { } code) continue;
+                    if (!machines.TryGetValue(code, out var m)) { rows[i].Remove("machineType"); c.Error($"tasks[{i}].machineCode", "unknown_machine", $"Task {i + 1}: no machine {code} in this factory."); continue; }
+                    rows[i]["machineCode"] = m.Code;
+                    if (m.MachineType is not null) rows[i]["machineType"] = m.MachineType; else rows[i].Remove("machineType");
+                }
+                break;
+            }
+            case "maintenance.spare_requisition":
+            {
+                var code = DocJson.Str(d["machineCode"])?.ToUpperInvariant();
+                var m = code is null ? null : await _db.Machines.AsNoTracking().FirstOrDefaultAsync(x => x.FactoryId == doc.FactoryId && x.Code == code, ct);
+                if (code is not null && m is null) c.Error("machineCode", "unknown_machine", "No machine with this asset tag in this factory.");
+                if (m is not null) { d["machineCode"] = m.Code; if (m.MachineType is not null) d["machineType"] = m.MachineType; else d.Remove("machineType"); }
+                else d.Remove("machineType");
+                var rows = DocJson.Rows(d, "items").OfType<JsonObject>().ToList();
+                var codes = rows.Select(r => DocJson.Str(r["itemCode"])?.ToUpperInvariant()).Where(x => x is not null).Distinct().ToList();
+                var items = await _db.InventoryItems.AsNoTracking().Where(i => i.FactoryId == doc.FactoryId && codes.Contains(i.CodeKey)).ToDictionaryAsync(i => i.CodeKey, ct);
+                var balances = await BalancesAsync(doc.FactoryId, items.Values.Select(i => i.Id).ToList(), ct);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    rows[i].Remove("inStock");
+                    if (DocJson.Str(rows[i]["itemCode"])?.ToUpperInvariant() is not { } ic)
+                    {
+                        c.Warn($"items[{i}].itemCode", "no_item_code", $"Row {i + 1}: without a store item code the store stock can't be checked.");
+                        continue;
+                    }
+                    if (!items.TryGetValue(ic, out var it))
+                    {
+                        c.Warn($"items[{i}].itemCode", "not_in_store", $"Row {i + 1}: the store holds no item {ic}; it has to be bought.");
+                        continue;
+                    }
+                    var bal = balances.GetValueOrDefault(it.Id.ToString());
+                    rows[i]["itemCode"] = it.Code; rows[i]["inStock"] = bal;
+                    if (DocJson.Str(rows[i]["unit"]) is { } unit && !string.Equals(unit, it.Unit, StringComparison.OrdinalIgnoreCase))
+                        c.Error($"items[{i}].unit", "unit_mismatch", $"Row {i + 1}: {it.Code} is kept in {it.Unit}, not {unit}.");
+                    if (DocJson.Dec(rows[i]["quantity"]) is { } q && q > bal)
+                        c.Warn($"items[{i}].quantity", "exceeds_stock", $"Row {i + 1}: {q} asked, {bal} {it.Unit} of {it.Code} in store; the rest has to be bought.");
+                }
                 break;
             }
             case "commercial.invoice":
@@ -710,6 +813,114 @@ public sealed class DocumentEnricher
             if (otHours > payable)
                 c.Warn($"rows[{i}].otHours", "ot_over_payable", $"Row {i + 1}: {otHours} OT hours entered, {Math.Round(payable, 2)} h confirmed payable on {input.Reference}.");
         }
+    }
+
+    /// <summary>Fills a document's worker details from the directory (name, designation, grade, department, joining date); an unknown Worker ID is an error.</summary>
+    private async Task<WorkerProfile?> WorkerProfileAsync(Guid factoryId, JsonObject d, DocumentChecks c, CancellationToken ct)
+    {
+        var code = DocJson.Str(d["workerCode"]);
+        foreach (var k in new[] { "fullName", "designation", "grade", "department", "joinedOn" }) d.Remove(k);
+        var w = await WorkerAsync(factoryId, code, ct);
+        if (code is not null && w is null) { c.Error("workerCode", "unknown_worker", "No worker with this Worker ID in this factory."); return null; }
+        if (w is null) return null;
+        var dept = w.DepartmentId is null ? null : await _db.Departments.AsNoTracking().Where(x => x.Id == w.DepartmentId).Select(x => x.Name).FirstOrDefaultAsync(ct);
+        d["workerCode"] = w.WorkerCode; d["fullName"] = w.FullName;
+        if (w.Designation is not null) d["designation"] = w.Designation;
+        if (w.Grade is not null) d["grade"] = w.Grade;
+        if (dept is not null) d["department"] = dept;
+        if (w.JoinedOn is { } j) d["joinedOn"] = j.ToString("yyyy-MM-dd", Inv);
+        else c.Warn("joinedOn", "not_recorded", "The joining date is not recorded in the worker directory.");
+        return w;
+    }
+
+    /// <summary>The live (not rejected or archived) gate passes with these numbers, by upper-case number.</summary>
+    internal static async Task<Dictionary<string, LiveDoc>> GatePassesAsync(BunonBrainDbContext db, Guid factoryId, IReadOnlyCollection<string> numbers, CancellationToken ct)
+    {
+        var keys = numbers.Select(n => $"store.gate_pass|{n.Trim().ToUpperInvariant()}").ToList();
+        var rows = await (from x in db.FactoryDocuments.AsNoTracking()
+                          join v in db.FactoryDocumentVersions.AsNoTracking() on new { Id = x.Id, N = x.CurrentVersion } equals new { Id = v.DocumentId, N = v.Number }
+                          where x.FactoryId == factoryId && x.TypeCode == "store.gate_pass" && x.DedupKey != null && keys.Contains(x.DedupKey)
+                                && x.Status != DocumentStatuses.Archived && x.Status != DocumentStatuses.Rejected
+                          select new { x.Id, x.Reference, x.Status, v.DataJson }).ToListAsync(ct);
+        return rows.Select(x => new LiveDoc(x.Id, x.Reference, x.Status, DocJson.Parse(x.DataJson)))
+            .Where(x => DocJson.Str(x.Data["passNo"]) is not null)
+            .GroupBy(x => DocJson.Str(x.Data["passNo"])!.ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+    }
+
+    /// <summary>What the gate should count for a movement on a pass: the whole pass in its own direction, what is still out when a returnable pass comes back.</summary>
+    internal static decimal? ExpectedAtGate(JsonObject pass, string? direction)
+    {
+        var passDir = DocJson.Str(pass["direction"]);
+        if (direction is null || passDir is null) return null;
+        if (direction == passDir) return DocJson.Dec(pass["totalQuantity"]);
+        var returnable = DocJson.Str(pass["passType"]) == "RETURNABLE" && passDir == "OUT";
+        return direction == "IN" && returnable ? DocJson.Dec(pass["outstanding"]) : null;
+    }
+
+    /// <summary>
+    /// Each movement against its gate pass: the pass must exist and be approved; the direction must be the pass's (or IN for a
+    /// returnable pass coming back); an outgoing pass is for its own date; the count must match; a pass goes out once.
+    /// </summary>
+    private async Task GateLogAsync(FactoryDocument doc, JsonObject d, DocumentChecks c, CancellationToken ct)
+    {
+        var rows = DocJson.Rows(d, "movements").OfType<JsonObject>().ToList();
+        var numbers = rows.Select(r => DocJson.Str(r["passNo"])?.ToUpperInvariant()).Where(x => x is not null).Select(x => x!).Distinct().ToList();
+        var passes = await GatePassesAsync(_db, doc.FactoryId, numbers, ct);
+        var day = doc.PeriodFrom;
+        // Outgoing movements already recorded on the other gate logs of the last two months.
+        var since = (day ?? DateOnly.FromDateTime(DateTime.UtcNow)).AddDays(-60);
+        var others = await (from x in _db.FactoryDocuments.AsNoTracking()
+                            join v in _db.FactoryDocumentVersions.AsNoTracking() on new { Id = x.Id, N = x.CurrentVersion } equals new { Id = v.DocumentId, N = v.Number }
+                            where x.FactoryId == doc.FactoryId && x.TypeCode == "security.gate_log" && x.Id != doc.Id && x.PeriodFrom >= since
+                                  && x.Status != DocumentStatuses.Archived && x.Status != DocumentStatuses.Rejected
+                            select new { x.Reference, v.DataJson }).ToListAsync(ct);
+        var wentOut = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var o in others)
+            foreach (var r in DocJson.Rows(DocJson.Parse(o.DataJson), "movements").OfType<JsonObject>())
+                if (DocJson.Str(r["direction"]) == "OUT" && DocJson.Str(r["passNo"])?.ToUpperInvariant() is { } n) wentOut.TryAdd(n, o.Reference);
+
+        int mismatches = 0, notApproved = 0;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            row.Remove("party"); row.Remove("expectedQty"); row.Remove("check");
+            if (DocJson.Str(row["passNo"])?.ToUpperInvariant() is not { } no) continue;
+            if (!passes.TryGetValue(no, out var pass))
+            {
+                c.Error($"movements[{i}].passNo", "pass_not_found", $"Row {i + 1}: no gate pass {no} in this factory; goods don't pass the gate without one.");
+                row["check"] = "NO PASS"; notApproved++;
+                continue;
+            }
+            var p = pass.Data;
+            row["passNo"] = DocJson.Str(p["passNo"]);
+            if (DocJson.Str(p["party"]) is { } party) row["party"] = party;
+            var dir = DocJson.Str(row["direction"]);
+            var passDir = DocJson.Str(p["direction"]);
+            var expected = ExpectedAtGate(p, dir);
+            if (dir is not null && passDir is not null && expected is null && dir != passDir)
+                c.Warn($"movements[{i}].direction", "wrong_direction", $"Row {i + 1}: pass {no} is for goods going {passDir.ToLowerInvariant()}.");
+            if (expected is { } e) row["expectedQty"] = DocJson.Num(e);
+            string check;
+            if (pass.Status != DocumentStatuses.Approved)
+            {
+                c.Warn($"movements[{i}].passNo", "pass_not_approved", $"Row {i + 1}: pass {pass.Reference} is {pass.Status.ToLowerInvariant().Replace('_', ' ')}, not approved: hold the goods until it is.");
+                check = "NOT APPROVED"; notApproved++;
+            }
+            else if (expected is { } ex && DocJson.Dec(row["countedQty"]) is { } counted && counted != ex)
+            {
+                c.Warn($"movements[{i}].countedQty", "count_mismatch", $"Row {i + 1}: {counted} counted at the gate, pass {no} says {ex}.");
+                check = "MISMATCH"; mismatches++;
+            }
+            else check = "OK";
+            row["check"] = check;
+            if (dir == "OUT" && passDir == "OUT" && day is { } dd && DocJson.Date(p["passDate"]) is { } pd && pd != dd)
+                c.Warn($"movements[{i}].passNo", "pass_date_differs", $"Row {i + 1}: pass {no} is dated {pd:yyyy-MM-dd}, not {dd:yyyy-MM-dd}.");
+            if (dir == "OUT" && wentOut.TryGetValue(no, out var where))
+                c.Warn($"movements[{i}].passNo", "already_out", $"Row {i + 1}: pass {no} was already used to take goods out ({where}).");
+        }
+        d["mismatches"] = mismatches;
+        d["notApproved"] = notApproved;
     }
 
     private async Task<List<LiveDoc>> LiveByFieldAsync(FactoryDocument self, string typeCode, string field, string value, CancellationToken ct)

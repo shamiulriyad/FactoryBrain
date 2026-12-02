@@ -194,6 +194,8 @@ const DOC_ROLE_SUBTITLE: Record<string, string> = {
   CommercialOfficer: "Commercial invoices, packing lists and shipment documents.",
   AccountsOfficer: "Supplier bills matched with the PO and goods received, payment vouchers and salary sheets checked against the payroll input.",
   ProcurementOfficer: "Supplier purchase orders, fabric / trims bookings and proforma invoices, followed up against goods received.",
+  SecurityOfficer: "The gate: goods checked against their approved gate pass, and the visitor register.",
+  MaintenanceOfficer: "Machine breakdowns and their causes, preventive maintenance due dates, spare parts requisitions and the downtime register.",
 };
 
 /** The documentation roles (Document Controller, Merchandiser, Store, QC, Compliance, Commercial). */

@@ -57,6 +57,8 @@ public static class DocumentCategories
     public const string Devices = "devices";
     public const string Procurement = "procurement";
     public const string Accounts = "accounts";
+    public const string Maintenance = "maintenance";
+    public const string Security = "security";
 
     public static readonly IReadOnlyList<(string Code, string Name, string Permission, string Prefix)> All = new[]
     {
@@ -67,9 +69,11 @@ public static class DocumentCategories
         (Merchandising, "Merchandising", Permissions.DocCatMerchandising, "MER"),
         (Compliance, "Compliance", Permissions.DocCatCompliance, "CMP"),
         (Commercial, "Commercial & shipping", Permissions.DocCatCommercial, "COM"),
-        (Devices, "Devices & maintenance", Permissions.DocCatDevices, "DEV"),
+        (Devices, "Devices", Permissions.DocCatDevices, "DEV"),
         (Procurement, "Procurement", Permissions.DocCatProcurement, "PUR"),
         (Accounts, "Accounts & finance", Permissions.DocCatAccounts, "ACC"),
+        (Maintenance, "Maintenance", Permissions.DocCatMaintenance, "MNT"),
+        (Security, "Security & gate", Permissions.DocCatSecurity, "SEC"),
     };
 
     public static string? PermissionFor(string category) => All.FirstOrDefault(c => c.Code == category).Permission;
@@ -252,6 +256,39 @@ public static class DocumentCatalog
                 CT("grade", "Grade"), CT("department", "Department"), CT("line", "Line"), CT("joinedOn", "Joined on"), CT("employmentType", "Employment type"), CT("status", "Status"),
                 Remarks,
             }),
+        new("hr.appointment_letter", "Appointment Letter", DocumentCategories.Hr,
+            "A worker's appointment letter, filled from the worker directory: designation, grade, joining date, probation and the wage break-up (basic, house rent, medical, conveyance, food; gross calculated). A gross below the garment-sector minimum wage or a house rent under half of the basic is flagged.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "letterNo",
+            Keywords: new[] { "appointment letter", "letter of appointment", "joining letter", "offer letter" },
+            Fields: new[]
+            {
+                T("letterNo", "Letter no.", true), T("workerCode", "Worker ID", true, lookup: "worker"), CT("fullName", "Name"), CT("designation", "Designation"),
+                CT("grade", "Grade"), CT("department", "Department"), CT("joinedOn", "Joining date"), D("issueDate", "Issued on", true), I("probationMonths", "Probation (months)"),
+                N("basic", "Basic", true), N("houseRent", "House rent", true), N("medical", "Medical"), N("conveyance", "Conveyance"), N("food", "Food"), C("gross", "Gross wage"),
+                T("workingHours", "Working hours"), A("terms", "Other terms"), Remarks,
+            }),
+        new("hr.id_card", "Worker ID Card", DocumentCategories.Hr,
+            "An identity card issued to a worker, filled from the worker directory (name, designation, department, joining date). A second live card for the same worker, or a card for a worker who is not active, is flagged.",
+            DocumentRisks.Low, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "cardNo",
+            Keywords: new[] { "id card", "identity card", "worker card" },
+            Fields: new[]
+            {
+                T("cardNo", "Card no.", true), T("workerCode", "Worker ID", true, lookup: "worker"), CT("fullName", "Name"), CT("designation", "Designation"),
+                CT("department", "Department"), CT("joinedOn", "Joining date"), D("issueDate", "Issued on", true), D("validUntil", "Valid until"),
+                S("bloodGroup", "Blood group", false, "A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"), Remarks,
+            }),
+        new("hr.service_book", "Service Book", DocumentCategories.Hr,
+            "A worker's service book (one per worker): personal particulars, nominee and the wage history, with the employment details from the worker directory. The age at joining is checked (under 14 refused, under 18 flagged) and the date of birth against the directory.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "workerCode",
+            Keywords: new[] { "service book", "service record", "service history" },
+            Fields: new[]
+            {
+                T("workerCode", "Worker ID", true, lookup: "worker"), CT("fullName", "Name"), CT("designation", "Designation"), CT("department", "Department"), CT("joinedOn", "Joining date"),
+                T("fatherName", "Father's name", true), T("motherName", "Mother's name", true), D("dateOfBirth", "Date of birth", true), T("nidNo", "NID / birth registration no."),
+                A("permanentAddress", "Permanent address", true), A("presentAddress", "Present address"), T("nominee", "Nominee"), T("nomineeRelation", "Nominee's relation"),
+                Tbl("wageHistory", "Wage history", false, D("effectiveFrom", "From", true), T("designation", "Designation"), N("basic", "Basic", true), N("gross", "Gross", true), T("reason", "Reason")),
+                Remarks,
+            }),
         new("hr.payroll_input", "Payroll Input Report", DocumentCategories.Hr,
             "Per-worker days present, on approved leave and absent, net hours, late count and confirmed payable overtime for a pay period. Input for payroll; no salary is calculated.",
             DocumentRisks.High, ApprovalLevels.ReviewAndApprove, PeriodKind.Range, Generated: true,
@@ -285,7 +322,7 @@ public static class DocumentCatalog
                 C("totalAccepted", "Total accepted"), C("totalAmount", "Total amount"), C("rollCount", "Rolls", FieldKind.Integer), Remarks,
             }),
         new("store.gate_pass", "Gate Pass", DocumentCategories.Store,
-            "Goods leaving or entering through the factory gate, authorised before they move: returnable items need a return date and their returns are tracked; a pass is checked off at the gate.",
+            "Goods leaving or entering through the factory gate, authorised before they move: returnable items need a return date and their returns are tracked. Security checks the goods against the approved pass in the gate movement log.",
             DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "passNo",
             Keywords: new[] { "gate pass", "out pass", "returnable", "non-returnable", "gate out", "gate in" },
             Fields: new[]
@@ -307,7 +344,7 @@ public static class DocumentCatalog
             {
                 C("passesToday", "Passes that day", FieldKind.Integer), C("returnablesOut", "Returnable passes out", FieldKind.Integer), C("overdue", "Overdue returns", FieldKind.Integer),
                 GTbl("rows", "Gate passes", CT("passNo", "Pass"), CT("passDate", "Date"), CT("direction", "In / out"), CT("passType", "Type"), CT("party", "Party"),
-                    CT("purpose", "Purpose"), C("quantity", "Quantity"), C("outstanding", "Still out"), CT("expectedReturnDate", "Back by"), CT("status", "Status"), CT("document", "Document")),
+                    CT("purpose", "Purpose"), C("quantity", "Quantity"), C("outstanding", "Still out"), CT("expectedReturnDate", "Back by"), CT("status", "Status"), CT("gateChecked", "At the gate"), CT("document", "Document")),
                 Remarks,
             }),
         new("store.requisition", "Material Requisition", DocumentCategories.Store,
@@ -399,6 +436,24 @@ public static class DocumentCatalog
                 C("majorAccept", "Major Ac", FieldKind.Integer), C("majorReject", "Major Re", FieldKind.Integer), C("minorAccept", "Minor Ac", FieldKind.Integer), C("minorReject", "Minor Re", FieldKind.Integer),
                 CT("result", "Result"), T("inspector", "Inspector", true), Remarks,
             }),
+        new("qc.fabric_inspection", "Fabric Inspection (4-Point)", DocumentCategories.Quality,
+            "Incoming fabric inspected roll by roll with the 4-point system (after ASTM D5430): defects counted as 1, 2, 3 or 4 points; points per 100 square yards = points × 3600 ÷ (inspected yards × cuttable width in inches), against the acceptance limit (40 unless the buyer sets another). Length and width shortages against the ticket are flagged.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "reportNo",
+            Keywords: new[] { "4 point", "four point", "4-point", "fabric inspection", "points per 100" },
+            Fields: new[]
+            {
+                T("reportNo", "Report no.", true), D("inspectionDate", "Inspection date", true), T("supplier", "Supplier", true),
+                T("grnReference", "GRN / challan no."), T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("itemCode", "Fabric item code", lookup: "item"),
+                T("fabric", "Fabric (construction / GSM)", true), T("color", "Colour"), N("acceptLimit", "Acceptance limit", unit: "pts / 100 sq yd"),
+                I("rollsReceived", "Rolls received"),
+                Tbl("rolls", "Rolls inspected", true, T("rollNumber", "Roll no.", true), T("lotNumber", "Lot / dye lot"), T("shade", "Shade"),
+                    N("ticketLengthYd", "Ticket length (yd)", true), N("actualLengthYd", "Inspected length (yd)", true), N("ticketWidthIn", "Ticket width (in)"),
+                    N("cuttableWidthIn", "Cuttable width (in)", true), I("points1", "1-pt defects"), I("points2", "2-pt defects"), I("points3", "3-pt defects"), I("points4", "4-pt defects"),
+                    C("points", "Points", FieldKind.Integer), C("pointsPer100", "Points / 100 sq yd"), CT("result", "Result")),
+                C("rollsInspected", "Rolls inspected", FieldKind.Integer), C("rollsFailed", "Rolls failed", FieldKind.Integer), C("inspectedYards", "Yards inspected"),
+                C("totalPoints", "Total points", FieldKind.Integer), C("averagePer100", "Average points / 100 sq yd"), C("inspectedPct", "Share of rolls inspected"),
+                CT("lotResult", "Lot result"), T("inspector", "Inspector", true), Remarks,
+            }),
         new("qc.capa", "CAPA Report", DocumentCategories.Quality,
             "Corrective and preventive action for a quality problem.",
             DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, LineOption: true,
@@ -457,6 +512,30 @@ public static class DocumentCatalog
                 N("commercialPct", "Commercial cost %"), N("marginPct", "Margin %"), N("quotedPrice", "Quoted price"),
                 C("totalCost", "Total cost"), C("commercialCost", "Commercial cost"), C("fobPrice", "FOB price"), C("fobPerPiece", "FOB per piece"), Remarks,
             }),
+        new("merch.sample", "Sample Submission", DocumentCategories.Merchandising,
+            "One sample sent to the buyer (lab dip, strike-off, trims, proto, fit, size set, PP, TOP or shipment sample) and the buyer's reply. Filed when sent; revise it when the buyer answers. A reply past its due date is flagged.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.None, Generated: false, NumberField: "sampleRef",
+            Keywords: new[] { "sample submission", "lab dip", "strike off", "pp sample", "fit sample", "size set", "sample approval" },
+            Fields: new[]
+            {
+                T("sampleRef", "Sample ref.", true), T("buyerPo", "Buyer PO / order", true, lookup: "merch_order"), CT("buyer", "Buyer"), T("style", "Style"),
+                S("sampleType", "Sample", true, SampleTracking.Types), I("round", "Submission no."), T("color", "Colour"), T("size", "Size"),
+                D("sentOn", "Sent on", true), T("courier", "Courier / AWB no."), D("replyDueBy", "Reply due by"),
+                S("buyerStatus", "Buyer's decision", true, SampleTracking.Statuses), D("decisionOn", "Decided on"), A("buyerComments", "Buyer's comments"), Remarks,
+            }),
+        new("merch.sample_status", "Sample Approval Status", DocumentCategories.Merchandising,
+            "Every sample's latest submission (per buyer order, sample type and colour) as of a day: waiting, overdue, rejected or approved, and the active buyer orders delivering within 45 days without an approved PP sample.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "sample status", "sample tracker", "approval status" },
+            Fields: new[]
+            {
+                C("pending", "Waiting for the buyer", FieldKind.Integer), C("overdue", "Reply overdue", FieldKind.Integer), C("rejected", "Rejected (resubmit)", FieldKind.Integer),
+                C("ppMissing", "Orders without PP approval", FieldKind.Integer),
+                GTbl("rows", "Samples", CT("buyerPo", "Buyer PO"), CT("buyer", "Buyer"), CT("sampleType", "Sample"), CT("color", "Colour"), C("round", "Round", FieldKind.Integer),
+                    CT("sentOn", "Sent"), CT("status", "Buyer's decision"), C("daysWaiting", "Days waiting", FieldKind.Integer), CT("flag", "Flag"), CT("document", "Document")),
+                GTbl("ppGaps", "Orders delivering soon without PP approval", CT("buyerPo", "Buyer PO"), CT("buyer", "Buyer"), CT("deliveryDate", "Delivery"), CT("ppStatus", "PP sample")),
+                Remarks,
+            }),
         new("merch.buyer_instruction", "Buyer Instruction Sheet", DocumentCategories.Merchandising,
             "The buyer's labelling, packing, quality and shipping instructions for an order.",
             DocumentRisks.Low, ApprovalLevels.Single, PeriodKind.None, Generated: false,
@@ -502,6 +581,18 @@ public static class DocumentCatalog
                 C("attendeeCount", "Attendees", FieldKind.Integer), Remarks,
             }),
 
+        new("compliance.fire_drill", "Fire Drill Record", DocumentCategories.Compliance,
+            "One fire / evacuation drill: alarm to everyone out (minutes calculated) against the target, people counted at the assembly point against the people inside, observations and corrective actions. A slow evacuation or people not accounted for needs a corrective action; a next drill more than 6 months later, or a gap of more than 6 months since the last approved drill, is flagged.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false,
+            Keywords: new[] { "fire drill", "evacuation drill", "mock drill", "fire evacuation" },
+            Fields: new[]
+            {
+                D("drillDate", "Drill date", true), S("drillType", "Drill", true, "ANNOUNCED", "UNANNOUNCED", "NIGHT_SHIFT"), T("shift", "Shift"), T("building", "Building / floors", true),
+                T("alarmTime", "Alarm (HH:mm)", true), T("allClearTime", "Everyone out (HH:mm)", true), N("targetMinutes", "Target (min)"), C("evacuationMinutes", "Evacuation (min)"),
+                I("peopleInside", "People inside", true), I("peopleCounted", "Counted at the assembly point", true), C("accountedPct", "Accounted for", unit: "%"),
+                I("exitsUsed", "Exits used"), A("observations", "Observations"), A("correctiveActions", "Corrective actions"),
+                T("conductedBy", "Conducted by", true), T("observer", "Fire service / external observer"), D("nextDrillDue", "Next drill due"), Remarks,
+            }),
         new("compliance.license", "License / Certificate", DocumentCategories.Compliance,
             "A license, permit or certification the factory must keep valid (trade, factory, fire, boiler, environment, ETP, bond, IRC / ERC, BGMEA, building safety, BSCI / WRAP / Sedex and other buyer certifications), with its expiry. Reminders go out 30, 15 and 7 days before it expires and when it has expired; a renewal is a new document with the new expiry.",
             // No number-based duplicate key: a renewal often keeps the license number.
@@ -629,7 +720,6 @@ public static class DocumentCatalog
                 Remarks,
             }),
 
-        // ── Devices ─────────────────────────────────────────────────────────
         // ── Procurement ──
         new("procurement.supplier_po", "Supplier Purchase Order", DocumentCategories.Procurement,
             "An order to a supplier for fabric, trims or accessories; line amounts and totals are calculated. Goods received (GRN) quoting the PO number are checked against it.",
@@ -715,6 +805,7 @@ public static class DocumentCatalog
                     N("otHours", "OT hours", unit: "h"), N("otRate", "OT rate / h"), N("deductions", "Deductions"), C("gross", "Gross"), C("net", "Net")),
                 C("workers", "Workers", FieldKind.Integer), C("totalGross", "Total gross"), C("totalNet", "Total net"), Remarks,
             }),
+        // ── Devices ──
         new("devices.log", "Device Log Report", DocumentCategories.Devices,
             "Device health of a period from the device event history: events, errors, warnings and offline periods per device.",
             DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Range, Generated: true,
@@ -727,17 +818,82 @@ public static class DocumentCatalog
                 GTbl("issues", "Errors and warnings", CT("at", "When"), CT("device", "Device"), CT("type", "Event"), CT("severity", "Severity"), CT("message", "Message")),
                 Remarks,
             }),
-        new("devices.maintenance", "Maintenance Record", DocumentCategories.Devices,
-            "Preventive or breakdown maintenance of a machine, filled from the machine register.",
+        // ── Maintenance ──
+        new("maintenance.record", "Maintenance / Breakdown Record", DocumentCategories.Maintenance,
+            "Preventive, breakdown or calibration work on one machine, filled from the machine register: for a breakdown the cause of the stoppage and the downtime, the parts replaced and their cost. A preventive record marks the plan's task as done.",
             DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false,
-            Keywords: new[] { "maintenance", "machine repair", "service record" },
+            Keywords: new[] { "maintenance", "machine repair", "service record", "breakdown", "machine breakdown" },
             Fields: new[]
             {
                 T("machineCode", "Machine (asset tag)", true, lookup: "machine"), CT("machineType", "Machine type"), CT("brand", "Brand"), CT("serialNumber", "Serial no."),
-                S("maintenanceType", "Type", true, "PREVENTIVE", "BREAKDOWN", "CALIBRATION"), D("maintenanceDate", "Date", true), I("downtimeMinutes", "Downtime (min)"),
+                S("maintenanceType", "Type", true, "PREVENTIVE", "BREAKDOWN", "CALIBRATION"), D("maintenanceDate", "Date", true),
+                S("breakdownCause", "Cause of the stoppage", false, MaintenancePlan.Causes), I("downtimeMinutes", "Downtime (min)"),
+                T("pmTask", "Plan task done", help: "For preventive work: the task as written in the preventive maintenance plan. Empty = every planned task of this machine."),
                 T("technician", "Technician", true), A("problem", "Problem"), A("actionTaken", "Action taken", true),
                 Tbl("parts", "Parts replaced", false, T("part", "Part", true), N("quantity", "Qty", true), N("cost", "Cost")), C("partsCost", "Parts cost"),
                 D("nextDueDate", "Next due"),
+            }),
+        new("maintenance.pm_plan", "Preventive Maintenance Plan", DocumentCategories.Maintenance,
+            "Which machine needs which preventive task how often (weekly to yearly). The next due date of each task is calculated from the last time it was done; reminders go out a week before and when it is overdue. A newer approved plan replaces an older one task by task.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "planNo",
+            Keywords: new[] { "preventive maintenance", "pm plan", "pm schedule", "maintenance schedule", "maintenance plan" },
+            Fields: new[]
+            {
+                T("planNo", "Plan no.", true), D("effectiveFrom", "Effective from", true), T("responsible", "Responsible"),
+                Tbl("tasks", "Tasks", true, T("machineCode", "Machine (asset tag)", true, lookup: "machine"), CT("machineType", "Machine type"),
+                    T("task", "Task", true), S("frequency", "Every", true, MaintenancePlan.Frequencies), D("lastDoneOn", "Last done"), CT("nextDueOn", "Next due")),
+                C("taskCount", "Tasks", FieldKind.Integer), C("machineCount", "Machines", FieldKind.Integer), Remarks,
+            }),
+        new("maintenance.spare_requisition", "Spare Parts Requisition", DocumentCategories.Maintenance,
+            "Spare parts asked from the store for a breakdown, preventive work or to keep in hand: each part is checked against the store stock; parts the store doesn't hold must be bought.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "reqNo",
+            Keywords: new[] { "spare parts", "spares requisition", "spare requisition", "parts request" },
+            Fields: new[]
+            {
+                T("reqNo", "Requisition no.", true), D("requestedOn", "Requested on", true), S("purpose", "For", true, "BREAKDOWN", "PREVENTIVE", "STOCK_UP"),
+                S("urgency", "Urgency", false, "NORMAL", "URGENT"), T("machineCode", "Machine (asset tag)", lookup: "machine"), CT("machineType", "Machine type"),
+                Tbl("items", "Parts", true, T("itemCode", "Item code", lookup: "item"), T("description", "Part", true), T("unit", "Unit", true),
+                    N("quantity", "Quantity", true), C("inStock", "In store"), N("unitCost", "Unit cost"), C("amount", "Amount")),
+                C("totalAmount", "Total amount"), Remarks,
+            }),
+        new("maintenance.downtime_register", "Machine Downtime & PM Register", DocumentCategories.Maintenance,
+            "Machine stoppages of a period from the approved breakdown records, by cause and by machine, with parts cost; and every preventive maintenance task with its next due date as of the period's last day (overdue and due soon first).",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Range, Generated: true,
+            Keywords: new[] { "downtime register", "breakdown register", "machine downtime", "pm status" },
+            Fields: new[]
+            {
+                C("breakdowns", "Breakdowns", FieldKind.Integer), C("downtimeMinutes", "Downtime (min)"), C("partsCost", "Parts cost"),
+                C("pmOverdue", "PM overdue", FieldKind.Integer), C("pmDueSoon", "PM due within a week", FieldKind.Integer),
+                GTbl("byCause", "Stoppages by cause", CT("cause", "Cause"), C("breakdowns", "Breakdowns", FieldKind.Integer), C("minutes", "Minutes")),
+                GTbl("byMachine", "By machine", CT("machine", "Machine"), CT("machineType", "Type"), C("breakdowns", "Breakdowns", FieldKind.Integer),
+                    C("minutes", "Minutes"), C("partsCost", "Parts cost")),
+                GTbl("pm", "Preventive maintenance", CT("machine", "Machine"), CT("task", "Task"), CT("frequency", "Every"), CT("lastDone", "Last done"),
+                    CT("nextDue", "Next due"), C("daysLeft", "Days left", FieldKind.Integer), CT("status", "Status"), CT("plan", "Plan")),
+                Remarks,
+            }),
+        // ── Security & gate ──
+        new("security.gate_log", "Gate Movement Log", DocumentCategories.Security,
+            "One day's goods movements at the gate, each checked against its gate pass: the pass must exist and be approved, the direction and date must fit, and the count at the gate must match the pass (or what is still out on a returnable pass). A pass used twice to go out is flagged.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: false,
+            Keywords: new[] { "gate movement", "gate log", "security log", "gate check" },
+            Fields: new[]
+            {
+                Tbl("movements", "Movements", true, T("passNo", "Gate pass no.", true, lookup: "gate_pass"), S("direction", "Direction", true, "OUT", "IN"),
+                    T("time", "Time (HH:mm)", true), T("vehicleNo", "Vehicle no."), N("countedQty", "Counted at the gate", true),
+                    CT("party", "Party"), C("expectedQty", "On the pass"), CT("check", "Check"), T("checkedBy", "Checked by", true), T("note", "Note")),
+                C("movementCount", "Movements", FieldKind.Integer), C("mismatches", "Count mismatches", FieldKind.Integer), C("notApproved", "Without an approved pass", FieldKind.Integer),
+                Remarks,
+            }),
+        new("security.visitor_log", "Visitor Register", DocumentCategories.Security,
+            "The visitors of one day: who, from where, whom they met, the visitor card and the time in and out. Visitors not signed out are flagged.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: false,
+            Keywords: new[] { "visitor register", "visitor log", "visitors book", "guest register" },
+            Fields: new[]
+            {
+                Tbl("visitors", "Visitors", true, T("name", "Name", true), T("company", "Company / from"), T("contact", "Phone"), T("idNo", "ID / NID no."),
+                    T("purpose", "Purpose", true), T("host", "To meet", true), T("timeIn", "In (HH:mm)", true), T("timeOut", "Out (HH:mm)"),
+                    T("badgeNo", "Visitor card"), T("vehicleNo", "Vehicle no.")),
+                C("visitorCount", "Visitors", FieldKind.Integer), C("stillInside", "Not signed out", FieldKind.Integer), Remarks,
             }),
     };
 

@@ -697,6 +697,17 @@ public sealed class DemoSeeder
                 Ok(await setup.SaveCapacitySettingsAsync(c.Manager, line, new(eff, StationsPerLine, "Standard loading, 1 shift", null, null, null), null, ct), "capacity"));
         }
 
+        // Each running order on its line for the loading period: a daily plan item needs the allocation in force on its day.
+        var allocations = sp.GetRequiredService<IAllocationService>();
+        foreach (var (line, (num, _)) in prod.LineOrders)
+        {
+            var orderId = prod.Orders[num];
+            if (await db.ProductionAllocations.AnyAsync(a => a.OrderId == orderId && a.LineId == line, ct)) continue;   // a resumed seed keeps them
+            await Optional($"allocation {line}", async () =>
+                Ok(await allocations.CreateAsync(c.Manager, new(orderId, line, num == "BBD-PO-24117" ? 12000 : 9000, D(-16), D(30), "NORMAL", null,
+                    $"Line loading for {num}", null, null, "Initial line loading", null), null, ct), "allocation"));
+        }
+
         var targets = sp.GetRequiredService<ITargetService>();
         if (!await db.ProductionTargets.AnyAsync(t => t.FactoryId == org.FactoryId, ct))
             foreach (var (line, qty) in Lines.Zip(new[] { 420, 240, 290 }))

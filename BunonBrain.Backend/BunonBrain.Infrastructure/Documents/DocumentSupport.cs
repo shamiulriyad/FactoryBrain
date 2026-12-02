@@ -176,8 +176,15 @@ public sealed class DocumentEnricher
                 {
                     if (w.Status != "Active") c.Warn("workerCode", "worker_not_active", $"{w.WorkerCode} is {w.Status.ToLowerInvariant()}.");
                     var issue = DocJson.Date(d["issueDate"]);
-                    var live = (await LiveByFieldAsync(doc, "hr.id_card", "workerCode", w.WorkerCode, ct))
-                        .Where(x => DocJson.Date(x.Data["validUntil"]) is not { } until || issue is null || until >= issue).ToList();
+                    // Every live card of this worker (JSON containment on the stored Worker ID, which the enricher keeps canonical).
+                    var mine = System.Text.Json.JsonSerializer.Serialize(new { workerCode = w.WorkerCode });
+                    var cards = await (from x in _db.FactoryDocuments.AsNoTracking()
+                                       join v in _db.FactoryDocumentVersions.AsNoTracking() on new { Id = x.Id, N = x.CurrentVersion } equals new { Id = v.DocumentId, N = v.Number }
+                                       where x.FactoryId == doc.FactoryId && x.TypeCode == "hr.id_card" && x.Id != doc.Id
+                                             && x.Status != DocumentStatuses.Archived && x.Status != DocumentStatuses.Rejected
+                                             && EF.Functions.JsonContains(v.DataJson, mine)
+                                       select new { x.Reference, v.DataJson }).ToListAsync(ct);
+                    var live = cards.Where(x => DocJson.Date(DocJson.Parse(x.DataJson)["validUntil"]) is not { } until || issue is null || until >= issue).ToList();
                     if (live.Count > 0) c.Warn("workerCode", "card_already_issued", $"{w.WorkerCode} already has a card ({live[0].Reference}): withdraw it first.");
                 }
                 if (type.Code == "hr.service_book")
@@ -898,8 +905,9 @@ public sealed class DocumentEnricher
             var dir = DocJson.Str(row["direction"]);
             var passDir = DocJson.Str(p["direction"]);
             var expected = ExpectedAtGate(p, dir);
-            if (dir is not null && passDir is not null && expected is null && dir != passDir)
-                c.Warn($"movements[{i}].direction", "wrong_direction", $"Row {i + 1}: pass {no} is for goods going {passDir.ToLowerInvariant()}.");
+            var wrongWay = dir is not null && passDir is not null && expected is null && dir != passDir;
+            if (wrongWay)
+                c.Warn($"movements[{i}].direction", "wrong_direction", $"Row {i + 1}: pass {no} is for goods going {passDir!.ToLowerInvariant()}.");
             if (expected is { } e) row["expectedQty"] = DocJson.Num(e);
             string check;
             if (pass.Status != DocumentStatuses.Approved)
@@ -907,6 +915,7 @@ public sealed class DocumentEnricher
                 c.Warn($"movements[{i}].passNo", "pass_not_approved", $"Row {i + 1}: pass {pass.Reference} is {pass.Status.ToLowerInvariant().Replace('_', ' ')}, not approved: hold the goods until it is.");
                 check = "NOT APPROVED"; notApproved++;
             }
+            else if (wrongWay) { check = "WRONG DIRECTION"; mismatches++; }
             else if (expected is { } ex && DocJson.Dec(row["countedQty"]) is { } counted && counted != ex)
             {
                 c.Warn($"movements[{i}].countedQty", "count_mismatch", $"Row {i + 1}: {counted} counted at the gate, pass {no} says {ex}.");

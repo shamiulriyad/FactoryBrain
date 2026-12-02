@@ -401,7 +401,7 @@ public static class DocumentRules
             case "qc.fabric_inspection":
             {
                 var limit = FabricInspection.Limit(D(d["acceptLimit"]));
-                int count = 0, failed = 0, points = 0; decimal yards = 0, area = 0;
+                int count = 0, failed = 0, points = 0, scoredPoints = 0; decimal yards = 0, area = 0;
                 foreach (var r in DocJson.Rows(d, "rolls").OfType<JsonObject>())
                 {
                     count++;
@@ -411,14 +411,15 @@ public static class DocumentRules
                     var per = FabricInspection.Per100(p, D(r["actualLengthYd"]), D(r["cuttableWidthIn"]));
                     Set(r, "pointsPer100", per, 1);
                     if (per is { } x) { r["result"] = x > limit ? "FAIL" : "PASS"; if (x > limit) failed++; } else r.Remove("result");
-                    if (D(r["actualLengthYd"]) is > 0 and { } len && D(r["cuttableWidthIn"]) is > 0 and { } w) { yards += len; area += len * w; }
+                    if (D(r["actualLengthYd"]) is > 0 and { } len && D(r["cuttableWidthIn"]) is > 0 and { } w) { yards += len; area += len * w; scoredPoints += p; }
                 }
                 Set(d, "rollsInspected", count, 0);
                 Set(d, "rollsFailed", count > 0 ? failed : null, 0);
                 Set(d, "inspectedYards", count > 0 ? yards : null, 2);
                 Set(d, "totalPoints", count > 0 ? points : null, 0);
-                // Lot average weighted by area: all points over all inspected square yards.
-                decimal? avg = area > 0 ? points * 3600m / area : null;
+                // Lot average weighted by area: the points of the measured rolls over their inspected square yards
+                // (a roll without length or width can't be scored and doesn't count).
+                decimal? avg = area > 0 ? scoredPoints * 3600m / area : null;
                 Set(d, "averagePer100", avg, 1);
                 Set(d, "inspectedPct", D(d["rollsReceived"]) is > 0 and { } rec ? count * 100m / rec : null, 1);
                 if (avg is { } a) d["lotResult"] = a > limit ? "FAIL" : failed > 0 ? "PASS (rolls failed)" : "PASS"; else d.Remove("lotResult");

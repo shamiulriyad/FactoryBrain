@@ -166,6 +166,35 @@ public sealed class DocumentEnricher
             case "security.gate_log":
                 await GateLogAsync(doc, d, c, ct);
                 break;
+            case "hr.appointment_letter":
+            case "hr.id_card":
+            case "hr.service_book":
+            {
+                var w = await WorkerProfileAsync(doc.FactoryId, d, c, ct);
+                if (w is null) break;
+                if (type.Code == "hr.id_card")
+                {
+                    if (w.Status != "Active") c.Warn("workerCode", "worker_not_active", $"{w.WorkerCode} is {w.Status.ToLowerInvariant()}.");
+                    var issue = DocJson.Date(d["issueDate"]);
+                    var live = (await LiveByFieldAsync(doc, "hr.id_card", "workerCode", w.WorkerCode, ct))
+                        .Where(x => DocJson.Date(x.Data["validUntil"]) is not { } until || issue is null || until >= issue).ToList();
+                    if (live.Count > 0) c.Warn("workerCode", "card_already_issued", $"{w.WorkerCode} already has a card ({live[0].Reference}): withdraw it first.");
+                }
+                if (type.Code == "hr.service_book")
+                {
+                    var dob = DocJson.Date(d["dateOfBirth"]);
+                    if (dob is null && w.DateOfBirth is { } known) { d["dateOfBirth"] = known.ToString("yyyy-MM-dd", Inv); dob = known; }
+                    else if (dob is { } entered && w.DateOfBirth is { } dir && entered != dir)
+                        c.Warn("dateOfBirth", "dob_differs", $"The worker directory has {dir:yyyy-MM-dd} as the date of birth.");
+                    if (dob is { } b && w.JoinedOn is { } joined)
+                    {
+                        var age = HrStandards.AgeOn(b, joined);
+                        if (age < HrStandards.MinimumAge) c.Error("dateOfBirth", "under_age", $"The worker was {age} at joining: under {HrStandards.MinimumAge} can't be employed.");
+                        else if (age < HrStandards.AdultAge) c.Warn("dateOfBirth", "adolescent_at_joining", $"The worker was {age} at joining: an adolescent worker (fitness certificate and limited hours).");
+                    }
+                }
+                break;
+            }
             case "compliance.fire_drill":
             {
                 if (DocJson.Date(d["drillDate"]) is not { } day) break;
@@ -784,6 +813,24 @@ public sealed class DocumentEnricher
             if (otHours > payable)
                 c.Warn($"rows[{i}].otHours", "ot_over_payable", $"Row {i + 1}: {otHours} OT hours entered, {Math.Round(payable, 2)} h confirmed payable on {input.Reference}.");
         }
+    }
+
+    /// <summary>Fills a document's worker details from the directory (name, designation, grade, department, joining date); an unknown Worker ID is an error.</summary>
+    private async Task<WorkerProfile?> WorkerProfileAsync(Guid factoryId, JsonObject d, DocumentChecks c, CancellationToken ct)
+    {
+        var code = DocJson.Str(d["workerCode"]);
+        foreach (var k in new[] { "fullName", "designation", "grade", "department", "joinedOn" }) d.Remove(k);
+        var w = await WorkerAsync(factoryId, code, ct);
+        if (code is not null && w is null) { c.Error("workerCode", "unknown_worker", "No worker with this Worker ID in this factory."); return null; }
+        if (w is null) return null;
+        var dept = w.DepartmentId is null ? null : await _db.Departments.AsNoTracking().Where(x => x.Id == w.DepartmentId).Select(x => x.Name).FirstOrDefaultAsync(ct);
+        d["workerCode"] = w.WorkerCode; d["fullName"] = w.FullName;
+        if (w.Designation is not null) d["designation"] = w.Designation;
+        if (w.Grade is not null) d["grade"] = w.Grade;
+        if (dept is not null) d["department"] = dept;
+        if (w.JoinedOn is { } j) d["joinedOn"] = j.ToString("yyyy-MM-dd", Inv);
+        else c.Warn("joinedOn", "not_recorded", "The joining date is not recorded in the worker directory.");
+        return w;
     }
 
     /// <summary>The live (not rejected or archived) gate passes with these numbers, by upper-case number.</summary>

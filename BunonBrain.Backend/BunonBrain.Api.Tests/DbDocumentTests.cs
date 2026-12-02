@@ -747,6 +747,63 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Hr_letters_are_filled_from_the_directory_and_check_wages_cards_and_age()
+    {
+        var (f, _) = await NewFactory();
+        var hr = await NewPerson(R.HrOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var code = $"WH-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var joined = today.AddYears(-1);
+        await Db(async db =>
+        {
+            db.Workers.Add(new WorkerProfile { Id = Guid.NewGuid(), WorkerNumber = await TestWorkers.NextNumberAsync(db), FactoryId = f, WorkerCode = code, FullName = "Rahima Khatun",
+                Designation = "Sewing Operator", Grade = "7", JoinedOn = joined, DateOfBirth = joined.AddYears(-17) });
+            await db.SaveChangesAsync();
+        });
+
+        async Task<Reply> Create(string type, object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", hr.Token, new { factoryId = f, typeCode = type, mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+
+        // Appointment letter: details from the directory; a wage below the minimum and a low house rent are flagged.
+        var letter = await Create("hr.appointment_letter", new { letterNo = $"AL-{Guid.NewGuid():N}"[..10], workerCode = code.ToLowerInvariant(), issueDate = Iso(today),
+            probationMonths = 3, basic = 6000, houseRent = 2000, medical = 750, conveyance = 450, food = 1250 });
+        var data = letter.Body.GetProperty("data");
+        Assert.Equal("Rahima Khatun", data.GetProperty("fullName").GetString());
+        Assert.Equal("Sewing Operator", data.GetProperty("designation").GetString());
+        Assert.Equal(Iso(joined), data.GetProperty("joinedOn").GetString());
+        Assert.Equal(10450m, data.GetProperty("gross").GetDecimal());
+        Assert.Contains("below_minimum_wage", Codes(letter, "warnings"));
+        Assert.Contains("house_rent_low", Codes(letter, "warnings"));
+
+        // ID card: an approved card makes a second one for the same worker flagged.
+        var card = await Create("hr.id_card", new { cardNo = $"ID-{Guid.NewGuid():N}"[..10], workerCode = code, issueDate = Iso(today), validUntil = Iso(today.AddYears(2)), bloodGroup = "B+" });
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(card)}/submit", hr.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(card)}/approve", manager.Token, new { }));
+        var second = await Create("hr.id_card", new { cardNo = $"ID-{Guid.NewGuid():N}"[..10], workerCode = code, issueDate = Iso(today) });
+        Assert.Contains("card_already_issued", Codes(second, "warnings"));
+
+        // Service book: date of birth taken from the directory; 17 at joining is an adolescent worker; one book per worker.
+        var book = await Create("hr.service_book", new { workerCode = code, fatherName = "Abdul Karim", motherName = "Rokeya Begum", permanentAddress = "Village, Upazila, District",
+            wageHistory = new[] { new { effectiveFrom = Iso(joined), basic = 6700, gross = 12500 }, new { effectiveFrom = Iso(joined.AddMonths(6)), basic = 6700, gross = 12000 } } });
+        Assert.Equal(Iso(joined.AddYears(-17)), book.Body.GetProperty("data").GetProperty("dateOfBirth").GetString());
+        Assert.Contains("adolescent_at_joining", Codes(book, "warnings"));
+        Assert.Contains("wage_reduced", Codes(book, "warnings"));
+        var again = await Send(HttpMethod.Post, "/api/documents", hr.Token, new { factoryId = f, typeCode = "hr.service_book", mode = "form",
+            data = new { workerCode = code, fatherName = "X", motherName = "Y", permanentAddress = "Z" } });
+        Assert.Equal(HttpStatusCode.Conflict, again.Status);
+
+        // An unknown worker is an error.
+        var unknown = await Create("hr.id_card", new { cardNo = $"ID-{Guid.NewGuid():N}"[..10], workerCode = "W-NOBODY", issueDate = Iso(today) });
+        Assert.Contains("unknown_worker", Codes(unknown, "errors"));
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

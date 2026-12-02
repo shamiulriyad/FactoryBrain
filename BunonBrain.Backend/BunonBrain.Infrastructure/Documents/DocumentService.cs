@@ -271,7 +271,7 @@ public sealed class DocumentService : IDocumentService
 
     private static (string? From, string? To) DateFields(string code) => code switch
     {
-        "hr.leave" => ("fromDate", "toDate"),
+        "hr.leave" => ("fromDate", "toDate"), "hr.appointment_letter" => ("issueDate", null), "hr.id_card" => ("issueDate", "validUntil"),
         "store.grn" => ("receivedOn", null), "store.issue" => ("issuedOn", null), "store.requisition" => ("requiredBy", null),
         "qc.aql" => ("inspectionDate", null), "qc.capa" => ("dueDate", null),
         "compliance.audit" => ("auditDate", null), "compliance.safety" => ("inspectionDate", null), "compliance.training" => ("trainingDate", null), "compliance.fire_drill" => ("drillDate", null),

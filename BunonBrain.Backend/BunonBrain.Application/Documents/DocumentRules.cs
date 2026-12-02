@@ -424,6 +424,12 @@ public static class DocumentRules
                 if (avg is { } a) d["lotResult"] = a > limit ? "FAIL" : failed > 0 ? "PASS (rolls failed)" : "PASS"; else d.Remove("lotResult");
                 break;
             }
+            case "hr.appointment_letter":
+            {
+                var parts = new[] { "basic", "houseRent", "medical", "conveyance", "food" }.Select(k => D(d[k])).ToList();
+                Set(d, "gross", parts.Any(p => p is not null) ? parts.Sum(p => p ?? 0) : null, 2);
+                break;
+            }
             case "compliance.fire_drill":
             {
                 var alarm = ParseTime(DocJson.Str(d["alarmTime"])); var clear = ParseTime(DocJson.Str(d["allClearTime"]));
@@ -863,6 +869,37 @@ public static class DocumentRules
                     var key = MaintenancePlan.TaskKey(m, t);
                     if (seen.TryGetValue(key, out var first)) c.Error($"tasks[{i}].task", "duplicate_task", $"Tasks {first + 1} and {i + 1} are the same task on {m}.");
                     else seen[key] = i;
+                }
+                break;
+            }
+            case "hr.appointment_letter":
+            {
+                foreach (var k in new[] { "basic", "houseRent", "medical", "conveyance", "food" })
+                    if (D(d[k]) is < 0) c.Error(k, "negative_amount", "Amounts can't be negative.");
+                if (D(d["basic"]) is { } basic && D(d["houseRent"]) is { } rent && rent < basic * HrStandards.MinHouseRentShare)
+                    c.Warn("houseRent", "house_rent_low", $"House rent ({rent}) is less than half of the basic ({basic}).");
+                if (D(d["gross"]) is { } gross && gross < HrStandards.MinimumGross)
+                    c.Warn("gross", "below_minimum_wage", $"The gross wage ({gross}) is below the garment-sector minimum wage ({HrStandards.MinimumGross}).");
+                if (D(d["probationMonths"]) is { } pm && (pm < 0 || pm > HrStandards.MaxProbationMonths))
+                    c.Warn("probationMonths", "probation_range", $"Probation is usually 0–{HrStandards.MaxProbationMonths} months.");
+                if (DocJson.Date(d["issueDate"]) is { } iss && iss > today) c.Error("issueDate", "future_date", "The issue date can't be in the future.");
+                break;
+            }
+            case "hr.id_card":
+                if (DocJson.Date(d["issueDate"]) is { } i1 && DocJson.Date(d["validUntil"]) is { } v1 && v1 <= i1) c.Error("validUntil", "date_order", "Valid until must be after the issue date.");
+                if (DocJson.Date(d["issueDate"]) is { } i2 && i2 > today) c.Error("issueDate", "future_date", "The issue date can't be in the future.");
+                break;
+            case "hr.service_book":
+            {
+                if (DocJson.Date(d["dateOfBirth"]) is { } dob && dob >= today) c.Error("dateOfBirth", "future_date", "The date of birth must be in the past.");
+                var wages = DocJson.Rows(d, "wageHistory").OfType<JsonObject>().ToList();
+                for (var i = 0; i < wages.Count; i++)
+                {
+                    if (D(wages[i]["basic"]) is { } b && D(wages[i]["gross"]) is { } g && g < b) c.Error($"wageHistory[{i}].gross", "gross_below_basic", $"Row {i + 1}: gross is below basic.");
+                    if (i > 0 && DocJson.Date(wages[i]["effectiveFrom"]) is { } cur && DocJson.Date(wages[i - 1]["effectiveFrom"]) is { } prev && cur <= prev)
+                        c.Error($"wageHistory[{i}].effectiveFrom", "date_order", $"Row {i + 1}: list the wage history oldest first.");
+                    if (i > 0 && D(wages[i]["gross"]) is { } g2 && D(wages[i - 1]["gross"]) is { } g1 && g2 < g1)
+                        c.Warn($"wageHistory[{i}].gross", "wage_reduced", $"Row {i + 1}: the gross wage went down ({g1} to {g2}); give the reason.");
                 }
                 break;
             }

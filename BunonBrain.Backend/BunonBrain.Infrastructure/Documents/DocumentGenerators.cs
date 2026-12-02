@@ -54,6 +54,7 @@ public sealed class DocumentGenerators
             "devices.log" => await DeviceLogAsync(factoryId, from, to, clock, ct),
             "procurement.delivery_status" => await DeliveryStatusAsync(factoryId, to, ct),
             "compliance.expiry_register" => await ExpiryRegisterAsync(factoryId, to, ct),
+            "store.gate_register" => await GateRegisterAsync(factoryId, to, ct),
             _ => throw new InvalidOperationException($"No generator for {type.Code}."),
         };
     }
@@ -423,6 +424,44 @@ public sealed class DocumentGenerators
     }
 
     // ── Store ───────────────────────────────────────────────────────────────
+
+    // ── Store: gate ─────────────────────────────────────────────────────────
+
+    /// <summary>The approved gate passes of the day, and every approved returnable pass still out on that day.</summary>
+    private async Task<GeneratedContent> GateRegisterAsync(Guid factoryId, DateOnly day, CancellationToken ct)
+    {
+        var passes = await ApprovedDataAsync(factoryId, "store.gate_pass", ct);
+        var arr = new JsonArray();
+        int today = 0, outCount = 0, overdue = 0;
+        foreach (var (reference, d) in passes.OrderBy(p => DocJson.Date(p.Data["passDate"]) ?? DateOnly.MinValue).ThenBy(p => DocJson.Str(p.Data["passNo"]), StringComparer.Ordinal))
+        {
+            var date = DocJson.Date(d["passDate"]);
+            if (date is { } dt && dt > day) continue;
+            var returnable = DocJson.Str(d["passType"]) == "RETURNABLE" && DocJson.Str(d["direction"]) == "OUT";
+            var outstanding = DocJson.Dec(d["outstanding"]) ?? 0;
+            var isToday = date == day;
+            var stillOut = returnable && outstanding > 0;
+            if (!isToday && !stillOut) continue;
+            var back = DocJson.Date(d["expectedReturnDate"]);
+            var status = !returnable ? (isToday ? "PASSED" : "")
+                : outstanding == 0 ? "RETURNED"
+                : back is { } b && b < day ? "OVERDUE" : "OUT";
+            if (isToday) today++;
+            if (stillOut) outCount++;
+            if (status == "OVERDUE") overdue++;
+            arr.Add(new JsonObject
+            {
+                ["passNo"] = DocJson.Str(d["passNo"]), ["passDate"] = date?.ToString("yyyy-MM-dd", Inv), ["direction"] = DocJson.Str(d["direction"]),
+                ["passType"] = DocJson.Str(d["passType"]), ["party"] = DocJson.Str(d["party"]), ["purpose"] = DocJson.Str(d["purpose"]),
+                ["quantity"] = DocJson.Dec(d["totalQuantity"]), ["outstanding"] = returnable ? outstanding : null,
+                ["expectedReturnDate"] = back?.ToString("yyyy-MM-dd", Inv), ["status"] = status, ["document"] = reference,
+            });
+        }
+        var data = new JsonObject { ["passesToday"] = today, ["returnablesOut"] = outCount, ["overdue"] = overdue, ["rows"] = arr };
+        var gaps = new List<DocumentIssue>();
+        if (arr.Count == 0) gaps.Add(new DocumentIssue("rows", "no_gate_passes", "No approved gate pass on this day and nothing returnable is out."));
+        return new GeneratedContent(data, gaps, arr.Count > 0);
+    }
 
     // ── Compliance: licenses and certificates ───────────────────────────────
 

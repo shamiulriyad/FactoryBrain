@@ -372,6 +372,48 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Gate_passes_track_returnable_goods_and_the_register_lists_what_is_still_out()
+    {
+        var (f, _) = await NewFactory();
+        var store = await NewPerson(R.StoreOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        object Items(int qty, int returned) => new[] { new { description = "Sewing machine for repair", unit = "pcs", quantity = qty, returnedQty = returned } };
+
+        // A returnable pass needs a return date; more can't come back than went out.
+        var noDate = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+        {
+            factoryId = f, typeCode = "store.gate_pass", mode = "form",
+            data = new { passNo = $"GP-{Guid.NewGuid():N}"[..12], passDate = Iso(today), direction = "OUT", passType = "RETURNABLE", party = "Juki service centre",
+                purpose = "Repair", items = Items(2, 3) },
+        });
+        Is(HttpStatusCode.Created, noDate);
+        Assert.Contains(noDate.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "expectedReturnDate");
+        Assert.Contains("returned_exceeds_sent", Codes(noDate, "errors"));
+
+        // Two machines went out five days ago, due back yesterday; one is back.
+        var late = await Send(HttpMethod.Post, "/api/documents", store.Token, new
+        {
+            factoryId = f, typeCode = "store.gate_pass", mode = "form",
+            data = new { passNo = $"GP-{Guid.NewGuid():N}"[..12], passDate = Iso(today.AddDays(-5)), direction = "OUT", passType = "RETURNABLE", party = "Juki service centre",
+                purpose = "Repair", expectedReturnDate = Iso(today.AddDays(-1)), items = Items(2, 1), checkedAtGate = true, checkedBy = "Guard Rahim" },
+        });
+        Is(HttpStatusCode.Created, late);
+        Assert.Equal(1m, late.Body.GetProperty("data").GetProperty("outstanding").GetDecimal());
+        Assert.Contains("return_overdue", Codes(late, "warnings"));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(late)}/submit", store.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(late)}/approve", manager.Token, new { }));
+
+        // The gate register shows it as overdue.
+        var register = await Send(HttpMethod.Post, "/api/documents", store.Token, new { factoryId = f, typeCode = "store.gate_register", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var data = register.Body.GetProperty("data");
+        Assert.Equal(1, data.GetProperty("overdue").GetInt32());
+        Assert.Equal("OVERDUE", data.GetProperty("rows")[0].GetProperty("status").GetString());
+    }
+
+    [DockerFact]
     public async Task High_risk_documents_are_verified_then_approved_by_different_people_and_rejections_need_a_reason()
     {
         var (f, _) = await NewFactory();

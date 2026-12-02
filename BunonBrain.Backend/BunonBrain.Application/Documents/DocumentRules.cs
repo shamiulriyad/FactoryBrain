@@ -237,6 +237,20 @@ public static class DocumentRules
                 Set(d, "totalValue", anyValue ? value : null, 2);
                 break;
             }
+            case "store.gate_pass":
+            {
+                decimal total = 0, outstanding = 0;
+                var returnable = DocJson.Str(d["passType"]) == "RETURNABLE" && DocJson.Str(d["direction"]) == "OUT";
+                foreach (var r in DocJson.Rows(d, "items").OfType<JsonObject>())
+                {
+                    var q = D(r["quantity"]) ?? 0;
+                    total += q;
+                    if (returnable) outstanding += Math.Max(0, q - (D(r["returnedQty"]) ?? 0));
+                }
+                Set(d, "totalQuantity", total);
+                Set(d, "outstanding", returnable ? outstanding : null);
+                break;
+            }
             case "accounts.salary_sheet":
             {
                 decimal gross = 0, net = 0; var count = 0;
@@ -535,6 +549,29 @@ public static class DocumentRules
                 }
                 if (S(d["currency"]) is { } cur && !System.Text.RegularExpressions.Regex.IsMatch(cur, "^[A-Za-z]{3}$"))
                     c.Error("currency", "not_a_currency", "Use a 3-letter currency code (e.g. USD, BDT).");
+                break;
+            }
+            case "store.gate_pass":
+            {
+                var rows = DocJson.Rows(d, "items").OfType<JsonObject>().ToList();
+                var returnable = S(d["passType"]) == "RETURNABLE" && S(d["direction"]) == "OUT";
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    if (D(rows[i]["quantity"]) is 0) c.Error($"items[{i}].quantity", "zero_quantity", $"Row {i + 1}: quantity must be more than zero.");
+                    if (D(rows[i]["returnedQty"]) is { } back && D(rows[i]["quantity"]) is { } q && back > q)
+                        c.Error($"items[{i}].returnedQty", "returned_exceeds_sent", $"Row {i + 1}: more returned ({back}) than went out ({q}).");
+                    if (!returnable && D(rows[i]["returnedQty"]) is > 0)
+                        c.Error($"items[{i}].returnedQty", "not_returnable", $"Row {i + 1}: only a returnable outgoing pass records returns.");
+                }
+                if (DocJson.Date(d["passDate"]) is { } pd && pd > today.AddDays(1)) c.Error("passDate", "future_date", "A gate pass is for today or tomorrow at the latest.");
+                if (returnable)
+                {
+                    if (DocJson.Date(d["expectedReturnDate"]) is not { } back) c.Miss("expectedReturnDate", "Expected back by", "A returnable pass needs the date the goods are due back.");
+                    else if (DocJson.Date(d["passDate"]) is { } p && back < p) c.Error("expectedReturnDate", "date_order", "Expected back by must be on or after the pass date.");
+                    else if (back < today && D(d["outstanding"]) is > 0) c.Warn("expectedReturnDate", "return_overdue", $"{D(d["outstanding"])} still out; it was due back on {back:yyyy-MM-dd}.");
+                }
+                if (d["checkedAtGate"] is JsonValue v && v.TryGetValue<bool>(out var checkedAtGate) && checkedAtGate && S(d["checkedBy"]) is null)
+                    c.Miss("checkedBy", "Checked by", "Say who checked the goods at the gate.");
                 break;
             }
             case "compliance.license":

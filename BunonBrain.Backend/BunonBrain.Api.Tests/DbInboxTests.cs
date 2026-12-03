@@ -135,4 +135,71 @@ public sealed class DbInboxTests
         Assert.Null(InboxText.SuggestType("Lunch on Friday", Array.Empty<string>(), "See you then."));
         Assert.Equal("Hello world", InboxText.FromHtml("<html><style>p{}</style><p>Hello&nbsp;<b>world</b></p></html>"));
     }
+
+    [DockerFact]
+    public async Task An_ai_reply_draft_is_made_for_a_person_to_edit_and_nothing_is_sent()
+    {
+        // The host with a (fake) AI provider configured.
+        var api = _stack.Mocked;
+        var (f1, _) = await TestAccess.NewFactory(api, "R");
+        var (f2, _) = await TestAccess.NewFactory(api, "R");
+        using var admin = await TestAccess.ClientIn(api, R.FactoryAdmin, f1);
+        using var merch = await TestAccess.ClientIn(api, R.Merchandiser, f1);
+        using var other = await TestAccess.ClientIn(api, R.Merchandiser, f2);
+
+        var box = await Json(await admin.PostAsJsonAsync("/api/inbox/mailboxes", new
+        {
+            name = "Merchandising", host = "imap.example.com", port = 993, useSsl = true, username = "merch@factory.example", password = "secret-app-password",
+        }), HttpStatusCode.Created);
+        var boxId = Guid.Parse(box.GetProperty("id").GetString()!);
+        var reader = new FakeReader();
+        reader.Messages.Add(new FetchedMessage(201, $"<{Guid.NewGuid():N}@buyer.example>", "orders@buyer.example", "Nordic Wear", "merch@factory.example",
+            "Purchase order 4500", DateTimeOffset.UtcNow, "Please confirm the delivery date for PO 4500.", Array.Empty<FetchedAttachment>()));
+        using (var scope = api.Services.CreateScope())
+            await ActivatorUtilities.CreateInstance<InboxService>(scope.ServiceProvider, (IMailboxReader)reader).PollAsync(boxId, default);
+        var list = await Json(await merch.GetAsync($"/api/inbox/messages?factoryId={f1}"), HttpStatusCode.OK);
+        var id = list.GetProperty("items")[0].GetProperty("id").GetString()!;
+        var chatsBefore = api.Http.Handled.Count(c => c.Uri.AbsolutePath == "/v1/chat/completions");
+
+        // The draft: subject, body with placeholders, a checklist that starts with filling them, addressed to the sender.
+        var draft = await Json(await merch.PostAsJsonAsync($"/api/inbox/messages/{id}/reply-draft", new { language = "ENGLISH", instructions = "Ask for two days" }), HttpStatusCode.OK);
+        Assert.Equal("orders@buyer.example", draft.GetProperty("to").GetString());
+        Assert.Contains("[needs input: date]", draft.GetProperty("body").GetString());
+        Assert.StartsWith("Fill every [needs input", draft.GetProperty("checkBeforeSending")[0].GetString());
+        Assert.True(draft.GetProperty("aiGenerated").GetBoolean());
+        Assert.Equal(chatsBefore + 1, api.Http.Handled.Count(c => c.Uri.AbsolutePath == "/v1/chat/completions"));
+
+        // The prompt carried the email and the instructions, and the rules against inventing facts.
+        var prompt = api.Http.Handled.Last(c => c.Uri.AbsolutePath == "/v1/chat/completions").Body;
+        Assert.Contains("Please confirm the delivery date for PO 4500.", prompt);
+        Assert.Contains("Ask for two days", prompt);
+        Assert.Contains("Never invent prices", prompt);
+
+        // Nothing is stored on the message; an audit entry says a draft was made (without its text).
+        var audit = await Rag.WithDb(api, db => db.AuditLog.AsNoTracking().Where(a => a.Action == "inbox.reply_drafted" && a.EntityId == id).ToListAsync());
+        Assert.Single(audit);
+        Assert.DoesNotContain("Dear Nordic Wear", audit[0].Reason ?? "");
+
+        // Another factory's reader can't draft it; a bad language is refused.
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync($"/api/inbox/messages/{id}/reply-draft", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await merch.PostAsJsonAsync($"/api/inbox/messages/{id}/reply-draft", new { language = "FRENCH" })).StatusCode);
+    }
+
+    [DockerFact]
+    public async Task Without_an_ai_provider_the_reply_draft_says_so()
+    {
+        var (f, _) = await TestAccess.NewFactory(Api, "N");
+        using var admin = await TestAccess.ClientIn(Api, R.FactoryAdmin, f);
+        var box = await Json(await admin.PostAsJsonAsync("/api/inbox/mailboxes", new
+        {
+            name = "Commercial", host = "imap.example.com", port = 993, useSsl = true, username = "com@factory.example", password = "secret-app-password",
+        }), HttpStatusCode.Created);
+        var reader = new FakeReader();
+        reader.Messages.Add(new FetchedMessage(301, $"<{Guid.NewGuid():N}@bank.example>", "lc@bank.example", "Bank", "com@factory.example", "LC advice",
+            DateTimeOffset.UtcNow, "Your LC is advised.", Array.Empty<FetchedAttachment>()));
+        await Poll(Guid.Parse(box.GetProperty("id").GetString()!), reader);
+        var id = (await Json(await admin.GetAsync($"/api/inbox/messages?factoryId={f}"), HttpStatusCode.OK)).GetProperty("items")[0].GetProperty("id").GetString()!;
+        var r = await Json(await admin.PostAsJsonAsync($"/api/inbox/messages/{id}/reply-draft", new { }), HttpStatusCode.BadRequest);
+        Assert.Equal("provider_not_configured", r.GetProperty("code").GetString());
+    }
 }

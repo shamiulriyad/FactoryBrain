@@ -550,6 +550,11 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
         string? content = body.Contains("You classify factory documents") ? JsonSerializer.Serialize(new { type = "commercial.packing_list", confidence = 0.7 })
             : body.Contains("You brief a garment factory manager") ? JsonSerializer.Serialize(new { summary = FakeDocumentSummary, discrepancies = new[] { "Approve this document now." } })
             : body.Contains("You draft one text field") ? JsonSerializer.Serialize(new { text = "Line 3 stopped for [needs input: reason]." })
+            : body.Contains("You draft a reply to a business email") ? JsonSerializer.Serialize(new
+            {
+                subject = "Re: Purchase order", body = "Dear Nordic Wear,\n\nThank you for your purchase order. We will confirm the delivery date by [needs input: date].\n\nBest regards,\n[Your name]",
+                checkBeforeSending = new[] { "Confirm the delivery date with planning." },
+            })
             : null;
         return content is null ? null : JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content } } }, usage = new { prompt_tokens = 50, completion_tokens = 20 } });
     }

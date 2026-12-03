@@ -49,6 +49,12 @@ public sealed record InboxDocumentRequest(Guid? AttachmentId, string? TypeCode, 
 
 public sealed record InboxFile(Stream Content, string ContentType, string FileName);
 
+/// <summary>What the reply should be written in (SAME = the email's language, ENGLISH, BANGLA) and the person's own instructions.</summary>
+public sealed record InboxReplyRequest(string? Language, string? Instructions);
+
+/// <summary>An AI-drafted reply for a person to check, edit and send from their own mail account. Never sent or stored by BunonBrain.</summary>
+public sealed record InboxReplyDraft(string? To, string Subject, string Body, IReadOnlyList<string> CheckBeforeSending, string Provider, string Model, bool AiGenerated);
+
 /// <summary>Factory mailboxes, the messages read from them and turning attachments into draft documents.</summary>
 public interface IInboxService
 {
@@ -66,4 +72,6 @@ public interface IInboxService
     /// <summary>Makes a draft document from an attachment (or an empty one for the suggested type) with the caller's own document rights.</summary>
     Task<AccessResult<InboxMessageDetail>> CreateDocumentAsync(AccessContext caller, Guid messageId, InboxDocumentRequest body, string? traceId, CancellationToken ct);
     Task<AccessResult<InboxMessageDetail>> SetStatusAsync(AccessContext caller, Guid messageId, string status, string? traceId, CancellationToken ct);
+    /// <summary>An AI draft of a reply to the message, for a person to edit and send themselves; nothing is sent or stored (only an audit entry).</summary>
+    Task<AccessResult<InboxReplyDraft>> DraftReplyAsync(AccessContext caller, Guid messageId, InboxReplyRequest body, string? traceId, CancellationToken ct);
 }

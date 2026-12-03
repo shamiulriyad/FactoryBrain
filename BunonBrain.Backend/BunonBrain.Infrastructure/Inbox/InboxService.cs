@@ -33,12 +33,13 @@ public sealed class InboxService : IInboxService
     private readonly DocumentOptions _docOptions;
     private readonly IDocumentService _documents;
     private readonly InboxOptions _options;
+    private readonly DocumentAiClient _ai;
     private readonly ILogger<InboxService> _log;
 
     public InboxService(BunonBrainDbContext db, IMailboxReader reader, AiSecretProtector secrets, DocumentFileStore files, DocumentOptions docOptions,
-        IDocumentService documents, InboxOptions options, ILogger<InboxService> log)
+        IDocumentService documents, InboxOptions options, DocumentAiClient ai, ILogger<InboxService> log)
     {
-        _db = db; _reader = reader; _secrets = secrets; _files = files; _docOptions = docOptions; _documents = documents; _options = options; _log = log;
+        _db = db; _reader = reader; _secrets = secrets; _files = files; _docOptions = docOptions; _documents = documents; _options = options; _ai = ai; _log = log;
     }
 
     private static string Purpose(Guid mailboxId) => $"inbox-mailbox:{mailboxId:N}";
@@ -405,5 +406,63 @@ public sealed class InboxService : IInboxService
         _db.AuditLog.Add(Audit(caller, status == StatusDismissed ? "inbox.dismissed" : "inbox.reopened", "inbox_message", m.Id, from, status, m.Subject, traceId, m.FactoryId));
         await _db.SaveChangesAsync(ct);
         return AccessResult<InboxMessageDetail>.Ok(await DetailAsync(m.Id, ct));
+    }
+
+    // ── Reply draft ─────────────────────────────────────────────────────────
+
+    public const string ReplyPrompt =
+        "You draft a reply to a business email received by a garment factory, for a person to check, edit and send from their own mail account. " +
+        "Write as the factory (\"we\"). Use only the facts in the email, the attachment names, the factory documents listed and the person's instructions. " +
+        "Never invent prices, quantities, dates, order or LC numbers, commitments or approvals: where the reply needs a fact you don't have, write [needs input: what is needed]. " +
+        "Don't accept, confirm or promise anything the instructions don't say. Be short, polite and professional. End with a closing and [Your name]. " +
+        "Answer JSON {\"subject\":\"...\",\"body\":\"...\",\"checkBeforeSending\":[\"...\"]}; checkBeforeSending lists at most 5 things the person must verify or fill in.";
+
+    private static readonly Dictionary<string, string> ReplyLanguages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SAME"] = "the same language as the email",
+        ["ENGLISH"] = "English",
+        ["BANGLA"] = "Bangla (Bengali script)",
+    };
+
+    public async Task<AccessResult<InboxReplyDraft>> DraftReplyAsync(AccessContext caller, Guid messageId, InboxReplyRequest body, string? traceId, CancellationToken ct)
+    {
+        var m = await _db.InboxMessages.AsNoTracking().Include(x => x.Attachments).FirstOrDefaultAsync(x => x.Id == messageId, ct);
+        if (m is null || !Reaches(caller, m.FactoryId)) return AccessResult<InboxReplyDraft>.NotFound("message_not_found", "No such message.");
+        var lang = Clean(body.Language) ?? "SAME";
+        if (!ReplyLanguages.TryGetValue(lang, out var language)) return AccessResult<InboxReplyDraft>.Invalid("invalid_language", "language must be SAME, ENGLISH or BANGLA.");
+        var instructions = Clean(body.Instructions);
+        if (instructions is { Length: > 1000 }) return AccessResult<InboxReplyDraft>.Invalid("instructions_too_long", "Instructions are limited to 1000 characters.");
+        var status = _ai.Status();
+        if (!status.Configured) return AccessResult<InboxReplyDraft>.Invalid(DocumentExtractionException.NotConfigured, status.Reason ?? "AI is not configured (Settings → AI).");
+
+        var factory = await _db.Factories.AsNoTracking().Where(f => f.Id == m.FactoryId).Select(f => f.Name).FirstAsync(ct);
+        var docIds = m.Attachments.Where(a => a.DocumentId != null).Select(a => a.DocumentId!.Value).ToList();
+        var docs = await _db.FactoryDocuments.AsNoTracking().Where(d => docIds.Contains(d.Id))
+            .Select(d => new { d.Reference, d.TypeCode, d.Status, d.Title }).ToListAsync(ct);
+        var facts = new System.Text.Json.Nodes.JsonObject
+        {
+            ["factory"] = factory, ["from"] = m.FromName is null ? m.FromAddress : $"{m.FromName} <{m.FromAddress}>", ["subject"] = m.Subject,
+            ["received"] = m.ReceivedAt.ToString("yyyy-MM-dd HH:mm 'UTC'"), ["attachments"] = new System.Text.Json.Nodes.JsonArray(m.Attachments.Select(a => (System.Text.Json.Nodes.JsonNode?)a.FileName).ToArray()),
+            ["documentsMadeFromThisEmail"] = new System.Text.Json.Nodes.JsonArray(docs.Select(d => (System.Text.Json.Nodes.JsonNode?)$"{d.Reference} · {DocumentCatalog.Get(d.TypeCode)?.Name ?? d.TypeCode} · {d.Status}").ToArray()),
+            ["writeIn"] = language, ["instructions"] = instructions ?? "(none: acknowledge the email and ask for anything missing)",
+            ["email"] = Cut(m.BodyText ?? "(no text)", Math.Max(1000, _docOptions.AiMaxChars - 2000)),
+        };
+        var user = facts.ToJsonString();
+        try
+        {
+            var r = await _ai.CallAsync("inbox.reply_draft", ReplyPrompt, user, null, 900, new AiCallContext(m.FactoryId, "inbox_message", m.Id.ToString(), caller.UserId), ct);
+            var text = DocJson.Str(r.Json["body"]);
+            if (text is null) return AccessResult<InboxReplyDraft>.Conflict(DocumentExtractionException.InvalidOutput, "The AI returned no reply text.");
+            var subject = DocJson.Str(r.Json["subject"]) ?? (m.Subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? m.Subject : "Re: " + m.Subject);
+            var checks = (r.Json["checkBeforeSending"] as System.Text.Json.Nodes.JsonArray ?? new())
+                .Select(DocJson.Str).Where(x => x is not null).Select(x => Cut(x, 300)!).Take(5).ToList();
+            // Placeholders are never left for the person to miss.
+            if (text.Contains("[needs input", StringComparison.OrdinalIgnoreCase) || text.Contains("[Your name]", StringComparison.Ordinal))
+                checks.Insert(0, "Fill every [needs input: …] and [Your name] before sending.");
+            _db.AuditLog.Add(Audit(caller, "inbox.reply_drafted", "inbox_message", m.Id, null, null, $"AI reply draft ({r.Provider} {r.Model}) · {m.Subject}", traceId, m.FactoryId));
+            await _db.SaveChangesAsync(ct);
+            return AccessResult<InboxReplyDraft>.Ok(new InboxReplyDraft(m.FromAddress, Cut(subject, 300)!, Cut(text, 8000)!, checks, r.Provider, r.Model, true));
+        }
+        catch (DocumentExtractionException ex) { return AccessResult<InboxReplyDraft>.Conflict(ex.Code, ex.Message); }
     }
 }

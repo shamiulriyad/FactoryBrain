@@ -57,4 +57,7 @@ export const syncMailbox = (id: string) => apiJson<SyncResult>(`${BASE}/mailboxe
 export const createDocumentFromMail = (messageId: string, body: { attachmentId?: string; typeCode?: string; allowAi?: boolean }) =>
   apiJson<InboxMessageDetail>(`${BASE}/messages/${encodeURIComponent(messageId)}/documents`, { method: "POST", body, timeoutMs: 120_000 });
 export const dismissMessage = (id: string) => apiJson<InboxMessageDetail>(`${BASE}/messages/${encodeURIComponent(id)}/dismiss`, { method: "POST" });
+export type ReplyDraft = { to?: string | null; subject: string; body: string; checkBeforeSending: string[]; provider: string; model: string; aiGenerated: boolean };
+export const draftReply = (id: string, body: { language?: "SAME" | "ENGLISH" | "BANGLA"; instructions?: string }) =>
+  apiJson<ReplyDraft>(`${BASE}/messages/${encodeURIComponent(id)}/reply-draft`, { method: "POST", body, timeoutMs: 120_000 });
 export const reopenMessage = (id: string) => apiJson<InboxMessageDetail>(`${BASE}/messages/${encodeURIComponent(id)}/reopen`, { method: "POST" });

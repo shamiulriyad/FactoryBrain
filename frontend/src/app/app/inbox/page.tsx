@@ -8,13 +8,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Download, FilePlus2, Mail, MailX, PlugZap, RefreshCw, RotateCcw, Settings2 } from "lucide-react";
+import { Copy, Download, ExternalLink, FilePlus2, Mail, MailX, PlugZap, RefreshCw, RotateCcw, Settings2, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
-import { Field, FilterSelect, Select } from "@/components/ui/Field";
+import { Field, FilterSelect, Select, TextArea } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
@@ -27,8 +27,8 @@ import { formatDateTime } from "@/lib/format";
 import { docsApi, type DocCatalog } from "@/lib/documents";
 import { downloadOriginal } from "@/services/merchandising.api";
 import {
-  createDocumentFromMail, createMailbox, dismissMessage, inboxPaths, reopenMessage, syncMailbox, testMailbox, updateMailbox,
-  type InboxMessageDetail, type InboxPage, type InboxStatus, type Mailbox
+  createDocumentFromMail, createMailbox, dismissMessage, draftReply, inboxPaths, reopenMessage, syncMailbox, testMailbox, updateMailbox,
+  type InboxMessageDetail, type InboxPage, type InboxStatus, type Mailbox, type ReplyDraft
 } from "@/services/inbox.api";
 
 const STATUS_LABEL: Record<InboxStatus, string> = { NEW: "New", DOCUMENT_CREATED: "Document made", DISMISSED: "Dismissed" };
@@ -202,6 +202,8 @@ function MessageView({ id, factoryId, onChanged }: { id: string; factoryId: stri
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-caption font-sans">{d.bodyText || "(no text)"}</pre>
         </div>
 
+        <ReplyDraftPanel key={m.id} messageId={m.id} fromAddress={m.fromAddress} />
+
         <div className="flex flex-wrap gap-2">
           {m.status === "DISMISSED" ? (
             <Button size="sm" variant="secondary" iconLeft={<RotateCcw size={13} />} disabled={busy !== null}
@@ -213,6 +215,75 @@ function MessageView({ id, factoryId, onChanged }: { id: string; factoryId: stri
         </div>
       </div>
     </Panel>
+  );
+}
+
+/** An AI draft of a reply: the person edits it and sends it from their own mail. BunonBrain never sends mail. */
+function ReplyDraftPanel({ messageId, fromAddress }: { messageId: string; fromAddress?: string | null }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [language, setLanguage] = useState<"SAME" | "ENGLISH" | "BANGLA">("SAME");
+  const [instructions, setInstructions] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<ReplyDraft | null>(null);
+  const [subject, setSubject] = useState("");
+  const [text, setText] = useState("");
+
+  async function make() {
+    setBusy(true);
+    try {
+      const d = await draftReply(messageId, { language, instructions: instructions.trim() || undefined });
+      setDraft(d); setSubject(d.subject); setText(d.body);
+    } catch (e) {
+      toast.push({ title: "No draft", description: errorMessage(e), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(`Subject: ${subject}\n\n${text}`); toast.push({ title: "Copied", tone: "success" }); }
+    catch { toast.push({ title: "Copy failed", description: "Select the text and copy it by hand.", tone: "error" }); }
+  }
+  const mailto = `mailto:${encodeURIComponent(draft?.to ?? fromAddress ?? "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+
+  if (!open) return <Button size="sm" variant="secondary" iconLeft={<Sparkles size={13} />} onClick={() => setOpen(true)} data-testid="inbox-reply-open">Draft reply (AI)</Button>;
+  return (
+    <div className="rounded-lg border border-border-subtle p-3 space-y-3" data-testid="inbox-reply">
+      <p className="text-caption text-fg-secondary">AI drafts a reply from this email only. It never sends anything: check and edit the draft, then send it from your own mail.</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Write in">
+          {(f) => (
+            <Select id={f.id} value={language} onChange={(e) => setLanguage(e.target.value as "SAME" | "ENGLISH" | "BANGLA")} data-testid="inbox-reply-language">
+              <option value="SAME">Same as the email</option>
+              <option value="ENGLISH">English</option>
+              <option value="BANGLA">Bangla</option>
+            </Select>
+          )}
+        </Field>
+        <Field label="Instructions (optional)" className="min-w-[260px] flex-1">
+          {(f) => <Input id={f.id} value={instructions} maxLength={1000} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. say the samples go out on Monday" data-testid="inbox-reply-instructions" />}
+        </Field>
+        <Button size="sm" variant="primary" iconLeft={<Sparkles size={13} />} disabled={busy} onClick={() => void make()} data-testid="inbox-reply-make">
+          {busy ? "Drafting…" : draft ? "Draft again" : "Draft"}
+        </Button>
+      </div>
+      {draft && (
+        <>
+          {draft.checkBeforeSending.length > 0 && (
+            <Callout tone="warning" title="Check before sending">
+              <ul className="list-disc pl-4">{draft.checkBeforeSending.map((c, i) => <li key={i}>{c}</li>)}</ul>
+            </Callout>
+          )}
+          <Field label="Subject">{(f) => <Input id={f.id} value={subject} onChange={(e) => setSubject(e.target.value)} data-testid="inbox-reply-subject" />}</Field>
+          <Field label="Reply">{(f) => <TextArea id={f.id} rows={10} value={text} onChange={(e) => setText(e.target.value)} data-testid="inbox-reply-body" />}</Field>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" iconLeft={<Copy size={13} />} onClick={() => void copy()}>Copy</Button>
+            <a className="inline-flex items-center gap-1 text-caption text-accent underline" href={mailto} data-testid="inbox-reply-mailto"><ExternalLink size={13} /> Open in my email app</a>
+            <span className="text-caption text-fg-tertiary">Drafted by {draft.provider} · {draft.model}</span>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

@@ -20,6 +20,7 @@ English.
 [Quick start](#-quick-start) ·
 [Configuration](#-configuration) ·
 [API](#-api-overview) ·
+[Live deployment](#-live-deployment) ·
 [Project structure](#-project-structure)
 
 </div>
@@ -38,7 +39,7 @@ English.
 | 🔍 | **Quality inspection** | Upload garment photos, AI defect detection with boxes (configurable vision provider), inspector review and corrections, inspection history, defect rates and DHU from reviewed records |
 | 👷 | **Workforce (demo)** | Worker directory and profiles, manual roll-call attendance, leave and overtime, neutral performance, machine skills and training, grievances and confidential wellbeing on browser-only demo data |
 | 🚨 | **Floor alerts** | Alerts stored by the backend and broadcast over SignalR (`/hubs/factory`) |
-| 🔐 | **Access control** | Twenty roles, permission-based, scoped to factories and production lines ([ACCESS_CONTROL.md](ACCESS_CONTROL.md)) |
+| 🔐 | **Access control** | Twenty roles, permission-based, scoped to factories and production lines; each factory's data (merchandising, QC, production, styles, approvals, alerts, documents, mail) is kept apart, and a record outside the caller's factories answers 404 ([ACCESS_CONTROL.md](ACCESS_CONTROL.md)) |
 | 🧵 | **Workers & workstations** | Worker register, RFID cards, workstation assignments and transfers |
 | 🕒 | **Attendance & shifts** | Shifts, attendance, breaks and overtime with approvals |
 | 📷 | **Cameras & devices** | Camera registration, coverage, video sources (encrypted credentials), polygon zones; IoT devices with heartbeat health and a device simulator |
@@ -47,7 +48,7 @@ English.
 | 📊 | **Factory analytics & reports** | Factory overview, production (line / shift / machine, hourly / daily, planned vs actual), machine uptime and downtime (missing data is never downtime), workforce (attendance, overtime, assignments), AI activity observations (estimates, aggregate only) and rule-based operational insights with evidence; daily / weekly / monthly and topic reports as CSV / PDF, scoped and audited ([ANALYTICS.md](ANALYTICS.md)) |
 | 🎯 | **Production planning & targets** | Orders with a lifecycle and history, garment styles and operation sequences, allocation of orders over lines (with a recorded override beyond the order quantity), versioned targets, capacity estimates that say what is missing instead of guessing, daily plans (review, approval, publication, revisions), planned vs actual from the IoT counters (verified output counters only), delay and capacity exceptions with their evidence, and plan-vs-actual reports ([PLANNING.md](PLANNING.md)) |
 | 📧 | **Email inbox** | Factory mailboxes read over IMAP (read-only, nothing is sent): mail from buyers, suppliers and banks with its document attachments, the document type each one points to, a draft document from an attachment in one step, an AI reply draft for a person to edit and send from their own mail (facts it lacks left as [needs input]), dismiss; per factory, audited |
-| 📄 | **Factory documentation automation** | 71 document types across production, HR, store, quality, merchandising, compliance, commercial, devices, procurement, accounts, maintenance and security: reports generated from records, forms with server-side calculations (AQL, costing, totals, stock), uploads read by rules first and the configured AI only for missing fields, versions, approval by type and risk, PDF / Excel / Word downloads, missing-document and overdue notifications, and a store stock ledger ([DOCUMENTS.md](DOCUMENTS.md)) |
+| 📄 | **Factory documentation automation** | 71 document types across production, HR, store, quality, merchandising, compliance, commercial, devices, procurement, accounts, maintenance and security: reports generated from records, forms with server-side calculations (AQL, 4-point fabric scoring, costing, wages, totals, stock), uploads read by rules first and the configured AI only for missing fields, AI drafts of free-text fields, versions, approval by type and risk, PDF / Excel / Word downloads, missing-document and overdue notifications, and a store stock ledger. Cross-checks catch errors before they cost money: invoice ↔ packing list ↔ LC (with accepted LC amendments), supplier bill ↔ supplier PO ↔ GRN (three-way match), salary sheet ↔ payroll input, goods at the gate ↔ approved gate pass, suppliers against the approved supplier list. Reminders: licenses and certificates 30 / 15 / 7 days before expiry, preventive maintenance a week before it is due ([DOCUMENTS.md](DOCUMENTS.md)) |
 | 🏭 | **Machine monitoring & IoT** | Machine states from sensor telemetry (RUNNING / IDLE / STOPPED / ERROR, OFFLINE or UNKNOWN when sensors can't be trusted, maintenance), production counts from piece counters with configurable counting rules, shifts and audited corrections, machine alerts through the existing alert workflow, device health; MQTT (preferred), HTTP device keys and an IoT simulator through one pipeline. Simulated and real data never mix ([IOT_INTEGRATION.md](IOT_INTEGRATION.md)) |
 | 👁 | **Computer vision (Python)** | Separate FastAPI service in [`computer-vision/`](computer-vision/): YOLO person detection + ByteTrack tracking + zone association, plus optional activity recognition (YOLO pose + temporal classification of basic posture / movement: standing, sitting, walking, bending, reaching, or unknown) and a garment-activity pipeline (dataset tools, training, evaluation and live inference of a CNN + GRU model for sewing, cutting, packing…; no model trained yet, accuracy pending), sending REAL events to the monitoring room. No face recognition, no worker identities, no productivity scoring |
 | 🎭 | **Demo mode** | With no LLM key, Ask and agent runs return deterministic canned answers |
@@ -238,8 +239,14 @@ The Python keys carry a `PYRAG_` prefix so they never clash with the API's
   workflow: ARCHITECTURE.md §10; other `PRODUCTION_*` settings: `.env.example`.
 - Merchandising: `MERCH_EXTRACTION_PROVIDER` is `rules` by default (a label / table parser, not AI);
   `llm` uses the language model from Settings → AI; `none` turns extraction off. Originals are stored
-  under `MERCH_DOCUMENT_STORAGE_PATH` (mount a volume in Docker). There is no OCR and no email
-  integration. Details: ARCHITECTURE.md §11.
+  under `MERCH_DOCUMENT_STORAGE_PATH` (mount a volume in Docker). There is no OCR; mail reaches the
+  documents through the Email inbox below. Details: ARCHITECTURE.md §11.
+- Documents and inbox: `DOCUMENT_AUTOMATION_ENABLED=true` runs the document automation every 30
+  minutes (scheduled report drafts, missing and overdue notifications, license and preventive
+  maintenance reminders); `INBOX_POLLING_ENABLED=true` reads the connected mailboxes every
+  `INBOX_POLL_MINUTES` (default 5). Mailbox passwords are stored encrypted with
+  `AI_SETTINGS_ENCRYPTION_KEY`: without it no mailbox can be connected. Mailboxes are connected on
+  the Inbox page (Factory / Super Admin); Gmail needs an app password.
 - `SIMULATOR_ENABLED=true` makes the API generate a live sensor event stream.
   The Overview page only reads it (`GET /api/sensors/snapshot`); without the
   simulator the data moves only when an Operator presses *Simulate tick*.
@@ -259,6 +266,7 @@ The Python keys carry a `PYRAG_` prefix so they never clash with the API's
 | `/api/iot/{ingest,device,overview,machines,state-history,production,devices,bridge,contract,simulator}` | Machine telemetry and counter ingestion, machine states and history, production reports and corrections, IoT device configuration and keys, MQTT bridge status, IoT simulator ([IOT_INTEGRATION.md](IOT_INTEGRATION.md)) |
 | `/api/analytics/{metrics,overview,production,machines,workforce,activity,insights,reports}` | Factory analytics, metric definitions, operational insights, reports and CSV / PDF exports ([ANALYTICS.md](ANALYTICS.md)) |
 | `/api/planning/*` and the order fields of `/api/production/orders` | Production planning: context, allocations, targets, capacity, daily plans, monitoring, exceptions, reports ([PLANNING.md](PLANNING.md)) |
+| `/api/inbox/{mailboxes,messages,attachments}` | Factory mailboxes (connect, test, read now), the mail read from them, a draft document from an attachment, an AI reply draft (`messages/{id}/reply-draft`; never sent), dismiss / reopen |
 | `/api/documents/*`, `/api/inventory/*`, `/api/notifications` | Factory documents (catalog, create / generate, save, submit, review, approve, files and AI, exports, status board), store items and stock ledger, the caller's notifications ([DOCUMENTS.md](DOCUMENTS.md)) |
 | `/api/audit` | Append-only audit log of decisions (Admin) |
 | `/api/brief/morning` | Morning brief |
@@ -352,6 +360,26 @@ docker run -p 8080:8080 -e BUNONBRAIN_DB="..." -e JWT_SIGNING_KEY="..." bunonbra
 
 The container listens on port 8080 and runs in Production mode. No secrets are
 baked into the image.
+
+---
+
+## 🌐 Live deployment
+
+| | URL |
+|---|---|
+| Website | https://bunonbrain-web.onrender.com |
+| API | https://factorybrain-akvk.onrender.com (`GET /health`) |
+
+- Hosted on **Render** (free plan, Singapore) with the database on **Supabase**; the services are
+  described in [`render.yaml`](render.yaml). Render builds `main` automatically: a merged pull
+  request goes live a few minutes later, and the API applies pending database migrations when it
+  starts.
+- The live API service is named `factorybrain` while the Blueprint calls it `bunonbrain-api`, so
+  values in `render.yaml` don't reach it by themselves. Set these in the Render dashboard →
+  `factorybrain` → Environment: `DOCUMENT_AUTOMATION_ENABLED=true`, `INBOX_POLLING_ENABLED=true`,
+  `INBOX_POLL_MINUTES=5`, and keep `AI_SETTINGS_ENCRYPTION_KEY` set.
+- Free plan: a service sleeps after 15 idle minutes and wakes on the next request (about a minute);
+  while the API sleeps, the document automation and mailbox reading pause.
 
 ---
 

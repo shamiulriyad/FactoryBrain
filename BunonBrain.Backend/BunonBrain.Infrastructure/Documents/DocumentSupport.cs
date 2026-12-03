@@ -433,6 +433,52 @@ public sealed class DocumentEnricher
             case "commercial.ud":
                 await LcAsync(doc, DocJson.Str(d["masterLcNumber"]), "masterLcNumber", c, ct);
                 break;
+            case "commercial.lc_amendment":
+            {
+                foreach (var k in new[] { "previousLcValue", "previousLatestShipmentDate", "previousExpiryDate" }) d.Remove(k);
+                var no = DocJson.Str(d["lcNumber"]);
+                var lc = await LcAsync(doc, no, "lcNumber", c, ct, required: false);
+                if (no is not null && lc is null) { c.Error("lcNumber", "lc_not_found", $"No export LC {no} is recorded: record the LC before its amendment."); break; }
+                if (lc is null) break;
+                d["lcNumber"] = DocJson.Str(lc.Data["lcNumber"]);
+                if (DocJson.Dec(lc.Data["lcValue"]) is { } before) d["previousLcValue"] = DocJson.Num(before, 2);
+                if (DocJson.Str(lc.Data["latestShipmentDate"]) is { } ls) d["previousLatestShipmentDate"] = ls;
+                if (DocJson.Str(lc.Data["expiryDate"]) is { } ex) d["previousExpiryDate"] = ex;
+                if (DocJson.Dec(d["newLcValue"]) is { } nv)
+                {
+                    if (DocJson.Dec(lc.Data["lcValue"]) == nv) c.Warn("newLcValue", "value_unchanged", $"LC {lc.Reference} is already for {nv}.");
+                    var invoiced = (await LiveByFieldAsync(doc, "commercial.invoice", "lcNumber", DocJson.Str(lc.Data["lcNumber"])!, ct)).Sum(x => DocJson.Dec(x.Data["totalAmount"]) ?? 0);
+                    if (invoiced > nv * (1 + (DocJson.Dec(d["newTolerancePct"]) ?? DocJson.Dec(lc.Data["tolerancePct"]) ?? 0) / 100m))
+                        c.Warn("newLcValue", "value_below_invoiced", $"Invoices against LC {lc.Reference} already total {invoiced}, more than the amended value allows.");
+                }
+                break;
+            }
+            case "commercial.bill_of_exchange":
+            {
+                var no = DocJson.Str(d["invoiceNo"]);
+                if (no is null) break;
+                var inv = await LiveByFieldAsync(doc, "commercial.invoice", "invoiceNo", no, ct);
+                if (inv.Count == 0) c.Warn("invoiceNo", "invoice_not_found", "No commercial invoice with this number: the bill can't be checked.");
+                else
+                {
+                    if (DocJson.Dec(inv[0].Data["totalAmount"]) is { } ia && DocJson.Dec(d["amount"]) is { } ba && ia != ba)
+                        c.Warn("amount", "amount_mismatch", $"Invoice {inv[0].Reference} is for {ia}; the bill is for {ba}.");
+                    if (DocJson.Str(inv[0].Data["currency"]) is { } ic && DocJson.Str(d["currency"]) is { } bc && !string.Equals(ic, bc, StringComparison.OrdinalIgnoreCase))
+                        c.Warn("currency", "currency_mismatch", $"Invoice {inv[0].Reference} is in {ic}, the bill in {bc}.");
+                    if (DocJson.Str(d["lcNumber"]) is null && DocJson.Str(inv[0].Data["lcNumber"]) is { } invLc) d["lcNumber"] = invLc;
+                }
+                var others = await LiveByFieldAsync(doc, "commercial.bill_of_exchange", "invoiceNo", no, ct);
+                if (others.Count > 0) c.Warn("invoiceNo", "invoice_already_drawn", $"Bill {others[0].Reference} is already drawn for this invoice.");
+                var lc = await LcAsync(doc, DocJson.Str(d["lcNumber"]), "lcNumber", c, ct);
+                if (lc is null) break;
+                if (DocJson.Str(lc.Data["currency"]) is { } lcur && DocJson.Str(d["currency"]) is { } bcur && !string.Equals(lcur, bcur, StringComparison.OrdinalIgnoreCase))
+                    c.Warn("currency", "lc_currency_mismatch", $"LC {lc.Reference} is in {lcur}, the bill in {bcur}.");
+                if (DocJson.Date(lc.Data["expiryDate"]) is { } exp && DocJson.Date(d["billDate"]) is { } bd && bd > exp)
+                    c.Warn("billDate", "lc_expired", $"LC {lc.Reference} expired on {exp:yyyy-MM-dd}.");
+                if (DocJson.Str(lc.Data["buyer"]) is { } applicant && DocJson.Str(d["drawee"]) is { } drawee && SupplierList.Key(applicant) == SupplierList.Key(drawee))
+                    c.Warn("drawee", "drawn_on_applicant", $"The bill is drawn on the buyer ({applicant}); under an LC it is drawn on a bank (UCP 600 art. 6c).");
+                break;
+            }
             case "commercial.exp":
             {
                 var no = DocJson.Str(d["invoiceNo"]);
@@ -684,8 +730,17 @@ public sealed class DocumentEnricher
             if (required) c.Warn(field, "lc_not_found", $"No export LC {lcNumber} is recorded: it can't be checked.");
             return null;
         }
-        return lcs[0];
+        // Checked against the LC's terms as amended (approved, accepted amendments; never the document being checked).
+        var lc = lcs[0];
+        var amendments = await LcAmendmentsAsync(doc.FactoryId, DocJson.Str(lc.Data["lcNumber"]) ?? lcNumber, doc.Id, ct);
+        return amendments.Count == 0 ? lc : lc with { Data = LcAmendments.Apply(lc.Data, amendments) };
     }
+
+    /// <summary>The approved amendments of an LC (by its number, ignoring case), except <paramref name="exclude"/>.</summary>
+    internal async Task<List<JsonObject>> LcAmendmentsAsync(Guid factoryId, string lcNumber, Guid? exclude, CancellationToken ct) =>
+        (await MaintenanceRegister.ApprovedAsync(_db, factoryId, LcAmendments.TypeCode, ct))
+            .Where(a => a.Id != exclude && string.Equals(DocJson.Str(a.Data["lcNumber"]), lcNumber, StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.Data).ToList();
 
     /// <summary>An invoice drawing on an LC: currency, buyer, the LC's expiry and its value with tolerance (earlier invoices included).</summary>
     private async Task InvoiceAgainstLcAsync(FactoryDocument doc, JsonObject d, DocumentChecks c, CancellationToken ct)

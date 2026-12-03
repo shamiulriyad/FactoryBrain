@@ -1012,7 +1012,25 @@
   /* Marked text that still needs confirmation by the company or its lawyers. */
   .site-tbc { background: rgb(245 158 11 / 0.14); border-bottom: 1px dashed rgb(var(--brand-warning-ink)); color: rgb(var(--brand-warning-ink)); padding: 0 0.2rem; font-weight: 500; }
 
+  /* Homepage hero: product screens on a tilted 3D stage (lg and up; flat below). */
+  @media (min-width: 1024px) {
+    .site-stage { perspective: 2400px; }
+    .site-tilt { transform-style: preserve-3d; transform: rotateX(12deg) rotateY(-20deg) rotateZ(3deg); }
+    .site-layer-back { transform: translate3d(0, 0, -170px); }
+    .site-layer-front { transform: translate3d(0, 0, 0); }
+    .site-layer-card { transform: translate3d(0, 0, 130px); }
+    .site-layer-card-near { transform: translate3d(0, 0, 150px); }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
+    @media (min-width: 1024px) {
+      .site-tilt { transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+      .site-stage:hover .site-tilt { transform: rotateX(7deg) rotateY(-12deg) rotateZ(2deg); }
+    }
+    .site-float { animation: site-float 7s ease-in-out infinite; }
+    .site-float-2 { animation-delay: -2.4s; }
+    .site-float-3 { animation-delay: -4.8s; }
+    @keyframes site-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
     .site-rise { animation: site-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
     .site-rise-2 { animation-delay: 0.08s; }
     .site-rise-3 { animation-delay: 0.16s; }

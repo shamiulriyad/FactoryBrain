@@ -132,6 +132,12 @@ services:
         value: Asia/Dhaka
       - key: SIMULATOR_ENABLED
         value: "false"
+      # ▼▼▼ SET BY HAND in the Render dashboard → service "factorybrain" (the live API)
+      # ▼▼▼ → Environment. This Blueprint names the service "bunonbrain-api", so values
+      # ▼▼▼ written here don't reach the live service by themselves (set there 2026-12-03):
+      #       DOCUMENT_AUTOMATION_ENABLED = true
+      #       INBOX_POLLING_ENABLED       = true
+      #       INBOX_POLL_MINUTES          = 5
       # Every 30 min: drafts the scheduled documents of the last complete period,
       # reports missing daily documents and reminds overdue reviewers (DOCUMENTS.md §5).
       # It never submits or approves anything.

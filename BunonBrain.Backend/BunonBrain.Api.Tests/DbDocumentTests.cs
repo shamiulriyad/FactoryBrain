@@ -874,6 +874,81 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task Lc_amendments_change_the_terms_checked_and_bills_of_exchange_are_matched_to_invoice_and_lc()
+    {
+        var (f, _) = await NewFactory();
+        var commercial = await NewPerson(R.CommercialOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var lcNo = $"LC-{Guid.NewGuid():N}"[..12];
+
+        async Task<Reply> Create(string type, object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", commercial.Token, new { factoryId = f, typeCode = type, mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+        async Task Approve(Reply r)
+        {
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", commercial.Token, new { }));
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+        }
+
+        // An LC for USD 10,000 ± 5 % and an invoice of 11,000 on it: over the LC value.
+        await Approve(await Create("commercial.export_lc", new
+        {
+            lcNumber = lcNo, issueDate = Iso(today.AddDays(-30)), buyer = "Nordic Wear AB", issuingBank = "Nordea", currency = "USD", lcValue = 10000, tolerancePct = 5,
+            latestShipmentDate = Iso(today.AddDays(10)), expiryDate = Iso(today.AddDays(30)), presentationDays = 21,
+        }));
+        var invNo = $"INV-{Guid.NewGuid():N}"[..14];
+        object Invoice() => new { invoiceNo = invNo, invoiceDate = Iso(today), buyer = "Nordic Wear AB", poNumber = "PO-1", currency = "USD", lcNumber = lcNo,
+            lines = new[] { new { description = "Tee", quantity = 2000, unitPrice = 5.5 } } };
+        var inv = await Create("commercial.invoice", Invoice());
+        Assert.Contains("over_lc_value", Codes(inv, "warnings"));
+
+        // An amendment of an LC nobody recorded is an error; one changing nothing needs a change.
+        Assert.Contains("lc_not_found", Codes(await Create("commercial.lc_amendment", new { amendmentNo = "01", lcNumber = "LC-NOWHERE", amendmentDate = Iso(today),
+            acceptance = "ACCEPTED", newLcValue = 12000 }), "errors"));
+        var empty = await Create("commercial.lc_amendment", new { amendmentNo = "00", lcNumber = lcNo, amendmentDate = Iso(today), acceptance = "ACCEPTED" });
+        Assert.Contains(empty.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "otherChanges");
+
+        // A pending amendment to 12,000 changes nothing yet; the earlier value is shown.
+        var amd = await Create("commercial.lc_amendment", new { amendmentNo = "01", lcNumber = lcNo.ToLowerInvariant(), amendmentDate = Iso(today), acceptance = "PENDING", newLcValue = 12000 });
+        Assert.Contains("amendment_pending", Codes(amd, "warnings"));
+        Assert.Equal(10000m, amd.Body.GetProperty("data").GetProperty("previousLcValue").GetDecimal());
+        Assert.Equal(lcNo, amd.Body.GetProperty("data").GetProperty("lcNumber").GetString());
+
+        // Accepted and approved: the invoice now fits the amended LC (12,600 with tolerance).
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Put, $"/api/documents/{Id(amd)}", commercial.Token,
+            new { data = new { amendmentNo = "01", lcNumber = lcNo, amendmentDate = Iso(today), acceptance = "ACCEPTED", newLcValue = 12000 } }));
+        await Approve(amd);
+        var resaved = await Send(HttpMethod.Put, $"/api/documents/{Id(inv)}", commercial.Token, new { data = Invoice() });
+        Is(HttpStatusCode.OK, resaved);
+        Assert.DoesNotContain("over_lc_value", Codes(resaved, "warnings"));
+
+        // The same amendment number on the same LC is a duplicate.
+        Is(HttpStatusCode.Conflict, await Send(HttpMethod.Post, "/api/documents", commercial.Token, new { factoryId = f, typeCode = "commercial.lc_amendment", mode = "form",
+            data = new { amendmentNo = "01", lcNumber = lcNo, amendmentDate = Iso(today), acceptance = "ACCEPTED", newExpiryDate = Iso(today.AddDays(40)) } }), "duplicate_document");
+
+        // Bill of exchange: drawn on the buyer, for another amount, usance without days; the LC comes from the invoice.
+        var bill = await Create("commercial.bill_of_exchange", new { billNo = $"BOE-{Guid.NewGuid():N}"[..12], billDate = Iso(today), invoiceNo = invNo, drawee = "Nordic Wear AB",
+            currency = "USD", amount = 10500, tenor = "USANCE" });
+        var warnings = Codes(bill, "warnings");
+        Assert.Contains("drawn_on_applicant", warnings);
+        Assert.Contains("amount_mismatch", warnings);
+        Assert.Equal(lcNo, bill.Body.GetProperty("data").GetProperty("lcNumber").GetString());
+        Assert.Contains(bill.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "usanceDays");
+        Assert.Contains("invoice_already_drawn", Codes(await Create("commercial.bill_of_exchange", new { billNo = $"BOE-{Guid.NewGuid():N}"[..12], billDate = Iso(today),
+            invoiceNo = invNo, drawee = "Nordea", currency = "USD", amount = 11000, tenor = "AT_SIGHT" }), "warnings"));
+
+        // The LC position uses the amended value.
+        var position = await Send(HttpMethod.Post, "/api/documents", commercial.Token, new { factoryId = f, typeCode = "commercial.lc_position", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, position);
+        Assert.Equal(12000m, position.Body.GetProperty("data").GetProperty("rows")[0].GetProperty("lcValue").GetDecimal());
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

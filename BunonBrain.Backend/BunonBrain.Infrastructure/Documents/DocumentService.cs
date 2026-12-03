@@ -282,7 +282,7 @@ public sealed class DocumentService : IDocumentService
         "accounts.supplier_bill" => ("billDate", null), "accounts.payment_voucher" => ("voucherDate", null),
         "compliance.license" => ("issuedOn", "expiresOn"), "store.gate_pass" => ("passDate", null),
         "commercial.export_lc" => ("issueDate", "expiryDate"), "commercial.btb_lc" => ("openingDate", null), "commercial.ud" => ("udDate", null),
-        "commercial.exp" => ("expDate", null), "commercial.bank_submission" => ("submittedOn", null),
+        "commercial.exp" => ("expDate", null), "commercial.lc_amendment" => ("amendmentDate", null), "commercial.bill_of_exchange" => ("billDate", null), "commercial.bank_submission" => ("submittedOn", null),
         _ => (null, null),
     };
 

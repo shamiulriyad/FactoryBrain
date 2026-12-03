@@ -926,6 +926,30 @@ public static class DocumentRules
                 }
                 break;
             }
+            case "commercial.lc_amendment":
+            {
+                if (LcAmendments.ChangesNothing(d)) c.Miss("otherChanges", "Changes", "Give at least one change the amendment makes.");
+                if (DocJson.Date(d["amendmentDate"]) is { } ad && ad > today) c.Error("amendmentDate", "future_date", "The amendment date can't be in the future.");
+                if (D(d["newLcValue"]) is { } v && v <= 0) c.Error("newLcValue", "zero_amount", "The LC value must be more than zero.");
+                if (D(d["newTolerancePct"]) is { } t && (t < 0 || t > 10)) c.Error("newTolerancePct", "tolerance_range", "Tolerance must be 0–10 %.");
+                if (D(d["newPresentationDays"]) is { } pd && (pd < 1 || pd > 45)) c.Error("newPresentationDays", "presentation_range", "The presentation period must be 1–45 days.");
+                if (DocJson.Date(d["newLatestShipmentDate"]) is { } ls && DocJson.Date(d["newExpiryDate"]) is { } ex && ex < ls)
+                    c.Error("newExpiryDate", "date_order", "The expiry must be on or after the latest shipment date.");
+                if (S(d["acceptance"]) == LcAmendments.Pending)
+                    c.Warn("acceptance", "amendment_pending", "Until the factory accepts the amendment, the LC's earlier terms apply.");
+                break;
+            }
+            case "commercial.bill_of_exchange":
+            {
+                if (D(d["amount"]) is { } amt && amt <= 0) c.Error("amount", "zero_amount", "The amount must be more than zero.");
+                if (DocJson.Date(d["billDate"]) is { } bd && bd > today) c.Error("billDate", "future_date", "The bill date can't be in the future.");
+                var usance = D(d["usanceDays"]);
+                if (S(d["tenor"]) == "USANCE" && usance is null) c.Miss("usanceDays", "Usance (days)", "A usance bill needs the number of days.");
+                if (usance is { } u && (u < 1 || u > 360)) c.Error("usanceDays", "usance_range", "Usance must be 1–360 days.");
+                if (S(d["tenor"]) == "AT_SIGHT" && usance is > 0) c.Warn("usanceDays", "sight_with_usance", "A sight bill has no usance days.");
+                CurrencyRule(d, c);
+                break;
+            }
             case "procurement.supplier":
                 if (S(d["email"]) is { } mail && !System.Text.RegularExpressions.Regex.IsMatch(mail, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
                     c.Error("email", "not_an_email", "This is not an email address.");
@@ -1108,7 +1132,8 @@ public static class DocumentRules
         {
             var value = DocJson.Str(d[nf]);
             if (value is null) return null;
-            var extra = type.Code == "store.grn" ? "|" + (DocJson.Str(d["supplier"]) ?? "").ToUpperInvariant() : "";
+            var extra = type.Code == "store.grn" ? "|" + (DocJson.Str(d["supplier"]) ?? "").ToUpperInvariant()
+                : type.Code == LcAmendments.TypeCode ? "|" + (DocJson.Str(d["lcNumber"]) ?? "").ToUpperInvariant() : "";
             return $"{type.Code}|{value.ToUpperInvariant()}{extra}";
         }
         if (type.Period == PeriodKind.None || from is null) return null;

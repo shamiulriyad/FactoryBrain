@@ -439,6 +439,11 @@ public sealed class DocumentGenerators
         var invoices = await ApprovedDataAsync(factoryId, "commercial.invoice", ct);
         var btbs = await ApprovedDataAsync(factoryId, "commercial.btb_lc", ct);
         var subs = await ApprovedDataAsync(factoryId, "commercial.bank_submission", ct);
+        // Each LC with its accepted amendments dated on or before the day.
+        var amendments = (await ApprovedDataAsync(factoryId, LcAmendments.TypeCode, ct))
+            .Where(a => DocJson.Date(a.Data["amendmentDate"]) is not { } ad || ad <= day).Select(a => a.Data).ToList();
+        lcs = lcs.Select(l => (l.Reference, LcAmendments.Apply(l.Data,
+            amendments.Where(a => Key(DocJson.Str(a["lcNumber"])) == Key(DocJson.Str(l.Data["lcNumber"])))))).ToList();
         var arr = new JsonArray();
         var expired = 0;
         foreach (var (reference, d) in lcs.OrderBy(l => DocJson.Date(l.Data["expiryDate"]) ?? DateOnly.MaxValue))

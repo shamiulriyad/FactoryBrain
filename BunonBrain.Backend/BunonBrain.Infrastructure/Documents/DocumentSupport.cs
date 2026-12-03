@@ -138,6 +138,7 @@ public sealed class DocumentEnricher
 
     public async Task EnrichAsync(FactoryDocument doc, DocumentTypeDef type, JsonObject d, DocumentChecks c, CancellationToken ct)
     {
+        if (SupplierList.CheckedTypes.Contains(type.Code)) await SupplierAsync(doc, d, c, ct);
         switch (type.Code)
         {
             case "store.requisition":
@@ -166,6 +167,20 @@ public sealed class DocumentEnricher
             case "security.gate_log":
                 await GateLogAsync(doc, d, c, ct);
                 break;
+            case "procurement.supplier":
+            {
+                // The same supplier under another code is a duplicate on the list.
+                if (DocJson.Str(d["name"]) is not { } name) break;
+                var key = SupplierList.Key(name);
+                var others = await (from x in _db.FactoryDocuments.AsNoTracking()
+                                    join v in _db.FactoryDocumentVersions.AsNoTracking() on new { Id = x.Id, N = x.CurrentVersion } equals new { Id = v.DocumentId, N = v.Number }
+                                    where x.FactoryId == doc.FactoryId && x.TypeCode == SupplierList.RegistrationType && x.Id != doc.Id
+                                          && x.Status != DocumentStatuses.Archived && x.Status != DocumentStatuses.Rejected
+                                    select new { x.Reference, v.DataJson }).ToListAsync(ct);
+                var same = others.FirstOrDefault(o => DocJson.Str(DocJson.Parse(o.DataJson)["name"]) is { } n && SupplierList.Key(n) == key);
+                if (same is not null) c.Warn("name", "supplier_already_registered", $"{name} is already registered ({same.Reference}).");
+                break;
+            }
             case "hr.appointment_letter":
             case "hr.id_card":
             case "hr.service_book":
@@ -820,6 +835,22 @@ public sealed class DocumentEnricher
             if (otHours > payable)
                 c.Warn($"rows[{i}].otHours", "ot_over_payable", $"Row {i + 1}: {otHours} OT hours entered, {Math.Round(payable, 2)} h confirmed payable on {input.Reference}.");
         }
+    }
+
+    /// <summary>
+    /// The document's supplier against the approved supplier list: a code is replaced by the registered name;
+    /// a supplier not on the list, on hold or blacklisted is flagged. A factory that keeps no list yet gets no warning.
+    /// </summary>
+    private async Task SupplierAsync(FactoryDocument doc, JsonObject d, DocumentChecks c, CancellationToken ct)
+    {
+        if (DocJson.Str(d["supplier"]) is not { } typed) return;
+        var list = await SupplierRegister.CurrentAsync(_db, doc.FactoryId, ct);
+        if (list.Count == 0) return;
+        var e = SupplierRegister.Find(list, typed);
+        if (e is null) { c.Warn("supplier", "supplier_not_registered", $"{typed} is not on the approved supplier list."); return; }
+        d["supplier"] = e.Name;
+        if (e.Status == SupplierList.OnHold) c.Warn("supplier", "supplier_on_hold", $"{e.Name} is on hold ({e.Reference}).");
+        else if (e.Status == SupplierList.Blacklisted) c.Warn("supplier", "supplier_blacklisted", $"{e.Name} is blacklisted ({e.Reference}): don't buy from it.");
     }
 
     /// <summary>Fills a document's worker details from the directory (name, designation, grade, department, joining date); an unknown Worker ID is an error.</summary>

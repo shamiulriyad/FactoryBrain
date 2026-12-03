@@ -804,6 +804,76 @@ public sealed class DbDocumentTests
     }
 
     [DockerFact]
+    public async Task The_approved_supplier_list_fills_and_checks_the_supplier_of_purchasing_documents()
+    {
+        var (f, _) = await NewFactory();
+        var buyer = await NewPerson(R.ProcurementOfficer, f);
+        var manager = await NewPerson(R.FactoryManager, f);
+        var store = await NewPerson(R.StoreOfficer, f);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var t = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+
+        async Task<Reply> Create(Person who, string type, object data)
+        {
+            var r = await Send(HttpMethod.Post, "/api/documents", who.Token, new { factoryId = f, typeCode = type, mode = "form", data });
+            Is(HttpStatusCode.Created, r);
+            return r;
+        }
+        object Po(string supplier) => new { supplier, poNumber = $"SPO-{Guid.NewGuid():N}"[..12], poDate = Iso(today), currency = "USD", deliveryDate = Iso(today.AddDays(20)),
+            items = new[] { new { description = "Fleece", unit = "kg", quantity = 10, unitPrice = 5 } } };
+
+        // No list yet: nothing is flagged.
+        Assert.DoesNotContain("supplier_not_registered", Codes(await Create(buyer, "procurement.supplier_po", Po("Anyone Ltd")), "warnings"));
+
+        // Two suppliers registered and approved; one is put on hold (needs a reason).
+        async Task Register(string code, string name, string status, string? remarks)
+        {
+            var r = await Create(buyer, "procurement.supplier", new { supplierCode = code, name, category = "FABRIC", status, currency = "USD", paymentTerms = "LC 90 days",
+                email = "sales@example.com", remarks });
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/submit", buyer.Token, new { }));
+            Is(HttpStatusCode.Forbidden, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", buyer.Token, new { }));
+            Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(r)}/approve", manager.Token, new { }));
+        }
+        var noReason = await Create(buyer, "procurement.supplier", new { supplierCode = $"X-{t}", name = "Hold Co", category = "TRIMS", status = "ON_HOLD", email = "not-an-email" });
+        Assert.Contains("not_an_email", Codes(noReason, "errors"));
+        Assert.Contains(noReason.Body.GetProperty("checks").GetProperty("missing").EnumerateArray(), m => m.GetProperty("field").GetString() == "remarks");
+        await Register($"S1-{t}", $"ABC Textiles {t}", "ACTIVE", null);
+        await Register($"S2-{t}", $"Slow Trims {t}", "ON_HOLD", "Late deliveries in October");
+
+        // The same name again is flagged.
+        Assert.Contains("supplier_already_registered", Codes(await Create(buyer, "procurement.supplier",
+            new { supplierCode = $"S3-{t}", name = $"abc  textiles {t.ToLowerInvariant()}", category = "FABRIC", status = "ACTIVE" }), "warnings"));
+
+        // By code: the registered name is filled in. Not on the list, or on hold: flagged.
+        var byCode = await Create(buyer, "procurement.supplier_po", Po($"s1-{t.ToLowerInvariant()}"));
+        Assert.Equal($"ABC Textiles {t}", byCode.Body.GetProperty("data").GetProperty("supplier").GetString());
+        Assert.DoesNotContain("supplier_not_registered", Codes(byCode, "warnings"));
+        Assert.Contains("supplier_not_registered", Codes(await Create(buyer, "procurement.supplier_po", Po("Unknown Mills")), "warnings"));
+        Assert.Contains("supplier_on_hold", Codes(await Create(store, "store.grn", new { supplier = $"Slow Trims {t}", challanNo = $"CH-{Guid.NewGuid():N}"[..10], receivedOn = Iso(today),
+            items = new[] { new { itemCode = "TR-01", itemName = "Button", unit = "pcs", receivedQty = 10, acceptedQty = 10 } } }), "warnings"));
+
+        // The store can look a supplier up; the lookup gives the name, currency and terms.
+        var lookup = await Send(HttpMethod.Get, $"/api/documents/lookup?factoryId={f}&lookup=supplier&key=S1-{t}", store.Token);
+        Is(HttpStatusCode.OK, lookup);
+        var v = lookup.Body.GetProperty("values");
+        Assert.Equal($"ABC Textiles {t}", v.GetProperty("supplier").GetString());
+        Assert.Equal("LC 90 days", v.GetProperty("paymentTerms").GetString());
+
+        // The register: both suppliers, one PO approved for ABC.
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(byCode)}/submit", buyer.Token, new { }));
+        Is(HttpStatusCode.OK, await Send(HttpMethod.Post, $"/api/documents/{Id(byCode)}/approve", manager.Token, new { }));
+        var register = await Send(HttpMethod.Post, "/api/documents", buyer.Token, new { factoryId = f, typeCode = "procurement.supplier_register", periodFrom = Iso(today) });
+        Is(HttpStatusCode.Created, register);
+        var data = register.Body.GetProperty("data");
+        Assert.Equal(2, data.GetProperty("suppliers").GetInt32());
+        Assert.Equal(1, data.GetProperty("onHold").GetInt32());
+        var abc = data.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("supplierCode").GetString() == $"S1-{t}");
+        Assert.Equal(1, abc.GetProperty("purchaseOrders").GetInt32());
+        Assert.Equal(Iso(today), abc.GetProperty("lastPoDate").GetString());
+    }
+
+    [DockerFact]
     public async Task Lc_documents_catch_the_usual_bank_discrepancies_and_the_lc_position_adds_up()
     {
         var (f, _) = await NewFactory();

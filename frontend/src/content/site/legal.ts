@@ -140,7 +140,7 @@ export const LEGAL: LegalDoc[] = [
       { t: "h2", text: "Principles" },
       { t: "ul", items: ["**Minimisation:** forms and screens ask only for what the task needs.", "**Purpose:** data is used only to provide and support the service.", "**Least privilege:** access is granted by role, factory and production line.", "**Accountability:** decisions and administrative changes are recorded.", "**Transparency:** simulated, demo and AI-generated content is labelled."] },
       { t: "h2", text: "Access control" },
-      { t: "ul", items: ["Eight system roles grant permissions; the API checks a permission on every request.", "Accounts are scoped to factories; Production Supervisors also to lines.", "Employment details in worker profiles are visible only to roles with the manage-workers permission.", "Deactivating an account ends all of its sessions immediately."] },
+      { t: "ul", items: ["Twenty system roles grant permissions; the API checks a permission on every request.", "Accounts are scoped to factories, and each factory's data is kept apart; Production Supervisors are also scoped to lines.", "Employment details in worker profiles are visible only to roles with the manage-workers permission.", "Deactivating an account ends all of its sessions immediately."] },
       { t: "h2", text: "Separation between factories" },
       { t: "p", text: "Factories are separate tenants. People see data only from the factories they are assigned to; only Super Admins have platform-wide access." },
       { t: "h2", text: "Data sent to third parties" },

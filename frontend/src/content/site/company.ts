@@ -28,4 +28,9 @@ export const MILESTONES = [
   { date: "October 2026", title: "Merchandising", body: "Buyer orders, milestones, versioned documents, sourced extraction and conflict detection." },
   { date: "November 2026", title: "Role-based access control", body: "Eight system roles with factory and production-line scope, enforced on every request." },
   { date: "November 2026", title: "Corporate website and inquiries", body: "This website, with forms that store inquiries for the BunonBrain team." },
+  { date: "November 2026", title: "Document automation", body: "Factory documents generated from records or filled as forms, with review, approval by risk, versions and PDF / Excel / Word exports; six documentation roles." },
+  { date: "December 2026", title: "One factory, one data set", body: "Each factory's orders, inspections, production, styles, approvals and alerts kept apart; Management Viewer and IE / Planning roles." },
+  { date: "December 2026", title: "Procurement, accounts and LC", body: "Supplier POs and bookings, the three-way bill match, salary sheets, export and back-to-back LCs, UD / UP, EXP and bank submissions, licenses with expiry reminders and the gate pass." },
+  { date: "December 2026", title: "The factory inbox", body: "Mailboxes read over IMAP; attachments turned into draft documents; AI reply drafts that a person sends." },
+  { date: "December 2026", title: "Twenty roles, 71 documents", body: "Maintenance and Security roles, fabric 4-point inspection, sample approval tracking, fire drills, HR letters, the approved supplier list, LC amendments and bills of exchange." },
 ];

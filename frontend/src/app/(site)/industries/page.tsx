@@ -20,7 +20,7 @@ const SEGMENTS = [
     name: "Woven garments",
     examples: "Shirts, blouses, trousers, workwear",
     body: "Longer operation sequences and more complex specifications. Confirmed order details from POs and tech packs, and traceable quality, carry the most weight.",
-    modules: ["merchandising", "production-planning", "quality-inspection"],
+    modules: ["merchandising", "email-inbox", "production-planning", "quality-inspection"],
   },
   {
     name: "Denim and bottoms",
@@ -38,7 +38,13 @@ const SEGMENTS = [
     name: "Multi-factory export groups",
     examples: "Groups running several units for international buyers",
     body: "Several factories under one management team. Factory-scoped access, consistent measures across units and one approval and audit trail are essential.",
-    modules: ["access-control", "reports-analytics", "approvals-workflow"],
+    modules: ["access-control", "commercial-lc", "reports-analytics", "approvals-workflow"],
+  },
+  {
+    name: "Buying houses and mills",
+    examples: "Buying houses, textile, dyeing and washing mills",
+    body: "Orders, samples and LCs followed for buyers, or the same purchasing, store, LC and compliance paperwork as a garment plant. The document, inbox and commercial modules carry most of the work.",
+    modules: ["email-inbox", "commercial-lc", "procurement-accounts", "compliance-licenses"],
   },
 ];
 

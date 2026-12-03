@@ -6,11 +6,11 @@ import { pageMeta } from "@/lib/site/seo";
 
 export const metadata = pageMeta({
   title: "Product overview",
-  description: "The BunonBrain platform: production planning, line board and alerts, quality inspection, merchandising, approvals, Ask BunonBrain, agents, reports, access control and workforce.",
+  description: "The BunonBrain platform: production planning, line board and alerts, quality inspection, merchandising, documents, commercial and LC, compliance, procurement and accounts, the email inbox, approvals, Ask BunonBrain, agents, reports, access control and workforce.",
   path: "/product",
 });
 
-const GROUPS: ProductModule["group"][] = ["Production", "Operations", "Intelligence", "Workforce", "Platform"];
+const GROUPS: ProductModule["group"][] = ["Production", "Documents & Commercial", "Operations", "Intelligence", "Workforce", "Platform"];
 
 export default function ProductPage() {
   return (
@@ -18,7 +18,7 @@ export default function ProductPage() {
       <PageHero
         crumbs={[{ label: "Product" }]}
         eyebrow="Product overview"
-        title="Twelve modules. One record of how the plant runs."
+        title={`${MODULES.length} modules. One record of how the plant runs.`}
         lead="BunonBrain is a single web application with role-based access. Modules share the same factories, lines, orders and people, so information entered once is available wherever it is needed."
         actions={
           <>

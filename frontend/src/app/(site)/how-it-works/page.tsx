@@ -13,7 +13,7 @@ const PHASES = [
     n: "01",
     title: "Set up the plant",
     body: "An administrator creates the factory, its production lines, shifts and styles with SMV, and invites people with the roles they need. Nothing is pre-filled with assumed values.",
-    points: ["Factories, lines, shifts and styles", "User accounts with one or more of eight roles", "Factory and line scope for every account"],
+    points: ["Factories, lines, shifts and styles", "User accounts with one or more of twenty roles", "Factory and line scope for every account"],
   },
   {
     n: "02",

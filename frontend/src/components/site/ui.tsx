@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import {
   ArrowRight,
+  BadgeCheck,
   BarChart3,
   Bell,
   Bot,
@@ -14,12 +15,16 @@ import {
   Factory,
   FileText,
   Gauge,
+  Landmark,
   Layers,
+  Mail,
   MessageSquareText,
   Plug,
+  Receipt,
   ScanSearch,
   ShieldCheck,
   Users,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import type { IconName, ModuleStatus } from "@/content/site/modules";
@@ -170,6 +175,11 @@ const ICONS: Record<IconName, LucideIcon> = {
   bell: Bell,
   camera: Cctv,
   cpu: Cpu,
+  mail: Mail,
+  bank: Landmark,
+  badge: BadgeCheck,
+  receipt: Receipt,
+  wrench: Wrench,
 };
 
 export function IconTile({ name, className, tone = "light" }: { name: IconName; className?: string; tone?: "light" | "dark" | "warm" }) {

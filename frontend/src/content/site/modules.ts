@@ -21,7 +21,7 @@ export interface ProductModule {
   short: string;
   icon: IconName;
   status: ModuleStatus;
-  group: "Operations" | "Production" | "Intelligence" | "Platform" | "Workforce";
+  group: "Operations" | "Production" | "Documents & Commercial" | "Intelligence" | "Platform" | "Workforce";
   summary: string;
   problem: string;
   how: { title: string; body: string }[];
@@ -35,7 +35,7 @@ export interface ProductModule {
 
 export type IconName =
   | "factory" | "gauge" | "scan" | "file" | "check" | "message" | "bot" | "chart" | "shield" | "users" | "clock" | "plug" | "layers" | "brain" | "bell"
-  | "camera" | "cpu";
+  | "camera" | "cpu" | "mail" | "bank" | "badge" | "receipt" | "wrench";
 
 export const MODULES: ProductModule[] = [
   {
@@ -99,7 +99,7 @@ export const MODULES: ProductModule[] = [
       { title: "Morning brief", body: "A generated summary of the top issues, pending decisions and risks for the day." },
     ],
     screenshot: { src: "/site/screens/overview.jpg", alt: "BunonBrain overview with line status board and floor status, demo data" },
-    notes: ["Hardware integrations (PLC, Modbus, MQTT) are not included; readings arrive through the ingest API."],
+    notes: ["Readings arrive over MQTT or HTTPS through the ingest API. Direct PLC and Modbus connectors are not included."],
     related: ["production-planning", "ai-agents", "integrations"],
   },
   {
@@ -141,7 +141,7 @@ export const MODULES: ProductModule[] = [
     status: "available",
     group: "Production",
     summary:
-      "Keep buyer orders, their milestones and every purchase order, tech pack and spec sheet in one place. Values are extracted from the documents with the quoted source, merchandisers confirm them, and conflicts between documents are flagged.",
+      "Keep buyer orders, their milestones and every purchase order, tech pack and spec sheet in one place. Values are extracted from the documents with the quoted source, merchandisers confirm them, conflicts between documents are flagged, and every sample sent to the buyer is tracked until the buyer decides.",
     problem:
       "Order details live in email attachments and personal folders. When a buyer revises a PO, nobody is sure which version the floor is working from, or which quantity is correct.",
     how: [
@@ -160,9 +160,11 @@ export const MODULES: ProductModule[] = [
       { title: "Versioned documents", body: "Every upload kept as a version, with the original file stored." },
       { title: "Sourced extraction", body: "Each extracted value shows the text it came from." },
       { title: "Conflict detection", body: "Disagreements between documents are flagged and resolved explicitly." },
+      { title: "Sample approval tracker", body: "Lab dips, strike-offs, fit, size set, PP and shipment samples with the buyer's decision; replies past due and orders delivering soon without an approved PP sample are flagged." },
+      { title: "Mail straight from the inbox", body: "Buyer POs and tech packs that arrive by email become draft documents from the factory inbox." },
     ],
-    notes: ["There is no OCR for scanned images and no email integration."],
-    related: ["production-planning", "approvals-workflow"],
+    notes: ["There is no OCR for scanned images; images go to the configured AI model and are marked for review."],
+    related: ["email-inbox", "production-planning", "commercial-lc"],
   },
   {
     slug: "approvals-workflow",
@@ -278,16 +280,16 @@ export const MODULES: ProductModule[] = [
   {
     slug: "access-control",
     name: "Role-Based Access Control",
-    short: "Eight roles, factory and line scope, checked on every request.",
+    short: "Twenty roles of a garment plant, factory and line scope, checked on every request.",
     icon: "shield",
     status: "available",
     group: "Platform",
     summary:
-      "People see and do only what their job requires. Eight system roles grant module permissions, scoped to a factory and, for supervisors, to their assigned lines. The API checks a permission on every request.",
+      "People see and do only what their job requires. Twenty system roles, one for each desk of a garment plant, grant module permissions scoped to a factory and, for supervisors, to their assigned lines. Each factory's data is kept apart, and the API checks a permission on every request.",
     problem:
       "In a multi-factory group, a supervisor should not see another factory's data, and a worker should not see colleagues' records. Hiding buttons is not enough.",
     how: [
-      { title: "Assign roles", body: "Administrators give each person one or more roles: Super Admin, Factory Admin, Factory Manager, Production Supervisor, Monitoring Operator, HR / Attendance Officer, IT / Device Administrator or Worker." },
+      { title: "Assign roles", body: "Administrators give each person one or more roles: from Super Admin, Factory Admin and Factory Manager to Merchandiser, Commercial, Procurement, Accounts, Store, QC, Compliance, HR, IE / Planning, Maintenance, Security, Monitoring, Document Controller, Management Viewer, IT and Worker." },
       { title: "Scope", body: "Accounts are tied to factories, and supervisors to production lines." },
       { title: "Enforce", body: "Every API endpoint declares the permission it needs; requests without it are refused." },
     ],
@@ -297,8 +299,9 @@ export const MODULES: ProductModule[] = [
       { role: "Workers", benefit: "Access to their own information only." },
     ],
     capabilities: [
-      { title: "Eight system roles", body: "From platform administration to individual workers." },
-      { title: "Factory and line scope", body: "Data is partitioned by factory and line assignment." },
+      { title: "Twenty system roles", body: "From platform administration to individual workers, each with its own menu and home dashboard." },
+      { title: "Factory and line scope", body: "Each factory's orders, inspections, production, documents, approvals, alerts and mail are kept apart; a record of another factory answers as not found." },
+      { title: "Read-only management view", body: "Owners and directors see the whole factory without being able to change or approve anything." },
       { title: "Session security", body: "Short-lived access tokens kept in memory and an HttpOnly refresh cookie; deactivating a user ends their sessions immediately." },
       { title: "Audit of access changes", body: "Role and account changes are written to the audit log." },
     ],
@@ -452,29 +455,184 @@ export const MODULES: ProductModule[] = [
   {
     slug: "document-automation",
     name: "Document Automation",
-    short: "38 factory documents generated from your data, exported to PDF, Excel or Word.",
+    short: "71 factory documents in twelve departments, checked against each other and exported to PDF, Excel or Word.",
     icon: "file",
     status: "available",
-    group: "Platform",
+    group: "Documents & Commercial",
     summary:
-      "Factory documents such as AQL reports, GRNs, packing lists and attendance sheets are generated from the records already in BunonBrain, checked for missing values, reviewed and approved, and exported to PDF, Excel or Word.",
+      "Seventy-one factory documents, from daily production and attendance reports to LCs, supplier bills and fire drill records, are generated from the records already in BunonBrain or filled in as forms with server-side calculations. They are checked against each other before anyone relies on them, reviewed and approved by risk, and exported to PDF, Excel or Word.",
     problem:
       "Clerks retype the same figures into many forms, and buyers and auditors receive documents nobody can trace back to a record.",
     how: [
-      { title: "Generate", body: "Pick a document type and period; values are filled from the factory's records." },
-      { title: "Check", body: "Missing values, errors and warnings are listed before submission." },
-      { title: "Approve and export", body: "Documents go through review and approval and are exported in the format the reader needs." },
+      { title: "Generate or fill", body: "Reports are generated from the factory's records; forms fill themselves from the registers (workers, machines, store items, suppliers, buyer orders)." },
+      { title: "Check", body: "Missing values, errors and warnings are listed before submission, including checks against other documents." },
+      { title: "Approve and export", body: "Documents go through review and approval by risk and are exported in the format the reader needs." },
+      { title: "Remind", body: "Scheduled drafts, missing and overdue documents, expiring licenses and due maintenance are notified to the people responsible." },
     ],
     beneficiaries: [
       { role: "Document Controller", benefit: "One register of every document and its status." },
       { role: "Compliance", benefit: "Each figure traceable to a record." },
     ],
     capabilities: [
-      { title: "38 document types", body: "Production, quality, store, HR and compliance documents." },
-      { title: "Review and approval", body: "Versioned documents with a review and approval workflow." },
-      { title: "PDF, Excel, Word", body: "Exports in the format the reader needs." },
+      { title: "71 document types", body: "Production, HR, store, quality, merchandising, commercial, compliance, procurement, accounts, maintenance, security and devices." },
+      { title: "Cross-checks", body: "Invoice against packing list and LC, supplier bill against PO and goods received, salary sheet against payroll input, gate movements against gate passes." },
+      { title: "Review and approval", body: "Versioned documents; high-risk ones need a reviewer and a different approver, and nobody approves their own." },
+      { title: "AI where it helps", body: "Uploads read by rules first and the configured AI only for what is missing; AI drafts of free-text fields for a person to edit." },
+      { title: "PDF, Excel, Word", body: "Exports in the format the reader needs, Bangla included." },
     ],
-    related: ["merchandising", "reports-analytics"],
+    related: ["commercial-lc", "compliance-licenses", "procurement-accounts", "email-inbox"],
+  },
+  {
+    slug: "email-inbox",
+    name: "Email Inbox & AI Replies",
+    short: "Factory mailboxes read for you: attachments become draft documents, replies are drafted by AI.",
+    icon: "mail",
+    status: "available",
+    group: "Documents & Commercial",
+    summary:
+      "BunonBrain reads the factory's mailboxes (Gmail, Outlook or company mail over IMAP), shows each message with the document type it points to, turns an attachment into a draft document in one step, and drafts a reply for a person to check and send from their own mail. Nothing is ever sent by BunonBrain.",
+    problem:
+      "Merchandisers and commercial staff spend hours a day reading buyer, supplier and bank mail, opening attachments and retyping them into spreadsheets, then chasing replies.",
+    how: [
+      { title: "Connect", body: "An administrator connects a mailbox once; the password is stored encrypted and the mailbox is only read, never changed." },
+      { title: "Read", body: "New mail arrives every few minutes, with its attachments and the document it most likely is: a PO, PI, LC, invoice or bill." },
+      { title: "Make the document", body: "One click turns an attachment into a draft document; values are read from it with their source and a person confirms them." },
+      { title: "Reply", body: "An AI draft of the reply, in the mail's language, English or Bangla, with facts it doesn't know left as [needs input]. The person edits and sends it." },
+    ],
+    beneficiaries: [
+      { role: "Merchandiser", benefit: "Buyer POs and tech packs become documents without retyping." },
+      { role: "Commercial", benefit: "Bank and LC mail filed with the documents it concerns." },
+      { role: "Management", benefit: "Every message handled, dismissed or turned into a document is recorded." },
+    ],
+    capabilities: [
+      { title: "IMAP mailboxes", body: "Gmail, Outlook or company mail, several per factory, read-only." },
+      { title: "Document type suggestion", body: "Each message and attachment labelled with the document it points to." },
+      { title: "Draft document from an attachment", body: "Created with the reader's own document rights and AI extraction for review." },
+      { title: "AI reply draft", body: "Never sent and never stored; only the fact that a draft was made is audited." },
+      { title: "Kept per factory", body: "Each factory's mail is visible only to that factory's readers." },
+    ],
+    notes: ["Gmail and Outlook need an app password (two-step sign-in turned on)."],
+    related: ["merchandising", "document-automation", "commercial-lc"],
+  },
+  {
+    slug: "commercial-lc",
+    name: "Commercial, LC & Banking",
+    short: "Export LCs, amendments, BTB LCs, UD / UP, EXP and bank documents checked before the bank sees them.",
+    icon: "bank",
+    status: "available",
+    group: "Documents & Commercial",
+    summary:
+      "The commercial file of every export: master LC and its amendments, back-to-back LCs, UD / UP, EXP, invoices, packing lists, bills of exchange and bank submissions. BunonBrain checks them against each other before submission, so discrepancies are fixed in the factory instead of at the bank.",
+    problem:
+      "A small mismatch between an invoice, a packing list and the LC, a late presentation or a shipment after the latest date is enough for the bank to raise a discrepancy, and the money waits.",
+    how: [
+      { title: "Record the LC", body: "Value with tolerance, latest shipment and expiry dates, presentation period, partial shipment and transhipment." },
+      { title: "Amend", body: "An accepted and approved amendment changes the terms every later check uses; a pending or rejected one changes nothing." },
+      { title: "Check", body: "Invoices, shipments, BTB LCs, bills of exchange and bank submissions are checked against the LC as amended." },
+      { title: "Follow up", body: "The LC position shows invoiced, BTB opened, presented, realised and outstanding amounts per LC." },
+    ],
+    beneficiaries: [
+      { role: "Commercial / Shipping Officer", benefit: "Discrepancies caught before the documents leave the factory." },
+      { role: "Accounts", benefit: "Realisation and short payments visible per LC." },
+      { role: "Management", benefit: "Every LC's position on one page." },
+    ],
+    capabilities: [
+      { title: "Export LC and amendments", body: "Value with tolerance, dates and terms, with amendments applied in order once accepted." },
+      { title: "Back-to-back LCs", body: "All BTB LCs of a master LC above 75% of its value are flagged." },
+      { title: "Invoice and shipment checks", body: "Currency, buyer, LC value with tolerance, expiry, latest shipment date, partial shipment." },
+      { title: "Bill of exchange", body: "Amount and currency against the invoice; a bill drawn on the buyer instead of a bank is flagged." },
+      { title: "Bank submission and realisation", body: "Late presentation, presentation after expiry, bank discrepancies and short realisation." },
+      { title: "UD / UP and EXP", body: "Recorded and checked against the invoice." },
+    ],
+    related: ["document-automation", "procurement-accounts", "email-inbox"],
+  },
+  {
+    slug: "compliance-licenses",
+    name: "Compliance & Licenses",
+    short: "Licenses with expiry reminders, fire drills, audits and training, ready for the buyer's auditor.",
+    icon: "badge",
+    status: "available",
+    group: "Documents & Commercial",
+    summary:
+      "Trade, fire, boiler, environment, ETP and buyer certifications with their expiry dates; fire drills with evacuation times; compliance audits with their corrective actions; safety inspections and training records. Reminders go out before anything expires.",
+    problem:
+      "License renewals and drill dates are kept in a spreadsheet or in someone's memory. An expired certificate is found by the auditor, and the order is at risk.",
+    how: [
+      { title: "Record", body: "Each license or certificate with its issuer, number and expiry; a renewal replaces the old one." },
+      { title: "Remind", body: "Notifications 30, 15 and 7 days before expiry and when expired, once each, to compliance and the approvers." },
+      { title: "Drill and audit", body: "Fire drills measure evacuation against the target and count people not accounted for; open critical audit findings need a corrective action." },
+    ],
+    beneficiaries: [
+      { role: "Compliance Officer", benefit: "One register instead of a spreadsheet and a calendar." },
+      { role: "Factory Manager", benefit: "Nothing expires unnoticed before a buyer audit." },
+    ],
+    capabilities: [
+      { title: "License and certificate register", body: "Trade, factory, fire, boiler, environment, ETP, bond, IRC / ERC, BGMEA and buyer certifications." },
+      { title: "Expiry reminders", body: "30 / 15 / 7 days before and on expiry, once per step." },
+      { title: "Fire drill record", body: "Evacuation minutes, people accounted for, corrective actions, and gaps of more than six months flagged." },
+      { title: "Audits, safety and training", body: "Findings by severity, safety checklists and trained workers named from the directory." },
+    ],
+    related: ["document-automation", "access-control"],
+  },
+  {
+    slug: "procurement-accounts",
+    name: "Procurement, Store & Accounts",
+    short: "Approved suppliers, supplier POs, goods received and bills matched three ways before payment.",
+    icon: "receipt",
+    status: "available",
+    group: "Documents & Commercial",
+    summary:
+      "From the approved supplier list to payment: supplier POs, fabric and trims bookings, proforma invoices, goods received into store, the stock ledger, supplier bills matched against the PO and the goods received, payment vouchers and salary sheets checked against the approved payroll input.",
+    problem:
+      "Bills are paid without matching them to what was ordered and what actually arrived, suppliers are typed differently on every document, and stock moves without a record.",
+    how: [
+      { title: "Approve suppliers", body: "Each supplier registered once and approved; on hold or blacklisted suppliers are flagged wherever they appear." },
+      { title: "Order and receive", body: "Supplier POs and bookings; approved GRNs add stock and are checked against the PO." },
+      { title: "Match and pay", body: "A supplier bill is matched to the PO and the goods received before a voucher is paid." },
+    ],
+    beneficiaries: [
+      { role: "Procurement Officer", benefit: "Suppliers, POs, bookings and pending deliveries in one place." },
+      { role: "Store Officer", benefit: "A stock ledger that moves only through approved documents." },
+      { role: "Accounts Officer", benefit: "Bills matched three ways; salaries checked against payroll input." },
+    ],
+    capabilities: [
+      { title: "Approved supplier list", body: "Supplier registration with status, terms and currency; a supplier register report." },
+      { title: "Supplier PO, booking and PI", body: "Amounts calculated; under-booking and PIs above the PO flagged." },
+      { title: "Store and stock ledger", body: "GRN, requisition, issue note; stock never goes below zero; fabric by roll." },
+      { title: "Three-way match", body: "Supplier bill against the supplier PO and the quantities received on approved GRNs." },
+      { title: "Payment voucher and salary sheet", body: "Bank details required for bank payments; gross and net calculated; checked against payroll input." },
+    ],
+    related: ["document-automation", "commercial-lc", "workforce"],
+  },
+  {
+    slug: "maintenance-gate",
+    name: "Maintenance & Gate Security",
+    short: "Breakdowns with their cause, preventive maintenance reminders, and goods checked at the gate.",
+    icon: "wrench",
+    status: "available",
+    group: "Operations",
+    summary:
+      "Maintenance officers record breakdowns with the cause and the downtime, plan preventive maintenance with due-date reminders and request spare parts against store stock. Security checks every movement at the gate against an approved gate pass and keeps the visitor register.",
+    problem:
+      "Machines are repaired but the cause is never recorded, preventive maintenance is skipped, and goods leave the gate on a pass nobody approved.",
+    how: [
+      { title: "Record", body: "A breakdown needs its cause and downtime; preventive work marks the planned task as done." },
+      { title: "Plan and remind", body: "Each machine's tasks, weekly to yearly, with a reminder a week before they are due and when overdue." },
+      { title: "Check at the gate", body: "Every movement is matched to its gate pass: approved, the right direction, the right date and the right count." },
+    ],
+    beneficiaries: [
+      { role: "Maintenance Officer", benefit: "Downtime by cause and machine, and nothing due forgotten." },
+      { role: "Security / Gate Officer", benefit: "A clear check for every movement, without seeing store documents." },
+      { role: "Factory Manager", benefit: "Breakdown causes and gate exceptions on record." },
+    ],
+    capabilities: [
+      { title: "Breakdown and maintenance record", body: "Cause, downtime, parts and their cost, filled from the machine register." },
+      { title: "Preventive maintenance plan", body: "Next due dates calculated; reminders before and after they are due." },
+      { title: "Spare parts requisition", body: "Checked against store stock; parts the store doesn't hold flagged to buy." },
+      { title: "Downtime & PM register", body: "Breakdowns by cause and machine, and every task's status." },
+      { title: "Gate movement log and visitor register", body: "Unapproved passes, count mismatches and passes used twice flagged." },
+    ],
+    related: ["machine-monitoring", "procurement-accounts", "document-automation"],
   },
   {
     slug: "integrations",

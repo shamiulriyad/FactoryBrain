@@ -9,12 +9,12 @@ export const FAQS: Faq[] = [
   {
     category: "Product",
     q: "What is BunonBrain?",
-    a: "BunonBrain is an operations system for ready-made garment factories in Bangladesh. It brings production planning, line monitoring, quality inspection, merchandising documents, approvals and workforce records into one application, with access controlled by role, factory and production line.",
+    a: "BunonBrain is an operations and documentation system for ready-made garment factories in Bangladesh. It brings production planning, line and machine monitoring, quality inspection, merchandising, 71 factory documents (from daily reports to LCs, supplier bills and licenses), the factory email inbox, approvals and workforce records into one application, with access controlled by role, factory and production line.",
   },
   {
     category: "Product",
     q: "Which parts of the product are available today?",
-    a: "Production planning, the line board and floor alerts, the monitoring room with camera AI, machine monitoring over MQTT, the floor map and Factory Brain, quality inspection, merchandising, document automation, approvals, Ask BunonBrain, agents, reports, role-based access control, worker profiles, and attendance with shifts, leave and overtime are available. Direct PLC and Modbus connectors are planned. Each product page shows its status.",
+    a: "Production planning, the line board and floor alerts, the monitoring room with camera AI, machine monitoring over MQTT, the floor map and Factory Brain, quality inspection, merchandising with sample tracking, document automation, commercial and LC documents, compliance and licenses, procurement, store and accounts, maintenance and gate security, the email inbox with AI reply drafts, approvals, Ask BunonBrain, agents, reports, role-based access control, worker profiles, and attendance with shifts, leave and overtime are available. Direct PLC and Modbus connectors are planned. Each product page shows its status.",
   },
   {
     category: "Getting started",
@@ -39,7 +39,22 @@ export const FAQS: Faq[] = [
   {
     category: "Data & security",
     q: "Who can see our data?",
-    a: "Every account has one or more of eight roles, and is scoped to factories and, for supervisors, production lines. The API checks the required permission on every request, so people only see and change what their role allows.",
+    a: "Every account has one or more of twenty roles, one for each desk of a garment plant, and is scoped to factories and, for supervisors, production lines. Each factory's data is kept apart. The API checks the required permission on every request, so people only see and change what their role allows.",
+  },
+  {
+    category: "Product",
+    q: "Does BunonBrain send email on our behalf?",
+    a: "No. It reads the factory's mailboxes over IMAP without changing them, turns attachments into draft documents, and drafts replies with AI. A person edits the draft and sends it from their own mail. Mailbox passwords are stored encrypted.",
+  },
+  {
+    category: "Product",
+    q: "Can it catch LC discrepancies before the bank does?",
+    a: "Yes. Invoices, shipments, back-to-back LCs, bills of exchange and bank submissions are checked against the export LC, as changed by any accepted amendment: value with tolerance, currency, buyer, latest shipment date, expiry, partial shipment and the presentation period. Problems are shown before the documents are submitted.",
+  },
+  {
+    category: "Getting started",
+    q: "Is it only for large factories?",
+    a: "No. A factory can start with one or two departments, for example commercial and merchandising, and add the rest later. Multi-factory groups keep each factory's data apart and see all of them from one account.",
   },
   {
     category: "Data & security",

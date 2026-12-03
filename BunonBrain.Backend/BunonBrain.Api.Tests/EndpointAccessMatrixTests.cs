@@ -540,6 +540,7 @@ public static class EndpointMatrix
         ("POST",  "/api/inbox/messages/{id}/documents", G(P.InboxView)),
         ("POST",  "/api/inbox/messages/{id}/dismiss", G(P.InboxView)),
         ("POST",  "/api/inbox/messages/{id}/reopen", G(P.InboxView)),
+        ("POST",  "/api/inbox/messages/{id}/reply-draft", G(P.InboxView)),
         ("POST",  "/api/notifications/read",         G(P.NotificationsView)),
     };
 

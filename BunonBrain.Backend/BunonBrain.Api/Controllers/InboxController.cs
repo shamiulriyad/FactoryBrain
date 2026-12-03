@@ -2,7 +2,9 @@ using BunonBrain.Api.Authorization;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Access;
+using BunonBrain.Api.Middleware;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace BunonBrain.Api.Controllers;
 
@@ -92,6 +94,13 @@ public class InboxController : ControllerBase
     [RequirePermission(Permissions.InboxView)]
     public async Task<IActionResult> Dismiss([FromRoute] string id, CancellationToken ct) =>
         Guid.TryParse(id, out var g) ? AccessResults.From(this, await _svc.SetStatusAsync(this.Caller(), g, "DISMISSED", Trace, ct)) : BadId();
+
+    /// <summary>An AI draft of a reply, for the person to edit and send from their own mail; BunonBrain never sends mail.</summary>
+    [HttpPost("messages/{id}/reply-draft")]
+    [RequirePermission(Permissions.InboxView)]
+    [EnableRateLimiting(RateLimitPolicies.QcUpload)]
+    public async Task<IActionResult> ReplyDraft([FromRoute] string id, [FromBody] InboxReplyRequest? body, CancellationToken ct) =>
+        Guid.TryParse(id, out var g) ? AccessResults.From(this, await _svc.DraftReplyAsync(this.Caller(), g, body ?? new InboxReplyRequest(null, null), Trace, ct)) : BadId();
 
     [HttpPost("messages/{id}/reopen")]
     [RequirePermission(Permissions.InboxView)]

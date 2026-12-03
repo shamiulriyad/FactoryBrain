@@ -104,6 +104,29 @@ export const SOLUTIONS: Solution[] = [
     forRoles: ["QC Inspector", "Quality Manager", "Factory Manager"],
   },
   {
+    slug: "commercial-compliance",
+    name: "Commercial & Compliance",
+    short: "LCs, bank documents, suppliers, payments and licenses checked before they cost money.",
+    icon: "bank",
+    headline: "Catch the mistake in the factory, not at the bank or in the audit.",
+    intro:
+      "Export documents, supplier bills and compliance records are where small mistakes become real costs: a bank discrepancy, a bill paid twice, a license that expired before the audit. BunonBrain checks them against each other while they can still be fixed, and reads the mail they arrive in.",
+    challenges: [
+      { title: "Bank discrepancies", body: "Invoice, packing list and LC don't match, or the documents are presented late, and the payment waits." },
+      { title: "Bills paid without matching", body: "Supplier bills are paid without checking what was ordered and what actually arrived." },
+      { title: "Expiry dates in someone's memory", body: "Licenses and certificates lapse unnoticed until the buyer's auditor asks for them." },
+      { title: "Hours in the inbox", body: "Buyer, supplier and bank mail is read and retyped by hand every day." },
+    ],
+    outcomes: [
+      { title: "Checked before submission", body: "Invoices, shipments, BTB LCs and bills of exchange checked against the LC as amended." },
+      { title: "Three-way match", body: "Supplier bills matched to the PO and the goods received, from an approved supplier list." },
+      { title: "Nothing expires unnoticed", body: "Reminders 30, 15 and 7 days before a license expires." },
+      { title: "Mail becomes documents", body: "Attachments turn into draft documents; replies are drafted for a person to send." },
+    ],
+    modules: ["commercial-lc", "procurement-accounts", "compliance-licenses", "email-inbox", "document-automation"],
+    forRoles: ["Commercial / Shipping Officer", "Accounts / Finance Officer", "Compliance Officer", "Merchandiser"],
+  },
+  {
     slug: "analytics-intelligence",
     name: "Analytics & Intelligence",
     short: "Measures, sourced answers and agents that propose, not act.",

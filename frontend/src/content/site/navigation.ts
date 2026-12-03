@@ -61,7 +61,7 @@ export const NAV: NavMenu[] = [
       {
         title: "Modules",
         links: MODULES.filter((m) => m.status !== "planned")
-          .slice(0, 8)
+          .slice(0, 10)
           .map((m) => ({ label: m.name, href: `/product/${m.slug}` })),
       },
     ],
@@ -147,6 +147,7 @@ export const FOOTER: NavGroup[] = [
       { label: "Factory operations", href: "/solutions/factory-operations" },
       { label: "Production management", href: "/solutions/production-management" },
       { label: "Quality management", href: "/solutions/quality-management" },
+      { label: "Commercial & compliance", href: "/solutions/commercial-compliance" },
       { label: "Analytics", href: "/solutions/analytics-intelligence" },
     ],
   },

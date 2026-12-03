@@ -1,11 +1,26 @@
 import Link from "next/link";
-import { ArrowRight, BadgeCheck, Box, Clock3, FileSpreadsheet, MonitorSmartphone, ScrollText, ShieldCheck, Users2, Workflow } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  BadgeCheck,
+  Box,
+  CheckCircle2,
+  Clock3,
+  FileSpreadsheet,
+  Landmark,
+  MonitorSmartphone,
+  ScrollText,
+  ShieldCheck,
+  Users2,
+  Workflow,
+} from "lucide-react";
 import { ButtonLink, Card, CheckList, Container, CtaBand, Eyebrow, IconTile, Section, SectionHeader, StatusBadge } from "@/components/site/ui";
 import { FaqList, PlatformDiagram, ScreenFrame, Steps } from "@/components/site/visuals";
 import { HeroProduct } from "@/components/site/HeroProduct";
 import { DemoVideo } from "@/components/site/DemoVideo";
 import { getDemoVideo } from "@/lib/site/demoVideo";
 import { FAQS } from "@/content/site/faqs";
+import { MARKET, PLATFORM, ROLE_GROUPS } from "@/content/site/facts";
 import { MODULES, type IconName } from "@/content/site/modules";
 import { SOLUTIONS } from "@/content/site/solutions";
 import { pageMeta } from "@/lib/site/seo";
@@ -13,7 +28,7 @@ import { pageMeta } from "@/lib/site/seo";
 export const metadata = pageMeta({
   title: "Home",
   description:
-    "BunonBrain is the operations system for Bangladesh's garment factories: production planning, live floor and machine monitoring, camera AI, quality inspection, merchandising, documents, approvals and workforce records in one role-based platform.",
+    "BunonBrain is the operations and documentation system for Bangladesh's garment factories: production planning, live floor and machine monitoring, quality, merchandising, 71 factory documents with LC and bank checks, compliance, procurement and accounts, the factory email inbox, approvals and workforce records in one role-based platform.",
   path: "/",
 });
 
@@ -21,17 +36,19 @@ export const metadata = pageMeta({
 const EXPLORE_DEMO_URL = "/explore-demo";
 
 const FACTS = [
-  { icon: Users2, title: "Eight roles", body: "From Super Admin to Worker, scoped by factory and line." },
-  { icon: ScrollText, title: "Every decision audited", body: "Approvals and access changes go to an append-only log." },
-  { icon: Box, title: "Starts with your records", body: "Output files, documents and photos. Sensors when you are ready." },
+  { icon: Users2, title: `${PLATFORM.roles} roles`, body: "One for every desk of the plant, from Super Admin to Worker, scoped by factory and line." },
+  { icon: ScrollText, title: "Every decision audited", body: "Approvals, documents and access changes go to an append-only log." },
+  { icon: Box, title: "Starts with your records", body: "Documents, mail, output files and photos. Sensors and cameras when you are ready." },
   { icon: MonitorSmartphone, title: "Runs in a browser", body: "Nothing to install for the office or the floor." },
 ];
 
 const CHALLENGES = [
   { title: "Information arrives after the hour is lost", body: "A stopped machine or a pile of bundles is noticed on a floor walk and reported at the end of the shift." },
   { title: "Plans drift from the floor", body: "Plans live in spreadsheets and are compared with actual output days later, when it is too late to rebalance." },
-  { title: "Quality is recorded on paper", body: "Defects are tallied by hand, summarised weekly, and hard to trace to a line and an hour." },
-  { title: "Decisions leave no record", body: "Changes to plans and line assignments happen verbally, so nobody can say later who decided and why." },
+  { title: "The same data typed ten times", body: "Style, PO, quantity and colour breakdown are retyped from the PO into the BOM, booking, plan, invoice and packing list." },
+  { title: "Hours lost in the inbox", body: "Buyer, supplier and bank mail is read, its attachments opened and copied into spreadsheets by hand, every day." },
+  { title: "Small mismatches stop payments", body: "An invoice that disagrees with the LC, or documents presented late, and the bank raises a discrepancy." },
+  { title: "Decisions and deadlines leave no record", body: "Approvals happen verbally, licenses lapse unnoticed, and nobody can say later who decided and why." },
 ];
 
 const LIVE: { icon: IconName; title: string; body: string; href: string }[] = [
@@ -41,17 +58,34 @@ const LIVE: { icon: IconName; title: string; body: string; href: string }[] = [
   { icon: "brain", title: "Factory Brain", body: "Floors, lines, machines, orders, buyers and risks drawn as one connected map.", href: "/product/floor-map-brain" },
 ];
 
+/** The paperwork modules: where small mistakes become real costs. */
+const PAPERWORK: { icon: IconName; title: string; body: string; href: string }[] = [
+  { icon: "bank", title: "Commercial, LC & banking", body: "Invoices, shipments, BTB LCs and bills of exchange checked against the LC as amended, before the bank sees them.", href: "/product/commercial-lc" },
+  { icon: "mail", title: "Email inbox & AI replies", body: "Mail read for you; an attachment becomes a draft document in one click; replies drafted for a person to send.", href: "/product/email-inbox" },
+  { icon: "receipt", title: "Procurement, store & accounts", body: "Approved suppliers, supplier POs, goods received and bills matched three ways before payment.", href: "/product/procurement-accounts" },
+  { icon: "badge", title: "Compliance & licenses", body: "Reminders 30, 15 and 7 days before a license expires; fire drills, audits and training on record.", href: "/product/compliance-licenses" },
+];
+
+/** An illustration of a pre-submission check (sample data, not a live result). */
+const CHECKS: { ok: boolean; text: string }[] = [
+  { ok: true, text: "Currency matches the LC (USD)" },
+  { ok: true, text: "Buyer matches the LC applicant" },
+  { ok: true, text: "Value within the LC + 5% tolerance, amendment 01 applied" },
+  { ok: true, text: "Packing list total matches the invoice" },
+  { ok: false, text: "Shipped after the latest shipment date: amend the LC before presenting" },
+];
+
 const WHY = [
-  { icon: Workflow, title: "People decide, software proposes", body: "Agents and vision models recommend. An authorised person approves, and the decision is recorded." },
-  { icon: ShieldCheck, title: "Access that matches the org chart", body: "Factory and line scope enforced by the server on every request, not just hidden in the interface." },
-  { icon: ScrollText, title: "Numbers you can trace", body: "Efficiency, WIP, DHU and delivery risk calculated from records, with nothing estimated or filled in." },
+  { icon: Workflow, title: "People decide, software proposes", body: "Agents, vision models and AI drafts recommend. An authorised person approves, and the decision is recorded." },
+  { icon: ShieldCheck, title: "Access that matches the org chart", body: "Twenty roles, factory and line scope enforced by the server on every request; each factory's data kept apart." },
+  { icon: ScrollText, title: "Numbers you can trace", body: "Efficiency, WIP, DHU, stock and LC positions calculated from records, with nothing estimated or filled in." },
 ];
 
 const LOCAL = [
-  { icon: MonitorSmartphone, title: "Low cost to adopt", body: "Runs in a browser, with low-cost ESP32 sensors and the CCTV cameras a plant already has." },
+  { icon: Landmark, title: "Bangladesh's export paperwork", body: "Export and BTB LCs with the 75% limit, UD / UP, EXP, GRN, AQL and packing lists, as plants file them." },
   { icon: Clock3, title: "Dhaka time by default", body: "Work dates, lateness and overtime follow each factory's time zone." },
-  { icon: FileSpreadsheet, title: "The paperwork plants file", body: "AQL, GRN, packing lists and attendance sheets generated from the records." },
-  { icon: BadgeCheck, title: "Roles of an RMG plant", body: "Merchandiser, QC, HR, supervisor and manager, each with their own menu." },
+  { icon: FileSpreadsheet, title: "Local rules built in", body: "Minimum wage and house rent checks on appointment letters, adolescent workers flagged, license types of the sector." },
+  { icon: BadgeCheck, title: "Roles of an RMG plant", body: "Merchandiser, commercial, procurement, accounts, store, QC, compliance, HR, IE, maintenance, security and management." },
 ];
 
 export default async function HomePage() {
@@ -60,9 +94,9 @@ export default async function HomePage() {
   const available = MODULES.filter((m) => m.status === "available");
   const stats = [
     { value: String(available.length), label: "modules in production", note: "each with its status on its page" },
-    { value: "8", label: "roles", note: "scoped by factory and line" },
-    { value: "38", label: "factory documents", note: "generated from your records" },
-    { value: "0", label: "installs", note: "runs in a web browser" },
+    { value: String(PLATFORM.roles), label: "roles", note: "one for every desk of the plant" },
+    { value: String(PLATFORM.documentTypes), label: "factory documents", note: "generated or checked from your records" },
+    { value: String(PLATFORM.documentDepartments), label: "departments covered", note: "from production to commercial and accounts" },
   ];
 
   return (
@@ -72,12 +106,16 @@ export default async function HomePage() {
         <div aria-hidden className="site-grid pointer-events-none absolute inset-0" />
         <Container wide className="relative grid items-center gap-16 pb-20 pt-16 md:pt-24 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-12 lg:pb-28">
           <div className="site-rise">
-            <h1 id="hero-title" className="font-heading text-[2.6rem] font-semibold leading-[1.04] tracking-[-0.03em] text-brand-text sm:text-[3.3rem] xl:text-[3.9rem]">
+            <p className="inline-flex items-center gap-2 rounded-full border border-brand-emerald/25 bg-white/80 px-3 py-1 font-plexmono text-[0.72rem] uppercase tracking-[0.14em] text-brand-emerald-ink">
+              <span aria-hidden className="size-1.5 rounded-full bg-brand-emerald" />
+              Built for Bangladesh&apos;s garment factories
+            </p>
+            <h1 id="hero-title" className="mt-5 font-heading text-[2.6rem] font-semibold leading-[1.04] tracking-[-0.03em] text-brand-text sm:text-[3.3rem] xl:text-[3.9rem]">
               One operating system for the whole <span className="text-brand-emerald-ink">garment floor.</span>
             </h1>
-            <p className="mt-6 max-w-[33rem] text-[1.08rem] leading-[1.7] text-brand-body md:text-[1.18rem]">
-              Production planning, live floor and machine status, quality inspection, buyer documents, attendance and
-              approvals in one ERP built for Bangladesh&apos;s garment factories.
+            <p className="mt-6 max-w-[34rem] text-[1.08rem] leading-[1.7] text-brand-body md:text-[1.18rem]">
+              Production, quality, merchandising, LC and bank documents, compliance, purchasing, attendance and approvals in
+              one system, with the factory inbox and AI working alongside the people who decide.
             </p>
             <div className="mt-9 flex flex-wrap items-center gap-3">
               <ButtonLink href="/demo" size="lg" arrow>
@@ -90,8 +128,8 @@ export default async function HomePage() {
                 Explore demo
               </ButtonLink>
             </div>
-            <ul className="mt-10 flex max-w-[34rem] flex-wrap gap-x-6 gap-y-3 border-t border-brand-border pt-6 text-[0.9rem] text-brand-body">
-              {["Role-based access", "Runs in a browser", "Every decision audited"].map((t) => (
+            <ul className="mt-10 flex max-w-[36rem] flex-wrap gap-x-6 gap-y-3 border-t border-brand-border pt-6 text-[0.9rem] text-brand-body">
+              {[`${PLATFORM.roles} roles`, `${PLATFORM.documentTypes} factory documents`, "Every decision audited", "Runs in a browser"].map((t) => (
                 <li key={t} className="inline-flex items-center gap-2 whitespace-nowrap">
                   <BadgeCheck size={16} aria-hidden className="shrink-0 text-brand-emerald" />
                   {t}
@@ -124,7 +162,39 @@ export default async function HomePage() {
         </Container>
       </section>
 
-      {/* 3 · Demo video (set under Administration → Website) */}
+      {/* 3 · The market */}
+      <section aria-labelledby="market-title" className="site-on-dark relative overflow-hidden bg-brand-navy-deep py-16 text-white md:py-20">
+        <div aria-hidden className="site-weave pointer-events-none absolute inset-0 opacity-40" />
+        <Container wide className="relative grid items-center gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <div>
+            <Eyebrow>The industry we build for</Eyebrow>
+            <h2 id="market-title" className="mt-3 font-heading text-[2rem] font-semibold leading-[1.1] tracking-[-0.02em] sm:text-[2.4rem]">
+              Bangladesh&apos;s biggest industry still runs on spreadsheets and email.
+            </h2>
+            <p className="mt-5 max-w-[34rem] text-[1.05rem] leading-relaxed text-white/75">
+              Garments earn four of every five export dollars, yet digital adoption across the sector remains low. Every
+              factory moves tens of millions of dollars a year through documents where one small mistake is costly.
+            </p>
+            <Link href="/about#market" className="mt-6 inline-flex items-center gap-1 text-[0.92rem] font-medium text-[rgb(var(--brand-emerald-on-dark))] underline-offset-4 hover:underline">
+              The market and our sources <ArrowRight size={14} aria-hidden />
+            </Link>
+          </div>
+          <dl className="grid grid-cols-2 gap-4">
+            {MARKET.map((m) => (
+              <div key={m.label} className="rounded-2xl border border-white/10 bg-white/[0.04] p-6">
+                <dt className="sr-only">{m.label}</dt>
+                <dd>
+                  <span className="font-heading text-[2.2rem] font-semibold leading-none tracking-[-0.02em] text-brand-marigold-on-dark">{m.value}</span>
+                  <span className="mt-2 block font-heading text-[1rem] font-semibold">{m.label}</span>
+                  <span className="mt-1 block text-[0.85rem] text-white/60">{m.note}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Container>
+      </section>
+
+      {/* 4 · Demo video (set under Administration → Website) */}
       <section id="demo-video" aria-labelledby="video-title" className="relative overflow-hidden border-b border-brand-border bg-brand-offwhite py-20 md:py-24">
         <div aria-hidden className="site-grid pointer-events-none absolute inset-0 opacity-70" />
         <Container wide className="relative">
@@ -132,7 +202,7 @@ export default async function HomePage() {
             id="video-title"
             eyebrow="Product demo"
             title="See BunonBrain at work."
-            lead="A short walkthrough of BunonBrain on a running garment plant: planning, the floor, quality and the people who run them, in one system."
+            lead="A short walkthrough of BunonBrain on a running garment plant: planning, the floor, quality, documents and the people who run them, in one system."
             align="center"
           />
           <div className="relative mx-auto mt-12 max-w-[60rem]">
@@ -152,7 +222,7 @@ export default async function HomePage() {
         </Container>
       </section>
 
-      {/* 4 · Introduction */}
+      {/* 5 · Introduction */}
       <section aria-labelledby="intro-title" className="border-b border-brand-border bg-white py-16 md:py-20">
         <Container wide className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
           <div>
@@ -164,9 +234,10 @@ export default async function HomePage() {
           </div>
           <div>
             <p className="text-[1.08rem] leading-[1.8] text-brand-body">
-              From the cutting table to the packing conveyor, a plant generates the information it needs to run well, but
-              it rarely reaches the right person in time. BunonBrain is one system for that information: lines, machines,
-              orders, inspections and people, each visible to the roles responsible for them.
+              From the buyer&apos;s first email to the bank&apos;s last payment, a plant generates the information it needs to
+              run well, but it rarely reaches the right person in time, and the same figures are typed again and again.
+              BunonBrain is one system for that information: orders, lines, machines, inspections, documents, suppliers,
+              mail and people, each visible to the roles responsible for them.
             </p>
             <ul className="mt-10 grid gap-6 sm:grid-cols-2">
               {FACTS.map((f, i) => (
@@ -188,22 +259,22 @@ export default async function HomePage() {
         </Container>
       </section>
 
-      {/* 4 · Challenges */}
+      {/* 6 · Challenges */}
       <Section tone="off" label="challenges-title">
         <Container wide>
           <SectionHeader
             id="challenges-title"
             eyebrow="The challenge"
-            title="Garment factories run on information that arrives late."
-            lead="Bangladesh's RMG plants work to tight buyer deadlines with thin margins. The problems below are common, and each one costs output, quality or a shipment date."
+            title="Garment factories run on information that arrives late, and is typed twice."
+            lead="Bangladesh's RMG plants work to tight buyer deadlines with thin margins. The problems below are common, and each one costs output, quality, money or a shipment date."
           />
-          <div className="mt-14 grid gap-5 md:grid-cols-2">
+          <div className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {CHALLENGES.map((c, i) => (
               <div key={c.title} className="relative flex gap-5 overflow-hidden rounded-2xl border border-brand-border bg-white p-7">
                 <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-marigold to-brand-marigold/0" />
                 <span className="font-heading text-[1.6rem] font-semibold leading-none text-brand-marigold-ink">{String(i + 1).padStart(2, "0")}</span>
                 <div>
-                  <h3 className="font-heading text-[1.2rem] font-semibold leading-snug text-brand-text">{c.title}</h3>
+                  <h3 className="font-heading text-[1.15rem] font-semibold leading-snug text-brand-text">{c.title}</h3>
                   <p className="mt-2 leading-relaxed text-brand-body">{c.body}</p>
                 </div>
               </div>
@@ -212,16 +283,92 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 5 · Solutions */}
-      <Section label="solutions-title">
+      {/* 7 · Paperwork that costs money */}
+      <Section label="paper-title" className="overflow-hidden">
+        <Container wide>
+          <div className="grid items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div>
+              <SectionHeader
+                id="paper-title"
+                eyebrow="Documents, commercial & compliance"
+                title="Catch the mistake in the factory, not at the bank."
+                lead={`${PLATFORM.documentTypes} factory documents in ${PLATFORM.documentDepartments} departments, checked against each other while they can still be fixed.`}
+              />
+              <CheckList
+                className="mt-8"
+                items={[
+                  "Invoice, packing list and shipment checked against the LC and its accepted amendments",
+                  "Supplier bill matched to the supplier PO and the goods received before payment",
+                  "Salary sheet checked against the approved payroll input",
+                  "Goods at the gate checked against an approved gate pass",
+                  "Reminders before licenses expire and maintenance falls due",
+                ]}
+              />
+              <div className="mt-8 flex flex-wrap gap-3">
+                <ButtonLink href="/solutions/commercial-compliance" arrow>
+                  Commercial & compliance
+                </ButtonLink>
+                <ButtonLink href="/product/document-automation" variant="secondary">
+                  All documents
+                </ButtonLink>
+              </div>
+            </div>
+            <figure className="relative">
+              <div aria-hidden className="absolute -inset-6 -z-0 rounded-[2rem] bg-gradient-to-br from-brand-marigold-light/90 via-white/0 to-brand-emerald-light/80 blur-2xl" />
+              <div className="relative rounded-2xl border border-brand-border bg-white p-6 shadow-[0_30px_80px_-35px_rgba(16,38,61,0.45)] sm:p-7">
+                <div className="flex items-start justify-between gap-4 border-b border-brand-border pb-4">
+                  <div>
+                    <p className="font-plexmono text-[0.7rem] uppercase tracking-[0.14em] text-brand-muted">Before submission</p>
+                    <p className="mt-1 font-heading text-[1.1rem] font-semibold text-brand-text">Commercial invoice INV-2412 · LC 0457</p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-warning/40 bg-brand-warning/10 px-2.5 py-0.5 font-plexmono text-[0.68rem] uppercase tracking-[0.08em] text-[rgb(var(--brand-warning-ink))]">
+                    1 warning
+                  </span>
+                </div>
+                <ul className="mt-4 space-y-3">
+                  {CHECKS.map((c) => (
+                    <li key={c.text} className={`flex gap-3 rounded-xl px-3 py-2.5 ${c.ok ? "" : "bg-brand-warning/10"}`}>
+                      {c.ok ? (
+                        <CheckCircle2 size={18} aria-hidden className="mt-0.5 shrink-0 text-brand-emerald" />
+                      ) : (
+                        <AlertTriangle size={18} aria-hidden className="mt-0.5 shrink-0 text-[rgb(var(--brand-warning-ink))]" />
+                      )}
+                      <span className="text-[0.95rem] leading-snug text-brand-body">
+                        <span className="sr-only">{c.ok ? "Passed: " : "Warning: "}</span>
+                        {c.text}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <figcaption className="mt-3 text-center text-[0.82rem] text-brand-muted">Illustration with sample data · checks run every time the document is saved</figcaption>
+            </figure>
+          </div>
+          <div className="mt-16 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {PAPERWORK.map((p, i) => (
+              <Card key={p.title} href={p.href} className="flex flex-col p-6">
+                <IconTile name={p.icon} tone={i % 2 === 0 ? "warm" : "light"} />
+                <h3 className="mt-5 font-heading text-[1.08rem] font-semibold text-brand-text">{p.title}</h3>
+                <p className="mt-2 flex-1 text-[0.92rem] leading-relaxed text-brand-body">{p.body}</p>
+                <span className="mt-5 inline-flex items-center gap-1 text-[0.88rem] font-medium text-brand-emerald-ink">
+                  Learn more <ArrowRight size={14} aria-hidden className="transition-transform group-hover:translate-x-0.5" />
+                </span>
+              </Card>
+            ))}
+          </div>
+        </Container>
+      </Section>
+
+      {/* 8 · Solutions */}
+      <Section tone="off" label="solutions-title">
         <Container wide>
           <div className="flex flex-wrap items-end justify-between gap-6">
-            <SectionHeader id="solutions-title" eyebrow="Our solutions" title="One platform, five outcomes." lead="Each solution combines the modules a part of the plant needs." />
+            <SectionHeader id="solutions-title" eyebrow="Our solutions" title={`One platform, ${SOLUTIONS.length} outcomes.`} lead="Each solution combines the modules a part of the plant needs." />
             <ButtonLink href="/solutions" variant="secondary" arrow>
               All solutions
             </ButtonLink>
           </div>
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {SOLUTIONS.map((s) => (
               <Card key={s.slug} href={`/solutions/${s.slug}`} className="flex flex-col p-6">
                 <IconTile name={s.icon} />
@@ -236,7 +383,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 6 · Live from the floor */}
+      {/* 9 · Live from the floor */}
       <Section tone="warm" label="live-title" className="overflow-hidden">
         <Container wide>
           <SectionHeader
@@ -271,7 +418,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 7 · Capabilities */}
+      {/* 10 · Capabilities */}
       <Section tone="off" label="capabilities-title">
         <Container wide>
           <div className="flex flex-wrap items-end justify-between gap-6">
@@ -300,7 +447,40 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 8 · How it works */}
+      {/* 11 · Roles */}
+      <Section tone="mint" label="roles-title">
+        <Container wide>
+          <div className="grid gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+            <div>
+              <SectionHeader
+                id="roles-title"
+                eyebrow="A desk for every role"
+                title={`${PLATFORM.roles} roles, each with its own menu and home page.`}
+                lead="People see and do what their job requires and nothing more. Preparers prepare, approvers approve, and nobody approves their own work."
+              />
+              <ButtonLink href="/product/access-control" variant="link" arrow className="mt-6">
+                Role-based access control
+              </ButtonLink>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {ROLE_GROUPS.map((g) => (
+                <div key={g.group} className="rounded-2xl border border-brand-emerald/15 bg-white/90 p-5">
+                  <p className="font-plexmono text-[0.7rem] uppercase tracking-[0.14em] text-brand-emerald-ink">{g.group}</p>
+                  <ul className="mt-3 flex flex-wrap gap-2">
+                    {g.roles.map((r) => (
+                      <li key={r} className="rounded-full border border-brand-border bg-brand-offwhite px-3 py-1 text-[0.85rem] text-brand-text">
+                        {r}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Container>
+      </Section>
+
+      {/* 12 · How it works */}
       <Section label="how-title">
         <Container wide>
           <SectionHeader id="how-title" eyebrow="How it works" title="From the records you keep to decisions you can stand behind." align="center" />
@@ -310,9 +490,9 @@ export default async function HomePage() {
           <div className="mt-16">
             <Steps
               items={[
-                { title: "Connect", body: "Start with output records, order documents and inspection photos. Add sensors, counters and cameras when you are ready." },
-                { title: "See", body: "Floor, line, machine, quality and order status are calculated from those records and shared by role." },
-                { title: "Decide", body: "Agents and models propose; authorised people approve or reject in one queue." },
+                { title: "Connect", body: "Start with mail, documents, output records and inspection photos. Add sensors, counters and cameras when you are ready." },
+                { title: "See", body: "Floor, line, machine, quality, order and document status are calculated from those records and shared by role." },
+                { title: "Decide", body: "Checks, agents and AI drafts propose; authorised people approve or reject, by risk." },
                 { title: "Record", body: "Decisions and access changes are written to an audit log that can't be edited." },
               ]}
             />
@@ -325,15 +505,15 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 9 · Workforce */}
-      <Section tone="mint" label="workforce-title">
+      {/* 13 · Workforce */}
+      <Section tone="off" label="workforce-title">
         <Container wide className="grid items-center gap-14 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
           <div>
             <SectionHeader
               id="workforce-title"
               eyebrow="Workforce and attendance"
               title="People are the plant. Their records belong next to the lines they run."
-              lead="Worker profiles, workstation assignments, attendance, leave and overtime live in the same system as production, under the same access rules."
+              lead="Worker profiles, workstation assignments, attendance, leave, overtime and HR letters live in the same system as production, under the same access rules."
             />
             <CheckList
               className="mt-8"
@@ -341,7 +521,7 @@ export default async function HomePage() {
                 "Worker register with employment details visible only to permitted roles",
                 "RFID check-in and check-out, shifts, breaks and holidays",
                 "Overtime requested and approved; leave recorded as approved documents",
-                "Workstation assignment within each manager's scope, with full history",
+                "Appointment letters, ID cards and service books filled from the register",
                 "A Workforce hub with headcount, today's attendance and performance",
               ]}
             />
@@ -362,7 +542,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 10 · Factory operations */}
+      {/* 14 · Factory operations */}
       <Section tone="navy" label="ops-title" className="overflow-hidden">
         <div aria-hidden className="site-weave pointer-events-none absolute inset-0 opacity-50" />
         <Container wide className="relative grid items-center gap-14 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
@@ -383,6 +563,7 @@ export default async function HomePage() {
                 "Line status flagged on track, watch or critical",
                 "Real-time floor alerts shared across the team",
                 "Machine states and piece counts from sensors over MQTT",
+                "Breakdowns with their cause and preventive maintenance reminders",
                 "A morning brief of top issues and pending decisions",
               ]}
             />
@@ -398,7 +579,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 11 · Made for Bangladesh */}
+      {/* 15 · Made for Bangladesh */}
       <Section tone="warm" label="local-title">
         <Container wide className="grid items-center gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
           <div>
@@ -408,8 +589,8 @@ export default async function HomePage() {
               <span className="block text-brand-emerald-ink">The brain is the people who run the floor.</span>
             </h2>
             <p className="mt-5 max-w-[34rem] text-[1.05rem] leading-relaxed text-brand-body">
-              BunonBrain is designed around a Bangladeshi export plant: knit and woven lines, cutting and finishing
-              sections, buyer documents and a workforce in the thousands.
+              BunonBrain is designed around a Bangladeshi export plant: knit and woven lines, cutting and finishing sections,
+              a commercial desk working with banks, buyer documents and a workforce in the thousands.
             </p>
             <p className="mt-6 font-plexmono text-[0.78rem] uppercase tracking-[0.16em] text-brand-marigold-ink">Smart Workforce. Stronger RMG.</p>
           </div>
@@ -427,7 +608,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 12 · Why BunonBrain */}
+      {/* 16 · Why BunonBrain */}
       <Section label="why-title">
         <Container wide>
           <div className="grid gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
@@ -457,7 +638,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 13 · Interface showcase */}
+      {/* 17 · Interface showcase */}
       <Section tone="off" label="showcase-title">
         <Container wide>
           <SectionHeader id="showcase-title" eyebrow="Product interface" title="Clear screens for busy people." lead="Real screens from the BunonBrain application, running on sample factory data." align="center" />
@@ -477,7 +658,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 14 · FAQ */}
+      {/* 18 · FAQ */}
       <Section label="faq-title">
         <Container className="grid gap-12 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
           <div>
@@ -486,11 +667,11 @@ export default async function HomePage() {
               All questions
             </ButtonLink>
           </div>
-          <FaqList items={FAQS.slice(0, 5).map((f) => ({ q: f.q, a: f.a }))} />
+          <FaqList items={FAQS.slice(0, 6).map((f) => ({ q: f.q, a: f.a }))} />
         </Container>
       </Section>
 
-      {/* 15 · Demo CTA */}
+      {/* 19 · Demo CTA */}
       <CtaBand />
     </>
   );

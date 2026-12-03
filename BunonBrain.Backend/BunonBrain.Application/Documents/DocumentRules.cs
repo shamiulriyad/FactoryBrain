@@ -926,6 +926,13 @@ public static class DocumentRules
                 }
                 break;
             }
+            case "procurement.supplier":
+                if (S(d["email"]) is { } mail && !System.Text.RegularExpressions.Regex.IsMatch(mail, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+                    c.Error("email", "not_an_email", "This is not an email address.");
+                CurrencyRule(d, c);
+                if (S(d["status"]) is SupplierList.OnHold or SupplierList.Blacklisted && S(d["remarks"]) is null)
+                    c.Miss("remarks", "Remarks", "Say why the supplier is on hold or blacklisted.");
+                break;
             case "merch.sample":
             {
                 var status = S(d["buyerStatus"]);

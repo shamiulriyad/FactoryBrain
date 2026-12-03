@@ -56,6 +56,7 @@ public sealed class DocumentGenerators
             "compliance.expiry_register" => await ExpiryRegisterAsync(factoryId, to, ct),
             "store.gate_register" => await GateRegisterAsync(factoryId, to, ct),
             "commercial.lc_position" => await LcPositionAsync(factoryId, to, ct),
+            "procurement.supplier_register" => await SupplierRegisterAsync(factoryId, to, ct),
             "merch.sample_status" => await SampleStatusAsync(factoryId, to, ct),
             "maintenance.downtime_register" => await MaintenanceRegisterAsync(factoryId, from, to, ct),
             _ => throw new InvalidOperationException($"No generator for {type.Code}."),
@@ -515,6 +516,39 @@ public sealed class DocumentGenerators
         var gaps = new List<DocumentIssue>();
         if (arr.Count == 0) gaps.Add(new DocumentIssue("rows", "no_gate_passes", "No approved gate pass on this day and nothing returnable is out."));
         return new GeneratedContent(data, gaps, arr.Count > 0);
+    }
+
+    // ── Procurement: supplier register ──────────────────────────────────────
+
+    private async Task<GeneratedContent> SupplierRegisterAsync(Guid factoryId, DateOnly day, CancellationToken ct)
+    {
+        var list = await SupplierRegister.CurrentAsync(_db, factoryId, ct);
+        var pos = (await ApprovedDataAsync(factoryId, "procurement.supplier_po", ct))
+            .Select(p => (Supplier: DocJson.Str(p.Data["supplier"]), Date: DocJson.Date(p.Data["poDate"])))
+            .Where(p => p.Supplier is not null && (p.Date is null || p.Date <= day)).ToList();
+        var arr = new JsonArray();
+        foreach (var e in list)
+        {
+            var mine = pos.Where(p => SupplierRegister.Find(new[] { e }, p.Supplier) is not null).ToList();
+            arr.Add(new JsonObject
+            {
+                ["supplierCode"] = e.Code, ["name"] = e.Name, ["category"] = e.Category, ["status"] = e.Status, ["contactPerson"] = e.ContactPerson,
+                ["phone"] = e.Phone, ["currency"] = e.Currency, ["paymentTerms"] = e.PaymentTerms, ["purchaseOrders"] = mine.Count,
+                ["lastPoDate"] = mine.Where(p => p.Date is not null).Select(p => p.Date).DefaultIfEmpty(null).Max()?.ToString("yyyy-MM-dd", Inv),
+                ["document"] = e.Reference,
+            });
+        }
+        var data = new JsonObject
+        {
+            ["suppliers"] = list.Count, ["active"] = list.Count(e => e.Status == SupplierList.Active),
+            ["onHold"] = list.Count(e => e.Status == SupplierList.OnHold), ["blacklisted"] = list.Count(e => e.Status == SupplierList.Blacklisted), ["rows"] = arr,
+        };
+        var gaps = new List<DocumentIssue>();
+        if (list.Count == 0) gaps.Add(new DocumentIssue("rows", "no_suppliers", "No supplier registration is approved yet."));
+        var unlisted = pos.Select(p => p.Supplier!).Where(s => SupplierRegister.Find(list, s) is null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (list.Count > 0 && unlisted.Count > 0)
+            gaps.Add(new DocumentIssue("rows", "unlisted_suppliers", $"Approved supplier POs name {unlisted.Count} supplier(s) not on the list: {string.Join(", ", unlisted.Take(10))}."));
+        return new GeneratedContent(data, gaps, list.Count > 0);
     }
 
     // ── Merchandising: samples ──────────────────────────────────────────────

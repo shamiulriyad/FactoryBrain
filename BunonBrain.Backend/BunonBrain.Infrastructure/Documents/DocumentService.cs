@@ -944,6 +944,7 @@ public sealed class DocumentService : IDocumentService
             "worker" => caller.HasAny(Permissions.WorkersView, Permissions.DocCatHr, Permissions.DocCatCompliance, Permissions.DocCatAccounts, Permissions.DocumentsControl),
             "machine" => caller.HasAny(Permissions.DevicesView, Permissions.DocCatMaintenance, Permissions.DocumentsControl),
             "merch_order" => caller.HasAny(Permissions.MerchandisingView, Permissions.DocCatMerchandising, Permissions.DocCatCommercial, Permissions.DocCatQuality, Permissions.DocumentsControl),
+            "supplier" => caller.HasAny(Permissions.DocCatProcurement, Permissions.DocCatStore, Permissions.DocCatAccounts, Permissions.DocCatQuality, Permissions.DocumentsControl),
             "gate_pass" => caller.HasAny(Permissions.DocCatSecurity, Permissions.DocCatStore, Permissions.DocumentsControl),
             "document" => true,
             _ => false,
@@ -993,6 +994,12 @@ public sealed class DocumentService : IDocumentService
                 if (o.BreakdownJson is not null && JsonNode.Parse(o.BreakdownJson) is JsonArray bd) v["breakdown"] = bd;
                 foreach (var k in v.Where(kv => kv.Value is null).Select(kv => kv.Key).ToList()) v.Remove(k);
                 return new DocLookupResult(lookup, key, true, v, null);
+            }
+            case "supplier":
+            {
+                var e = SupplierRegister.Find(await SupplierRegister.CurrentAsync(_db, factoryId, ct), key);
+                return e is null ? new DocLookupResult(lookup, key, false, null, $"No approved supplier {key} on the list.")
+                    : new DocLookupResult(lookup, key, true, SupplierRegister.Values(e), null);
             }
             case "gate_pass":
             {

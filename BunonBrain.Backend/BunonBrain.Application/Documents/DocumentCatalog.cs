@@ -311,7 +311,7 @@ public static class DocumentCatalog
             Keywords: new[] { "goods receive", "goods received", "grn", "delivery challan", "challan" },
             Fields: new[]
             {
-                T("supplier", "Supplier", true), T("challanNo", "Challan / delivery no.", true), T("poReference", "PO reference"), D("receivedOn", "Received on", true),
+                T("supplier", "Supplier", true, lookup: "supplier"), T("challanNo", "Challan / delivery no.", true), T("poReference", "PO reference"), D("receivedOn", "Received on", true),
                 Tbl("items", "Items", true, T("itemCode", "Item code", true, lookup: "item"), T("itemName", "Item name", true),
                     S("category", "Category", false, "FABRIC", "ACCESSORIES", "TRIMS", "PACKING", "CHEMICALS", "OTHER"), T("unit", "Unit", true),
                     N("orderedQty", "Ordered"), N("receivedQty", "Received", true), N("acceptedQty", "Accepted", true), N("rejectedQty", "Rejected"),
@@ -442,7 +442,7 @@ public static class DocumentCatalog
             Keywords: new[] { "4 point", "four point", "4-point", "fabric inspection", "points per 100" },
             Fields: new[]
             {
-                T("reportNo", "Report no.", true), D("inspectionDate", "Inspection date", true), T("supplier", "Supplier", true),
+                T("reportNo", "Report no.", true), D("inspectionDate", "Inspection date", true), T("supplier", "Supplier", true, lookup: "supplier"),
                 T("grnReference", "GRN / challan no."), T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("itemCode", "Fabric item code", lookup: "item"),
                 T("fabric", "Fabric (construction / GSM)", true), T("color", "Colour"), N("acceptLimit", "Acceptance limit", unit: "pts / 100 sq yd"),
                 I("rollsReceived", "Rolls received"),
@@ -721,13 +721,35 @@ public static class DocumentCatalog
             }),
 
         // ── Procurement ──
+        new("procurement.supplier", "Supplier Registration", DocumentCategories.Procurement,
+            "A supplier on the factory's approved supplier list: code, name, what it supplies, contact, currency, payment terms and its status (active, on hold, blacklisted). Once approved, supplier POs, bookings, PIs, GRNs, supplier bills and fabric inspections pick the supplier from the list and warn when one isn't on it or isn't active.",
+            DocumentRisks.Normal, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "supplierCode",
+            Keywords: new[] { "supplier registration", "vendor registration", "supplier profile", "approved supplier", "vendor enlistment" },
+            Fields: new[]
+            {
+                T("supplierCode", "Supplier code", true), T("name", "Supplier name", true), S("category", "Supplies", true, SupplierList.Categories),
+                S("status", "Status", true, SupplierList.Statuses), T("contactPerson", "Contact person"), T("phone", "Phone"), T("email", "Email"),
+                A("address", "Address"), T("country", "Country"), T("currency", "Currency"), T("paymentTerms", "Payment terms"),
+                T("tradeLicenseNo", "Trade license no."), T("taxId", "TIN / BIN"), Remarks,
+            }),
+        new("procurement.supplier_register", "Supplier Register", DocumentCategories.Procurement,
+            "The approved supplier list as of a day: every registered supplier with its status, contact, currency and payment terms, and how many approved supplier POs it has with the date of the last one.",
+            DocumentRisks.Low, ApprovalLevels.None, PeriodKind.Day, Generated: true,
+            Keywords: new[] { "supplier register", "supplier list", "vendor list", "approved supplier list" },
+            Fields: new[]
+            {
+                C("suppliers", "Suppliers", FieldKind.Integer), C("active", "Active", FieldKind.Integer), C("onHold", "On hold", FieldKind.Integer), C("blacklisted", "Blacklisted", FieldKind.Integer),
+                GTbl("rows", "Suppliers", CT("supplierCode", "Code"), CT("name", "Name"), CT("category", "Supplies"), CT("status", "Status"), CT("contactPerson", "Contact"),
+                    CT("phone", "Phone"), CT("currency", "Currency"), CT("paymentTerms", "Payment terms"), C("purchaseOrders", "Supplier POs", FieldKind.Integer), CT("lastPoDate", "Last PO"), CT("document", "Document")),
+                Remarks,
+            }),
         new("procurement.supplier_po", "Supplier Purchase Order", DocumentCategories.Procurement,
             "An order to a supplier for fabric, trims or accessories; line amounts and totals are calculated. Goods received (GRN) quoting the PO number are checked against it.",
             DocumentRisks.High, ApprovalLevels.Single, PeriodKind.None, Generated: false, NumberField: "poNumber",
             Keywords: new[] { "supplier purchase order", "purchase order to supplier", "supplier po", "work order" },
             Fields: new[]
             {
-                T("supplier", "Supplier", true), T("poNumber", "Supplier PO number", true), D("poDate", "PO date", true),
+                T("supplier", "Supplier", true, lookup: "supplier"), T("poNumber", "Supplier PO number", true), D("poDate", "PO date", true),
                 T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("currency", "Currency", true), D("deliveryDate", "Delivery date", true),
                 T("paymentTerms", "Payment terms"), T("deliveryTerms", "Delivery terms"),
                 Tbl("items", "Items", true, T("itemCode", "Item code", lookup: "item"), T("description", "Description", true),
@@ -741,7 +763,7 @@ public static class DocumentCatalog
             Keywords: new[] { "fabric booking", "trims booking", "accessories booking", "booking sheet" },
             Fields: new[]
             {
-                T("supplier", "Supplier", true), T("bookingNo", "Booking no.", true), T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("style", "Style"),
+                T("supplier", "Supplier", true, lookup: "supplier"), T("bookingNo", "Booking no.", true), T("buyerPo", "Buyer PO / order", lookup: "merch_order"), T("style", "Style"),
                 D("bookedOn", "Booked on", true), D("requiredBy", "Required in-house by", true),
                 Tbl("items", "Materials", true, T("material", "Material", true), S("type", "Type", false, "FABRIC", "ACCESSORIES", "TRIMS", "PACKING", "OTHER"),
                     T("color", "Colour"), T("unit", "Unit", true), N("requiredQty", "Required", true), N("bookedQty", "Booked", true),
@@ -765,7 +787,7 @@ public static class DocumentCatalog
             Keywords: new[] { "proforma invoice", "pro-forma invoice", "pro forma", "p.i. no", "pi no" },
             Fields: new[]
             {
-                T("supplier", "Supplier", true), T("piNumber", "PI number", true), D("piDate", "PI date", true), D("validUntil", "Valid until"),
+                T("supplier", "Supplier", true, lookup: "supplier"), T("piNumber", "PI number", true), D("piDate", "PI date", true), D("validUntil", "Valid until"),
                 T("supplierPoNumber", "Supplier PO number"), T("currency", "Currency", true), T("paymentTerms", "Payment terms"),
                 Tbl("lines", "Lines", true, T("description", "Description", true), T("unit", "Unit"), N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),
                 C("totalQuantity", "Total quantity"), C("totalValue", "Total value"), Remarks,
@@ -777,7 +799,7 @@ public static class DocumentCatalog
             Keywords: new[] { "supplier bill", "supplier invoice", "bill no", "vendor invoice" },
             Fields: new[]
             {
-                T("supplier", "Supplier", true), T("billNo", "Bill number", true), D("billDate", "Bill date", true),
+                T("supplier", "Supplier", true, lookup: "supplier"), T("billNo", "Bill number", true), D("billDate", "Bill date", true),
                 T("supplierPoNumber", "Supplier PO number"), T("currency", "Currency", true), D("dueDate", "Payment due"),
                 Tbl("lines", "Lines", true, T("itemCode", "Item code", lookup: "item"), T("description", "Description", true), T("unit", "Unit"),
                     N("quantity", "Quantity", true), N("unitPrice", "Unit price", true), C("amount", "Amount")),

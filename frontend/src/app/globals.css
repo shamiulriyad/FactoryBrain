@@ -1012,20 +1012,39 @@
   /* Marked text that still needs confirmation by the company or its lawyers. */
   .site-tbc { background: rgb(245 158 11 / 0.14); border-bottom: 1px dashed rgb(var(--brand-warning-ink)); color: rgb(var(--brand-warning-ink)); padding: 0 0.2rem; font-weight: 500; }
 
-  /* Homepage hero: product screens on a tilted 3D stage (lg and up; flat below). */
+  /* Homepage hero: deep navy with an emerald light from above and a marigold
+     warmth from the side, so all three brand colours meet in one place. */
+  .site-hero-dark {
+    background:
+      radial-gradient(56rem 30rem at 50% -6%, rgb(var(--brand-emerald) / 0.34), transparent 64%),
+      radial-gradient(34rem 26rem at 102% 46%, rgb(var(--brand-marigold) / 0.2), transparent 62%),
+      radial-gradient(34rem 26rem at -4% 72%, rgb(var(--brand-emerald) / 0.14), transparent 60%),
+      linear-gradient(to bottom, rgb(var(--brand-navy-deep)), rgb(11 27 44));
+  }
+  .site-hero-grid {
+    background-image:
+      linear-gradient(to right, rgb(255 255 255 / 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(255 255 255 / 0.05) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(ellipse 70% 55% at 50% 0%, #000 10%, transparent 75%);
+  }
+  /* The two-yarn accent (emerald into marigold) as headline text. */
+  .site-hero-accent {
+    background: linear-gradient(100deg, rgb(var(--brand-emerald-on-dark)) 8%, rgb(var(--brand-marigold-on-dark)) 92%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  @media (forced-colors: active) { .site-hero-accent { background: none; color: CanvasText; } }
+  /* Product screen: laid back slightly on large screens, upright on hover. */
   @media (min-width: 1024px) {
-    .site-stage { perspective: 2400px; }
-    .site-tilt { transform-style: preserve-3d; transform: rotateX(12deg) rotateY(-20deg) rotateZ(3deg); }
-    .site-layer-back { transform: translate3d(0, 0, -170px); }
-    .site-layer-front { transform: translate3d(0, 0, 0); }
-    .site-layer-card { transform: translate3d(0, 0, 130px); }
-    .site-layer-card-near { transform: translate3d(0, 0, 150px); }
+    .site-hero-screen { transform: perspective(2200px) rotateX(10deg); transform-origin: 50% 0%; }
   }
 
   @media (prefers-reduced-motion: no-preference) {
     @media (min-width: 1024px) {
-      .site-tilt { transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
-      .site-stage:hover .site-tilt { transform: rotateX(7deg) rotateY(-12deg) rotateZ(2deg); }
+      .site-hero-screen { transition: transform 1s cubic-bezier(0.22, 1, 0.36, 1); }
+      .site-hero-stage:hover .site-hero-screen { transform: perspective(2200px) rotateX(2deg); }
     }
     .site-float { animation: site-float 7s ease-in-out infinite; }
     .site-float-2 { animation-delay: -2.4s; }

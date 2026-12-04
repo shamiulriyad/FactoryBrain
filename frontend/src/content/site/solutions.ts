@@ -127,6 +127,30 @@ export const SOLUTIONS: Solution[] = [
     forRoles: ["Commercial / Shipping Officer", "Accounts / Finance Officer", "Compliance Officer", "Merchandiser"],
   },
   {
+    slug: "worker-health-safety",
+    name: "Worker Health & Safety",
+    short: "The factory clinic, emergencies and occupational health, private by design.",
+    icon: "heart",
+    headline: "Care for the people on the floor, and keep their health private.",
+    intro:
+      "A plant with thousands of workers runs a medical centre every day: fainting on the line, cuts and burns, medicines, checkups and hospital visits. BunonBrain gives the medical team, the welfare officer and the safety officer one record of that work, answers emergencies live, and keeps clinical details with the people allowed to see them.",
+    challenges: [
+      { title: "Emergencies by phone", body: "An incident upstairs is reported by shouting or calling, and nobody records when help arrived." },
+      { title: "Paper registers", body: "Visits, first aid and medicines are written in books that are hard to search and slow to show an auditor." },
+      { title: "Medicines out of sight", body: "Stock runs out or expires on the shelf before anyone notices." },
+      { title: "Health seen by too many", body: "Diagnoses end up in HR files and shared spreadsheets." },
+    ],
+    outcomes: [
+      { title: "Emergencies answered live", body: "Raised from the floor, received by the medical team at once, and followed to closure." },
+      { title: "One clinic record", body: "Visits, prescriptions, checkups, referrals and follow-ups linked to the worker." },
+      { title: "Medicine under control", body: "Batches dispensed first-expiry-first-out, with expiry and low-stock alerts." },
+      { title: "Private by role", body: "Clinical records for medical staff only, every opening logged; management sees anonymised counts." },
+      { title: "Safer floors", body: "Injuries and exposures investigated with root causes and corrective actions." },
+    ],
+    modules: ["medical-centre", "workforce", "compliance-licenses", "access-control"],
+    forRoles: ["Medical Admin", "Doctor & Nurse", "Welfare Officer", "Health & Safety Officer"],
+  },
+  {
     slug: "analytics-intelligence",
     name: "Analytics & Intelligence",
     short: "Measures, sourced answers and agents that propose, not act.",

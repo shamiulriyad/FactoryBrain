@@ -37,6 +37,7 @@ const TODAY = [
   "Running live in the cloud: the website, the application and an interactive demo with every role",
   `${MODULES.filter((m) => m.status === "available").length} modules available, each labelled with its status`,
   `${PLATFORM.roles} roles and ${PLATFORM.documentTypes} factory documents in ${PLATFORM.documentDepartments} departments`,
+  `A medical centre with ${PLATFORM.medicalRoles} medical roles, live emergencies and ${PLATFORM.medicalDocumentTypes} medical documents, private to the medical team`,
   "Document automation on schedule: daily drafts, missing and overdue notices, license and maintenance reminders",
   `${PLATFORM.automatedTests} automated tests run on every change`,
 ];
@@ -106,7 +107,7 @@ export default function AboutPage() {
               <p>
                 BunonBrain is a single web application that brings production planning, line and machine monitoring, quality
                 inspection, merchandising, factory documents, commercial and LC work, compliance, purchasing, store and
-                accounts, the factory email inbox, approvals and workforce records together. Every module works from the same
+                accounts, the factory email inbox, approvals, workforce records and the factory medical centre together. Every module works from the same
                 factories, lines, orders, suppliers and people, and every account sees only what its role allows.
               </p>
               <p>

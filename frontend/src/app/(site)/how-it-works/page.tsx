@@ -1,6 +1,7 @@
 import { ButtonLink, CheckList, Container, CtaBand, PageHero, Section, SectionHeader } from "@/components/site/ui";
 import { PlatformDiagram, ScreenFrame, Steps } from "@/components/site/visuals";
 import { pageMeta } from "@/lib/site/seo";
+import { PLATFORM } from "@/content/site/facts";
 
 export const metadata = pageMeta({
   title: "How it works",
@@ -13,19 +14,19 @@ const PHASES = [
     n: "01",
     title: "Set up the plant",
     body: "An administrator creates the factory, its production lines, shifts and styles with SMV, and invites people with the roles they need. Nothing is pre-filled with assumed values.",
-    points: ["Factories, lines, shifts and styles", "User accounts with one or more of twenty roles", "Factory and line scope for every account"],
+    points: ["Factories, lines, shifts and styles", `User accounts with one or more of ${PLATFORM.roles} roles`, "Factory and line scope for every account"],
   },
   {
     n: "02",
     title: "Bring in the data you already have",
     body: "Start with the records the plant keeps today. Output is entered or imported, order documents and garment photos are uploaded, and documents are added to the knowledge base.",
-    points: ["Output entry and file import", "PO, tech pack and spec sheet uploads", "Inspection photos", "Machine, energy and RFID readings via the ingest API, when ready"],
+    points: ["Output entry and file import", "PO, tech pack and spec sheet uploads", "Inspection photos", "The medical centre's hospitals, medicines and worker health profiles", "Machine, energy and RFID readings via the ingest API, when ready"],
   },
   {
     n: "03",
     title: "See the same picture",
     body: "BunonBrain calculates line status, efficiency from SMV, WIP, defect rates, DHU and delivery risk from those records, and shows each role what it is responsible for.",
-    points: ["Line board and floor alerts in real time", "Quality measures from reviewed inspections", "Order risk against delivery dates"],
+    points: ["Line board and floor alerts in real time", "Quality measures from reviewed inspections", "Order risk against delivery dates", "Medical emergencies to the medical team as they are raised"],
   },
   {
     n: "04",

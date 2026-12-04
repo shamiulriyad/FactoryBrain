@@ -15,6 +15,7 @@ import {
   Factory,
   FileText,
   Gauge,
+  HeartPulse,
   Landmark,
   Layers,
   Mail,
@@ -105,6 +106,8 @@ export function SectionHeader({
 
 const BUTTONS = {
   primary: "bg-brand-emerald-ink text-white shadow-[0_1px_2px_rgba(16,38,61,0.16)] hover:bg-[rgb(var(--brand-emerald-ink-hover))]",
+  /** Marigold on navy: the one call to action on a dark hero. */
+  accent: "bg-brand-marigold-on-dark font-semibold text-brand-navy-deep shadow-[0_14px_34px_-12px_rgb(var(--brand-marigold)/0.75)] hover:bg-brand-marigold-light",
   secondary: "border border-brand-border bg-white text-brand-text hover:border-brand-navy/40 hover:bg-brand-offwhite",
   dark: "bg-brand-navy text-white hover:bg-brand-navy-deep",
   onDark: "border border-white/25 text-white hover:border-white/60 hover:bg-white/5",
@@ -180,6 +183,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   badge: BadgeCheck,
   receipt: Receipt,
   wrench: Wrench,
+  heart: HeartPulse,
 };
 
 export function IconTile({ name, className, tone = "light" }: { name: IconName; className?: string; tone?: "light" | "dark" | "warm" }) {

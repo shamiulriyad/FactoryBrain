@@ -21,7 +21,7 @@ export interface ProductModule {
   short: string;
   icon: IconName;
   status: ModuleStatus;
-  group: "Operations" | "Production" | "Documents & Commercial" | "Intelligence" | "Platform" | "Workforce";
+  group: "Operations" | "Production" | "Documents & Commercial" | "Intelligence" | "Platform" | "Workforce" | "Health & Welfare";
   summary: string;
   problem: string;
   how: { title: string; body: string }[];
@@ -35,7 +35,7 @@ export interface ProductModule {
 
 export type IconName =
   | "factory" | "gauge" | "scan" | "file" | "check" | "message" | "bot" | "chart" | "shield" | "users" | "clock" | "plug" | "layers" | "brain" | "bell"
-  | "camera" | "cpu" | "mail" | "bank" | "badge" | "receipt" | "wrench";
+  | "camera" | "cpu" | "mail" | "bank" | "badge" | "receipt" | "wrench" | "heart";
 
 export const MODULES: ProductModule[] = [
   {
@@ -280,16 +280,16 @@ export const MODULES: ProductModule[] = [
   {
     slug: "access-control",
     name: "Role-Based Access Control",
-    short: "Twenty roles of a garment plant, factory and line scope, checked on every request.",
+    short: "28 roles of a garment plant and its medical centre, factory and line scope, checked on every request.",
     icon: "shield",
     status: "available",
     group: "Platform",
     summary:
-      "People see and do only what their job requires. Twenty system roles, one for each desk of a garment plant, grant module permissions scoped to a factory and, for supervisors, to their assigned lines. Each factory's data is kept apart, and the API checks a permission on every request.",
+      "People see and do only what their job requires. Twenty-eight system roles, one for each desk of a garment plant and its medical centre, grant module permissions scoped to a factory and, for supervisors, to their assigned lines. Each factory's data is kept apart, clinical records stay with the medical team, and the API checks a permission on every request.",
     problem:
       "In a multi-factory group, a supervisor should not see another factory's data, and a worker should not see colleagues' records. Hiding buttons is not enough.",
     how: [
-      { title: "Assign roles", body: "Administrators give each person one or more roles: from Super Admin, Factory Admin and Factory Manager to Merchandiser, Commercial, Procurement, Accounts, Store, QC, Compliance, HR, IE / Planning, Maintenance, Security, Monitoring, Document Controller, Management Viewer, IT and Worker." },
+      { title: "Assign roles", body: "Administrators give each person one or more roles: from Super Admin, Factory Admin and Factory Manager to Merchandiser, Commercial, Procurement, Accounts, Store, QC, Compliance, HR, IE / Planning, Maintenance, Security, Monitoring, Document Controller, Management Viewer, IT and Worker, plus eight medical centre roles from Medical Admin and Doctor to Nurse and Welfare Officer." },
       { title: "Scope", body: "Accounts are tied to factories, and supervisors to production lines." },
       { title: "Enforce", body: "Every API endpoint declares the permission it needs; requests without it are refused." },
     ],
@@ -299,7 +299,8 @@ export const MODULES: ProductModule[] = [
       { role: "Workers", benefit: "Access to their own information only." },
     ],
     capabilities: [
-      { title: "Twenty system roles", body: "From platform administration to individual workers, each with its own menu and home dashboard." },
+      { title: "Twenty-eight system roles", body: "From platform administration to individual workers and the medical team, each with its own menu and home dashboard." },
+      { title: "Health-private permissions", body: "Clinical records open only to medical roles. Super Admins and Factory Admins don't inherit them; a medical role has to be given." },
       { title: "Factory and line scope", body: "Each factory's orders, inspections, production, documents, approvals, alerts and mail are kept apart; a record of another factory answers as not found." },
       { title: "Read-only management view", body: "Owners and directors see the whole factory without being able to change or approve anything." },
       { title: "Session security", body: "Short-lived access tokens kept in memory and an HttpOnly refresh cookie; deactivating a user ends their sessions immediately." },
@@ -335,7 +336,7 @@ export const MODULES: ProductModule[] = [
       { title: "Workforce hub", body: "Headcount, attendance today, leave records, overtime requests and workforce analytics together." },
     ],
     screenshot: { src: "/site/screens/workforce.jpg", alt: "BunonBrain Workforce hub with active workers, attendance, overtime awaiting approval and headcount by department and line" },
-    related: ["attendance-shifts", "access-control"],
+    related: ["attendance-shifts", "medical-centre", "access-control"],
   },
   {
     slug: "attendance-shifts",
@@ -365,6 +366,49 @@ export const MODULES: ProductModule[] = [
       { title: "Holidays and leave", body: "Factory holidays and approved leave keep people from being counted absent." },
     ],
     related: ["workforce", "production-planning"],
+  },
+  {
+    slug: "medical-centre",
+    name: "Medical Centre & Worker Health",
+    short: "The factory clinic, live emergencies, medicines, checkups and referrals, with health records kept private.",
+    icon: "heart",
+    status: "available",
+    group: "Health & Welfare",
+    summary:
+      "Run the factory medical centre in the same system as the floor: emergencies raised from anywhere and answered live, walk-in visits and consultations, prescriptions and the medicine store, health checkup campaigns, hospital referrals, Bangla-first health awareness, occupational health and welfare complaints. Clinical records open only to the medical team, every opening is logged, and management sees counts, never people.",
+    problem:
+      "Most factory clinics still keep paper registers. An emergency upstairs is reported by phone, medicines expire on the shelf, checkup results are filed and forgotten, and the first-aid and accident registers a buyer's auditor asks for take days to put together. Where records are digital, a worker's health is often visible to far more people than it should be.",
+    how: [
+      { title: "Report", body: "A supervisor, security guard, HR or the worker raises an emergency with its type and location. The medical team gets it live, and the factory's manual procedure stays on screen in case the connection drops." },
+      { title: "Treat", body: "The nurse registers the visit and records vital signs and triage. The doctor consults, records the diagnosis and completes the visit with an outcome and, if needed, a follow-up." },
+      { title: "Prescribe and dispense", body: "The doctor finalises the prescription, with a warning when a medicine matches a recorded allergy. The store dispenses first-expiry-first-out and sees the medicines, never the diagnosis." },
+      { title: "Follow up", body: "Appointments, follow-ups, checkup reviews and hospital referrals are tracked until they are closed, with reminders for what is due." },
+    ],
+    beneficiaries: [
+      { role: "Doctor & Nurse", benefit: "Visits, prescriptions and emergencies on one screen, in the order they need attention." },
+      { role: "Medical Admin & Store", benefit: "Medicine stock with expiry and low-stock alerts, and registers ready for the auditor." },
+      { role: "Welfare and Health & Safety Officers", benefit: "Complaints, welfare requests, injuries and exposures with corrective actions, without access to clinical records." },
+      { role: "Workers", benefit: "A Bangla-first page to raise an emergency, request an appointment, see their medicines and send a complaint, anonymously if they choose." },
+      { role: "Management", benefit: "Anonymised counts and trends; groups smaller than three people are never shown." },
+    ],
+    capabilities: [
+      { title: "Live emergencies", body: "Raised by supervisors, security, HR or the worker, followed from report to closure, with a manual fallback procedure when the connection is down." },
+      { title: "Visits and consultations", body: "Registration, range-checked vital signs, triage, the doctor's diagnosis and plan, outcome and follow-up." },
+      { title: "Prescriptions and medicine store", body: "Catalogue, batches, receipts, adjustments and a ledger of every movement; first-expiry-first-out dispensing; expiry and low-stock alerts." },
+      { title: "Health checkup campaigns", body: "Blood pressure, pulse, BMI, vision, haemoglobin and blood sugar for a department or line, each result reviewed by a doctor." },
+      { title: "Hospital referrals", body: "Hospital directory, transport and escort, the hospital visit and its outcome." },
+      { title: "Occupational health", body: "Injuries, accidents, heat, chemical, noise and dust exposure, with root cause, days lost and corrective actions." },
+      { title: "Complaints and welfare", body: "Complaints and assistance requests, optionally anonymous, assigned, escalated and rated by the worker." },
+      { title: "Bangla-first awareness", body: "Health content in Bangla, with English optional, and sessions with attendance and feedback." },
+      { title: "12 medical documents", body: "Visit, first-aid and medicine distribution registers, accident and referral forms, checkup and monthly reports, as PDFs with approval." },
+      { title: "Private by design", body: "Clinical access comes only with a medical role, even for administrators, and every opening is written to an append-only access log." },
+      { title: "AI for paperwork only", body: "Draft visit summaries and Bangla or English awareness content for a person to edit. AI never diagnoses, prescribes or decides fitness for work." },
+    ],
+    notes: [
+      "Emergency alerts appear in the application, live and as notifications. SMS and phone calls are not included.",
+      "Referral details are entered by the coordinator; there is no direct connection to hospital systems.",
+    ],
+    related: ["workforce", "compliance-licenses", "access-control"],
   },
   {
     slug: "monitoring-camera-ai",

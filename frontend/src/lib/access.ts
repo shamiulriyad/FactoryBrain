@@ -84,7 +84,27 @@ export const P = {
   SelfView: "self.view",
   NotificationsView: "notifications.view",
   InboxView: "inbox.view",
-  InboxManage: "inbox.manage"
+  InboxManage: "inbox.manage",
+  MedicalView: "medical.view",
+  MedicalReportsAggregate: "medical.reports.view",
+  MedicalEmergencyReport: "medical.emergency.report",
+  MedicalPharmacyView: "medical.pharmacy.view",
+  MedicalPharmacyManage: "medical.pharmacy.manage",
+  MedicalAwarenessManage: "medical.awareness.manage",
+  MedicalSettingsManage: "medical.settings.manage",
+  MedicalRecordsView: "medical.records.view",
+  MedicalRecordsManage: "medical.records.manage",
+  MedicalClinicalDecide: "medical.clinical.decide",
+  MedicalPrescribe: "medical.prescribe",
+  MedicalAppointmentsManage: "medical.appointments.manage",
+  MedicalEmergencyRespond: "medical.emergency.respond",
+  MedicalPharmacyDispense: "medical.pharmacy.dispense",
+  MedicalCheckupsManage: "medical.checkups.manage",
+  MedicalReferralsManage: "medical.referrals.manage",
+  MedicalDocumentsApprove: "medical.documents.approve",
+  MedicalOccupationalManage: "medical.occupational.manage",
+  MedicalComplaintsManage: "medical.complaints.manage",
+  MedicalAuditView: "medical.audit.view"
 } as const;
 
 export type Permission = (typeof P)[keyof typeof P];
@@ -109,7 +129,15 @@ export const ROLE_IDS = [
   "ProcurementOfficer",
   "AccountsOfficer",
   "MaintenanceOfficer",
-  "SecurityOfficer"
+  "SecurityOfficer",
+  "MedicalAdmin",
+  "Doctor",
+  "Nurse",
+  "MedicalOfficer",
+  "MedicalStoreOfficer",
+  "WelfareOfficer",
+  "HealthSafetyOfficer",
+  "ExternalReferralCoordinator"
 ] as const;
 
 export type RoleId = (typeof ROLE_IDS)[number];
@@ -134,7 +162,15 @@ export const ROLE_LABEL: Record<RoleId, string> = {
   ProcurementOfficer: "Procurement / Purchase Officer",
   AccountsOfficer: "Accounts / Finance Officer",
   MaintenanceOfficer: "Maintenance Officer",
-  SecurityOfficer: "Security / Gate Officer"
+  SecurityOfficer: "Security / Gate Officer",
+  MedicalAdmin: "Medical Admin",
+  Doctor: "Doctor",
+  Nurse: "Nurse",
+  MedicalOfficer: "Medical Officer",
+  MedicalStoreOfficer: "Medical Store Officer",
+  WelfareOfficer: "Welfare Officer",
+  HealthSafetyOfficer: "Health & Safety Officer",
+  ExternalReferralCoordinator: "External Referral Coordinator"
 };
 
 export function roleLabel(id: string): string {

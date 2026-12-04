@@ -26,7 +26,8 @@ public sealed class RoleMatrixTests
         Assert.Equal(
             new[] { R.SuperAdmin, R.FactoryAdmin, R.FactoryManager, R.ProductionSupervisor, R.MonitoringOperator, R.HrOfficer, R.DeviceAdmin, R.Worker,
                     R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
-                    R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer, R.SecurityOfficer }.OrderBy(x => x),
+                    R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer, R.SecurityOfficer,
+                    R.MedicalAdmin, R.Doctor, R.Nurse, R.MedicalOfficer, R.MedicalStoreOfficer, R.WelfareOfficer, R.HealthSafetyOfficer, R.ExternalReferralCoordinator }.OrderBy(x => x),
             AccessCatalog.AllRoles.Select(r => r.Id).OrderBy(x => x));
         Assert.All(AccessCatalog.AllRoles, r => Assert.All(r.Permissions, p => Assert.NotNull(AccessCatalog.Permission(p))));
     }
@@ -34,7 +35,8 @@ public sealed class RoleMatrixTests
     [Fact]
     public void Super_admin_holds_every_permission_and_platform_permissions_reach_no_one_else()
     {
-        Assert.Equal(AccessCatalog.AllPermissions.Select(p => p.Code).OrderBy(x => x), PermsOf(R.SuperAdmin).OrderBy(x => x));
+        // Every permission except the health-private (clinical) ones: administration is not clinical access.
+        Assert.Equal(AccessCatalog.AllPermissions.Where(p => !p.HealthPrivate).Select(p => p.Code).OrderBy(x => x), PermsOf(R.SuperAdmin).OrderBy(x => x));
         var platformOnly = AccessCatalog.AllPermissions.Where(p => p.PlatformOnly).Select(p => p.Code).ToList();
         Assert.Contains(P.FactoriesManage, platformOnly);
         Assert.Contains(P.PlatformSettingsManage, platformOnly);
@@ -45,7 +47,7 @@ public sealed class RoleMatrixTests
     [Fact]
     public void Factory_admin_holds_every_factory_level_permission()
     {
-        var factoryLevel = AccessCatalog.AllPermissions.Where(p => !p.PlatformOnly).Select(p => p.Code).OrderBy(x => x);
+        var factoryLevel = AccessCatalog.AllPermissions.Where(p => !p.PlatformOnly && !p.HealthPrivate).Select(p => p.Code).OrderBy(x => x);
         Assert.Equal(factoryLevel, PermsOf(R.FactoryAdmin).OrderBy(x => x));
         Assert.Equal(RoleScope.Factory, AccessCatalog.Role(R.FactoryAdmin)!.Scope);
     }
@@ -211,7 +213,8 @@ public sealed class RoleMatrixTests
     {
         var perms = PermsOf(R.SecurityOfficer);
         Assert.Equal(RoleScope.Factory, AccessCatalog.Role(R.SecurityOfficer)!.Scope);
-        Assert.Equal(new[] { P.DocCatSecurity, P.DocumentsCreate, P.DocumentsView, P.NotificationsView }.OrderBy(x => x), perms.OrderBy(x => x));
+        // Gate staff often see an accident first, so they may raise a medical emergency (and nothing else medical).
+        Assert.Equal(new[] { P.DocCatSecurity, P.DocumentsCreate, P.DocumentsView, P.NotificationsView, P.MedicalEmergencyReport }.OrderBy(x => x), perms.OrderBy(x => x));
         Assert.DoesNotContain(P.DocCatStore, perms);
         Assert.Contains(P.DocCatSecurity, PermsOf(R.FactoryManager));
     }
@@ -224,10 +227,65 @@ public sealed class RoleMatrixTests
         Assert.Equal(AccessCatalog.AllRoles.Select(r => r.Id).OrderBy(x => x), Grantable(R.SuperAdmin));
         var lower = new[] { R.FactoryManager, R.ProductionSupervisor, R.MonitoringOperator, R.HrOfficer, R.DeviceAdmin, R.Worker,
             R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
-            R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer, R.SecurityOfficer };
+            R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer, R.SecurityOfficer,
+            R.MedicalAdmin, R.Doctor, R.Nurse, R.MedicalOfficer, R.MedicalStoreOfficer, R.WelfareOfficer, R.HealthSafetyOfficer, R.ExternalReferralCoordinator };
         Assert.Equal(lower.OrderBy(x => x), Grantable(R.FactoryAdmin));
         foreach (var role in lower)
             Assert.Empty(Grantable(role));
+    }
+
+    [Fact]
+    public void Clinical_permissions_reach_only_the_medical_roles()
+    {
+        var medical = new[] { R.MedicalAdmin, R.Doctor, R.Nurse, R.MedicalOfficer, R.MedicalStoreOfficer, R.WelfareOfficer, R.HealthSafetyOfficer, R.ExternalReferralCoordinator };
+        var privatePerms = AccessCatalog.AllPermissions.Where(p => p.HealthPrivate).Select(p => p.Code).ToList();
+        Assert.Contains(P.MedicalRecordsView, privatePerms);
+        Assert.Contains(P.MedicalPrescribe, privatePerms);
+        Assert.DoesNotContain(P.MedicalView, privatePerms);
+        Assert.DoesNotContain(P.MedicalReportsAggregate, privatePerms);
+        foreach (var role in AccessCatalog.AllRoles.Where(r => !medical.Contains(r.Id)))
+            Assert.True(!role.Permissions.Intersect(privatePerms).Any(), $"{role.Id} holds a clinical permission");
+        Assert.All(medical, r => Assert.Equal(RoleScope.Factory, AccessCatalog.Role(r)!.Scope));
+        // HR, supervisors and managers: no records; managers and compliance read anonymised aggregates only.
+        foreach (var r in new[] { R.HrOfficer, R.ProductionSupervisor, R.FactoryManager, R.ComplianceOfficer, R.ManagementViewer, R.FactoryAdmin, R.SuperAdmin })
+        {
+            Assert.DoesNotContain(P.MedicalRecordsView, PermsOf(r));
+            Assert.DoesNotContain(P.MedicalAuditView, PermsOf(r));
+        }
+        Assert.Contains(P.MedicalReportsAggregate, PermsOf(R.FactoryManager));
+        Assert.Contains(P.MedicalEmergencyReport, PermsOf(R.ProductionSupervisor));
+        Assert.True(AccessCatalog.IsHealthPrivate(P.MedicalRecordsView));
+        Assert.False(AccessCatalog.IsHealthPrivate(P.ProductionView));
+    }
+
+    [Fact]
+    public void Only_prescribers_prescribe_and_the_medical_admin_reads_records_but_makes_no_clinical_decision()
+    {
+        Assert.Equal(new[] { R.Doctor, R.MedicalOfficer }.OrderBy(x => x),
+            AccessCatalog.AllRoles.Where(r => r.Permissions.Contains(P.MedicalPrescribe)).Select(r => r.Id).OrderBy(x => x));
+        Assert.Equal(new[] { R.Doctor, R.MedicalOfficer }.OrderBy(x => x),
+            AccessCatalog.AllRoles.Where(r => r.Permissions.Contains(P.MedicalClinicalDecide)).Select(r => r.Id).OrderBy(x => x));
+        var admin = PermsOf(R.MedicalAdmin);
+        Assert.Contains(P.MedicalRecordsView, admin);
+        Assert.Contains(P.MedicalAuditView, admin);
+        Assert.DoesNotContain(P.MedicalRecordsManage, admin);
+        Assert.DoesNotContain(P.MedicalPrescribe, admin);
+        // The store dispenses but reads no clinical records; welfare handles complaints without records.
+        Assert.DoesNotContain(P.MedicalRecordsView, PermsOf(R.MedicalStoreOfficer));
+        Assert.Contains(P.MedicalPharmacyDispense, PermsOf(R.MedicalStoreOfficer));
+        Assert.DoesNotContain(P.MedicalRecordsView, PermsOf(R.WelfareOfficer));
+        Assert.Contains(P.MedicalComplaintsManage, PermsOf(R.WelfareOfficer));
+    }
+
+    [Fact]
+    public void An_administrator_can_appoint_medical_staff_without_holding_clinical_permissions()
+    {
+        var adminPerms = PermsOf(R.FactoryAdmin).ToArray();
+        Assert.True(AccessCatalog.CanGrant(new[] { R.FactoryAdmin }, adminPerms, R.Doctor));
+        Assert.True(AccessCatalog.CanGrant(new[] { R.FactoryAdmin }, adminPerms, R.MedicalAdmin));
+        // ... but still not a role with an ordinary permission they lack.
+        Assert.False(AccessCatalog.CanGrant(new[] { R.FactoryAdmin }, adminPerms.Where(p => p != P.MedicalView).ToArray(), R.Doctor));
+        Assert.False(AccessCatalog.CanGrant(new[] { R.Doctor }, PermsOf(R.Doctor).ToArray(), R.Nurse));
     }
 
     [Fact]

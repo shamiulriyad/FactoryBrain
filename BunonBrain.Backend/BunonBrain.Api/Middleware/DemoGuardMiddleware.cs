@@ -68,7 +68,7 @@ public sealed partial class DemoGuardMiddleware
     [GeneratedRegex(@"^/api/factories/[^/]+/status/?$")]
     private static partial Regex FactoryStatus();
 
-    [GeneratedRegex(@"^/api/(ask(/.*)?|agents/[^/]+/run|vision/analyze|monitoring/sessions(/.*)?|qc/inspections(/[^/]+/retry)?|merchandising/orders/[^/]+/documents|merchandising/versions/[^/]+/retry|documents/classify|documents/[^/]+/(summary|draft-text|files/[^/]+/extract))/?$")]
+    [GeneratedRegex(@"^/api/(ask(/.*)?|agents/[^/]+/run|vision/analyze|monitoring/sessions(/.*)?|qc/inspections(/[^/]+/retry)?|merchandising/orders/[^/]+/documents|merchandising/versions/[^/]+/retry|documents/classify|documents/[^/]+/(summary|draft-text|files/[^/]+/extract)|medical/ai/(visit-summary|awareness-draft))/?$")]
     private static partial Regex PaidAiRoute();
 
     /// <summary>Why the request is refused in demo mode, or null when it may proceed.</summary>

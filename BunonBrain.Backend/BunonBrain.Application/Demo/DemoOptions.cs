@@ -201,6 +201,14 @@ public static class DemoIdentities
         [SystemRoles.AccountsOfficer] = "Nasima Khatun",
         [SystemRoles.MaintenanceOfficer] = "Jahangir Alam",
         [SystemRoles.SecurityOfficer] = "Mostafa Kamal",
+        [SystemRoles.MedicalAdmin] = "Dr. Selina Parvin",
+        [SystemRoles.Doctor] = "Dr. Anisur Rahman",
+        [SystemRoles.Nurse] = "Shahana Pervin",
+        [SystemRoles.MedicalOfficer] = "Dr. Habibur Rahman",
+        [SystemRoles.MedicalStoreOfficer] = "Delwar Hossain",
+        [SystemRoles.WelfareOfficer] = "Rumana Afroz",
+        [SystemRoles.HealthSafetyOfficer] = "Monirul Islam",
+        [SystemRoles.ExternalReferralCoordinator] = "Sadia Islam",
     };
 
     public static IReadOnlyList<DemoIdentity> All { get; } = AccessCatalog.AllRoles

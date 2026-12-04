@@ -155,6 +155,40 @@ public class BunonBrainDbContext : DbContext
     public DbSet<DocumentScheduleRun>    DocumentScheduleRuns    => Set<DocumentScheduleRun>();
     public DbSet<FactoryHoliday>         FactoryHolidays         => Set<FactoryHoliday>();
 
+    // Medical & worker healthcare (med_* tables).
+    public DbSet<MedicalProfile>              MedicalProfiles              => Set<MedicalProfile>();
+    public DbSet<MedicalConsent>              MedicalConsents              => Set<MedicalConsent>();
+    public DbSet<MedicalVisit>                MedicalVisits                => Set<MedicalVisit>();
+    public DbSet<ClinicalAssessment>          ClinicalAssessments          => Set<ClinicalAssessment>();
+    public DbSet<Prescription>                Prescriptions                => Set<Prescription>();
+    public DbSet<PrescriptionItem>            PrescriptionItems            => Set<PrescriptionItem>();
+    public DbSet<MedicalAppointment>          MedicalAppointments          => Set<MedicalAppointment>();
+    public DbSet<EmergencyIncident>           EmergencyIncidents           => Set<EmergencyIncident>();
+    public DbSet<EmergencyEvent>              EmergencyEvents              => Set<EmergencyEvent>();
+    public DbSet<Medicine>                    Medicines                    => Set<Medicine>();
+    public DbSet<MedicineBatch>               MedicineBatches              => Set<MedicineBatch>();
+    public DbSet<MedicalStockTransaction>     MedicalStockTransactions     => Set<MedicalStockTransaction>();
+    public DbSet<MedicineDispensation>        MedicineDispensations        => Set<MedicineDispensation>();
+    public DbSet<HealthCheckupCampaign>       CheckupCampaigns             => Set<HealthCheckupCampaign>();
+    public DbSet<HealthCheckupRecord>         CheckupRecords               => Set<HealthCheckupRecord>();
+    public DbSet<MedicalFollowUp>             MedicalFollowUps             => Set<MedicalFollowUp>();
+    public DbSet<Hospital>                    Hospitals                    => Set<Hospital>();
+    public DbSet<HospitalReferral>            HospitalReferrals            => Set<HospitalReferral>();
+    public DbSet<MedicalDocument>             MedicalDocuments             => Set<MedicalDocument>();
+    public DbSet<MedicalDocumentRevision>     MedicalDocumentRevisions     => Set<MedicalDocumentRevision>();
+    public DbSet<HealthAwarenessContent>      AwarenessContent             => Set<HealthAwarenessContent>();
+    public DbSet<HealthAwarenessCampaign>     AwarenessCampaigns           => Set<HealthAwarenessCampaign>();
+    public DbSet<AwarenessParticipation>      AwarenessParticipation       => Set<AwarenessParticipation>();
+    public DbSet<OccupationalHealthIncident>  OccupationalIncidents        => Set<OccupationalHealthIncident>();
+    public DbSet<OccupationalCorrectiveAction> CorrectiveActions           => Set<OccupationalCorrectiveAction>();
+    public DbSet<HealthcareComplaint>         HealthcareComplaints         => Set<HealthcareComplaint>();
+    public DbSet<ComplaintUpdate>             ComplaintUpdates             => Set<ComplaintUpdate>();
+    public DbSet<MedicalSettings>             MedicalSettings              => Set<MedicalSettings>();
+    public DbSet<MedicalAuditLog>             MedicalAuditLog              => Set<MedicalAuditLog>();
+
+    /// <summary>Source of the numbers in medical references.</summary>
+    public const string MedicalReferenceSequence = "medical_ref_seq";
+
     protected override void OnModelCreating(ModelBuilder mb)
     {
         base.OnModelCreating(mb);
@@ -164,6 +198,8 @@ public class BunonBrainDbContext : DbContext
         mb.HasSequence<long>(Configurations.WorkerProfileConfiguration.NumberSequence).StartsAt(1).IncrementsBy(1);
         mb.HasSequence<long>(Configurations.MonitoringAlertConfiguration.NumberSequence).StartsAt(1).IncrementsBy(1);
         mb.HasSequence<long>(Configurations.WorkerTrackAssociationConfiguration.NumberSequence).StartsAt(1).IncrementsBy(1);
+        // Medical references (MV-, RX-, EM-, RF-, MD-, OH-, HC-) share one never-reused counter.
+        mb.HasSequence<long>(MedicalReferenceSequence).StartsAt(1).IncrementsBy(1);
 
         // The pgvector column on document_chunks is intentionally mapped as
         // "vector" with no fixed dimension. The dimension lives in the

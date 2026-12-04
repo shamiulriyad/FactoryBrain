@@ -14,6 +14,7 @@ import { ErrorState, SkeletonRows } from "@/components/ui/Status";
 import { useResource } from "@/lib/useResource";
 import { errorMessage, isApiError } from "@/lib/api";
 import { useT } from "@/lib/useT";
+import { isDemoSession, useAuthStore } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { formatDay, type Worker } from "@/lib/workers";
 import { WorkerAvatar, WorkerStatusBadge } from "@/components/workers/shared";
@@ -32,6 +33,7 @@ export default function MyProfilePage() {
 
 function Mine() {
   const { locale } = useT();
+  const demo = isDemoSession(useAuthStore((s) => s.user));
   const me = useResource<Worker>("/api/workers/me");
   const notLinked = isApiError(me.error) && me.error.status === 404;
 
@@ -71,7 +73,7 @@ function Mine() {
             <MyAttendance />
           </>
         )}
-        <p className="text-caption text-fg-tertiary">Account and password: <Link href="/app/account" className="text-accent hover:underline">Account settings</Link>.</p>
+        {!demo && <p className="text-caption text-fg-tertiary">Account and password: <Link href="/app/account" className="text-accent hover:underline">Account settings</Link>.</p>}
       </div>
     </div>
   );

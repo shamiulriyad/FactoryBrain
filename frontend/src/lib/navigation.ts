@@ -56,6 +56,8 @@ export interface NavItem {
   perms: string[];
   /** Browser-only demo dataset; no API behind it. */
   demo?: boolean;
+  /** Hidden from interactive-demo visitors (a shared demo identity has no account to manage). */
+  hideInDemo?: boolean;
   /** Extra words for the command palette. */
   keywords?: string;
 }
@@ -161,7 +163,7 @@ NAV_GROUPS.push(ADMIN_GROUP);
 export const PERSONAL_ITEMS: NavItem[] = [
   { id: "me", labelKey: "nav.me", href: "/app/me", icon: IdCard, perms: [P.SelfView], keywords: "my profile workstation shift worker" },
   { id: "me-health", labelKey: "nav.myHealth", href: "/app/me/health", icon: HeartPulse, perms: [P.SelfView], keywords: "my health medical appointment prescription complaint emergency awareness" },
-  { id: "account", labelKey: "nav.account", href: "/app/account", icon: UserCircle2, perms: [], keywords: "account profile password security my access" },
+  { id: "account", labelKey: "nav.account", href: "/app/account", icon: UserCircle2, perms: [], hideInDemo: true, keywords: "account profile password security my access" },
 ];
 
 /** Pinned to the bottom of the sidebar, above the account button. */

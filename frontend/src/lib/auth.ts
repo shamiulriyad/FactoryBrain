@@ -376,6 +376,11 @@ export async function getAccessToken(): Promise<string> {
 }
 
 /** True when the user holds at least one of the permissions (any-of, like the API's policies). */
+/** True for an interactive-demo identity (no real account behind it). */
+export function isDemoSession(user: SessionUser | null | undefined): boolean {
+  return !!user?.demoSessionExpiresAt;
+}
+
 export function can(user: SessionUser | null | undefined, ...anyOf: (Permission | string)[]): boolean {
   if (!user || user.mustChangePassword) return false;
   if (anyOf.length === 0) return true;

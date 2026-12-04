@@ -1,16 +1,18 @@
-import { Eye, FileCheck2, Layers, MapPin, ShieldCheck, Workflow } from "lucide-react";
+import { Eye, FileCheck2, HeartPulse, Layers, MapPin, ShieldCheck, Workflow } from "lucide-react";
 import { ButtonLink, Container, CtaBand, PageHero, Section, SectionHeader } from "@/components/site/ui";
 import { pageMeta } from "@/lib/site/seo";
+import { PLATFORM } from "@/content/site/facts";
 
 export const metadata = pageMeta({
   title: "Why BunonBrain",
-  description: "Why garment factories choose BunonBrain: human decisions, access enforced by the server, traceable numbers, honest labelling, local design and a gradual start.",
+  description: "Why garment factories choose BunonBrain: human decisions, access enforced by the server, private health records, traceable numbers, honest labelling, local design and a gradual start.",
   path: "/why-bunonbrain",
 });
 
 const REASONS = [
   { icon: Workflow, title: "People decide; software proposes", body: "Agents and vision models produce recommendations. Anything that changes a plan or an assignment needs an authorised approval, and rejection needs a reason." },
-  { icon: ShieldCheck, title: "Access enforced on the server", body: "Twenty roles, factory scope and line scope are checked by the API on every request, and each factory's data is kept apart. Hiding a button is never the only control." },
+  { icon: ShieldCheck, title: "Access enforced on the server", body: `${PLATFORM.roles} roles, factory scope and line scope are checked by the API on every request, and each factory's data is kept apart. Hiding a button is never the only control.` },
+  { icon: HeartPulse, title: "Health is private by default", body: "Clinical records open only to the medical team, administrators included, and every opening is logged. Management sees anonymised counts, never a worker's diagnosis." },
   { icon: FileCheck2, title: "Numbers that trace to records", body: "Efficiency, WIP, DHU and delivery risk are calculated from recorded output, reviewed inspections and confirmed order data. Nothing is estimated or filled in." },
   { icon: Eye, title: "Honest about what is real", body: "Simulated data is labelled as simulated, demo screens say they are demos, and AI without a configured provider says so instead of guessing." },
   { icon: MapPin, title: "Designed for Bangladesh", body: "Plant time zones, the paperwork RMG plants file, and roles that mirror how Bangladeshi garment factories are organised." },
@@ -26,6 +28,7 @@ const COMPARE = [
   ["LC and bank documents", "Mismatches found by the bank", "Checked against the LC and its amendments before submission"],
   ["Supplier bills", "Paid without matching", "Matched to the supplier PO and goods received"],
   ["Licenses and maintenance", "Dates in a spreadsheet or memory", "Reminders before anything expires or falls due"],
+  ["Medical centre", "Paper registers and phone calls", "Live emergencies, clinic records and medicine stock, private to the medical team"],
   ["Decisions", "Verbal, unrecorded", "Approval queue and append-only audit log"],
   ["Access", "Shared files and links", "Role, factory and line scope on every request"],
 ];

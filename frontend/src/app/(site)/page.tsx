@@ -7,8 +7,11 @@ import {
   CheckCircle2,
   Clock3,
   FileSpreadsheet,
+  HeartPulse,
   Landmark,
+  Lock,
   MonitorSmartphone,
+  PlayCircle,
   ScrollText,
   ShieldCheck,
   Users2,
@@ -28,7 +31,7 @@ import { pageMeta } from "@/lib/site/seo";
 export const metadata = pageMeta({
   title: "Home",
   description:
-    "BunonBrain is the operations and documentation system for Bangladesh's garment factories: production planning, live floor and machine monitoring, quality, merchandising, 71 factory documents with LC and bank checks, compliance, procurement and accounts, the factory email inbox, approvals and workforce records in one role-based platform.",
+    "BunonBrain is the operations and documentation system for Bangladesh's garment factories: production planning, live floor and machine monitoring, quality, merchandising, 71 factory documents with LC and bank checks, compliance, procurement and accounts, the factory email inbox, approvals, workforce records and the factory medical centre in one role-based platform.",
   path: "/",
 });
 
@@ -66,6 +69,15 @@ const PAPERWORK: { icon: IconName; title: string; body: string; href: string }[]
   { icon: "badge", title: "Compliance & licenses", body: "Reminders 30, 15 and 7 days before a license expires; fire drills, audits and training on record.", href: "/product/compliance-licenses" },
 ];
 
+/** An illustration of an emergency handled in the medical centre (sample data, not a live record). */
+const EMERGENCY: { time: string; text: string }[] = [
+  { time: "10:42", text: "Reported by the line 3 supervisor: a worker fainted at the machine" },
+  { time: "10:43", text: "Acknowledged by the nurse on duty" },
+  { time: "10:47", text: "Nurse on scene; vital signs recorded" },
+  { time: "11:05", text: "Treated on site; resting at the medical centre" },
+  { time: "11:06", text: "Closed with a note and a follow-up visit tomorrow" },
+];
+
 /** An illustration of a pre-submission check (sample data, not a live result). */
 const CHECKS: { ok: boolean; text: string }[] = [
   { ok: true, text: "Currency matches the LC (USD)" },
@@ -77,7 +89,8 @@ const CHECKS: { ok: boolean; text: string }[] = [
 
 const WHY = [
   { icon: Workflow, title: "People decide, software proposes", body: "Agents, vision models and AI drafts recommend. An authorised person approves, and the decision is recorded." },
-  { icon: ShieldCheck, title: "Access that matches the org chart", body: "Twenty roles, factory and line scope enforced by the server on every request; each factory's data kept apart." },
+  { icon: ShieldCheck, title: "Access that matches the org chart", body: `${PLATFORM.roles} roles, factory and line scope enforced by the server on every request; each factory's data kept apart.` },
+  { icon: HeartPulse, title: "Health records stay with the medical team", body: "Clinical records open only to medical roles, administrators included, and every opening is logged. Management sees anonymised counts." },
   { icon: ScrollText, title: "Numbers you can trace", body: "Efficiency, WIP, DHU, stock and LC positions calculated from records, with nothing estimated or filled in." },
 ];
 
@@ -85,7 +98,7 @@ const LOCAL = [
   { icon: Landmark, title: "Bangladesh's export paperwork", body: "Export and BTB LCs with the 75% limit, UD / UP, EXP, GRN, AQL and packing lists, as plants file them." },
   { icon: Clock3, title: "Dhaka time by default", body: "Work dates, lateness and overtime follow each factory's time zone." },
   { icon: FileSpreadsheet, title: "Local rules built in", body: "Minimum wage and house rent checks on appointment letters, adolescent workers flagged, license types of the sector." },
-  { icon: BadgeCheck, title: "Roles of an RMG plant", body: "Merchandiser, commercial, procurement, accounts, store, QC, compliance, HR, IE, maintenance, security and management." },
+  { icon: BadgeCheck, title: "Roles of an RMG plant", body: "Merchandiser, commercial, procurement, accounts, store, QC, compliance, HR, IE, maintenance, security, the medical centre and management." },
 ];
 
 export default async function HomePage() {
@@ -102,43 +115,48 @@ export default async function HomePage() {
   return (
     <>
       {/* 1 · Hero */}
-      <section aria-labelledby="hero-title" className="site-hero relative overflow-hidden border-b border-brand-border">
-        <div aria-hidden className="site-grid pointer-events-none absolute inset-0" />
-        <Container wide className="relative grid items-center gap-16 pb-20 pt-16 md:pt-24 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-12 lg:pb-28">
-          <div className="site-rise">
-            <p className="inline-flex items-center gap-2 rounded-full border border-brand-emerald/25 bg-white/80 px-3 py-1 font-plexmono text-[0.72rem] uppercase tracking-[0.14em] text-brand-emerald-ink">
-              <span aria-hidden className="size-1.5 rounded-full bg-brand-emerald" />
-              Built for Bangladesh&apos;s garment factories
-            </p>
-            <h1 id="hero-title" className="mt-5 font-heading text-[2.6rem] font-semibold leading-[1.04] tracking-[-0.03em] text-brand-text sm:text-[3.3rem] xl:text-[3.9rem]">
-              One operating system for the whole <span className="text-brand-emerald-ink">garment floor.</span>
+      <section aria-labelledby="hero-title" className="site-hero-dark relative isolate overflow-hidden text-white">
+        <div aria-hidden className="site-hero-grid pointer-events-none absolute inset-0" />
+        <div aria-hidden className="site-weave pointer-events-none absolute inset-0 opacity-25" />
+        <Container wide className="relative pb-16 pt-14 md:pb-24 md:pt-20">
+          <div className="site-rise mx-auto max-w-[60rem] text-center">
+            <Link
+              href="/product/medical-centre"
+              className="group inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] py-1 pl-1 pr-3.5 text-[0.86rem] text-white/80 backdrop-blur transition-colors hover:border-white/30 hover:text-white"
+            >
+              <span className="rounded-full bg-brand-marigold-on-dark px-2.5 py-0.5 font-plexmono text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-brand-navy-deep">New</span>
+              Medical centre &amp; worker health
+              <ArrowRight size={14} aria-hidden className="transition-transform group-hover:translate-x-0.5" />
+            </Link>
+            <h1 id="hero-title" className="mt-7 font-heading text-[2.7rem] font-semibold leading-[1.03] tracking-[-0.035em] sm:text-[3.6rem] lg:text-[4.4rem]">
+              One operating system for the whole <span className="site-hero-accent">garment floor.</span>
             </h1>
-            <p className="mt-6 max-w-[34rem] text-[1.08rem] leading-[1.7] text-brand-body md:text-[1.18rem]">
-              Production, quality, merchandising, LC and bank documents, compliance, purchasing, attendance and approvals in
-              one system, with the factory inbox and AI working alongside the people who decide.
+            <p className="mx-auto mt-6 max-w-[44rem] text-[1.08rem] leading-[1.7] text-[rgb(var(--brand-body-on-dark))] md:text-[1.2rem]">
+              Production, quality, merchandising, LC and bank documents, compliance, purchasing, attendance and the medical
+              centre in one system, with the factory inbox and AI working alongside the people who decide.
             </p>
-            <div className="mt-9 flex flex-wrap items-center gap-3">
-              <ButtonLink href="/demo" size="lg" arrow>
+            <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+              <ButtonLink href="/demo" size="lg" variant="accent" arrow>
                 Request a demo
               </ButtonLink>
-              <ButtonLink href="#demo-video" size="lg" variant="secondary">
+              <ButtonLink href={EXPLORE_DEMO_URL} size="lg" variant="onDark">
+                Explore the live demo
+              </ButtonLink>
+              <Link href="#demo-video" className="inline-flex min-h-12 items-center gap-2 px-3 text-[1rem] font-medium text-white/80 transition-colors hover:text-white">
+                <PlayCircle size={20} aria-hidden className="text-brand-marigold-on-dark" />
                 Watch the demo
-              </ButtonLink>
-              <ButtonLink href={EXPLORE_DEMO_URL} variant="link" arrow className="px-2">
-                Explore demo
-              </ButtonLink>
+              </Link>
             </div>
-            <ul className="mt-10 flex max-w-[36rem] flex-wrap gap-x-6 gap-y-3 border-t border-brand-border pt-6 text-[0.9rem] text-brand-body">
-              {[`${PLATFORM.roles} roles`, `${PLATFORM.documentTypes} factory documents`, "Every decision audited", "Runs in a browser"].map((t) => (
+            <ul className="mx-auto mt-10 flex max-w-[48rem] flex-wrap justify-center gap-x-7 gap-y-3 text-[0.9rem] text-[rgb(var(--brand-muted-on-dark))]">
+              {[`${PLATFORM.roles} roles`, `${PLATFORM.documentTypes} factory documents`, "Every decision audited", "Built for Bangladesh"].map((t) => (
                 <li key={t} className="inline-flex items-center gap-2 whitespace-nowrap">
-                  <BadgeCheck size={16} aria-hidden className="shrink-0 text-brand-emerald" />
+                  <BadgeCheck size={16} aria-hidden className="shrink-0 text-[rgb(var(--brand-emerald-on-dark))]" />
                   {t}
                 </li>
               ))}
             </ul>
           </div>
-          <div className="site-rise site-rise-2 relative lg:pl-4 xl:pl-8">
-            <div aria-hidden className="absolute -inset-8 -z-0 rounded-[2.5rem] bg-gradient-to-br from-brand-emerald-light/70 via-white/0 to-brand-marigold-light/80 blur-2xl" />
+          <div className="site-rise site-rise-2 mt-14 md:mt-20">
             <HeroProduct />
           </div>
         </Container>
@@ -237,7 +255,7 @@ export default async function HomePage() {
               From the buyer&apos;s first email to the bank&apos;s last payment, a plant generates the information it needs to
               run well, but it rarely reaches the right person in time, and the same figures are typed again and again.
               BunonBrain is one system for that information: orders, lines, machines, inspections, documents, suppliers,
-              mail and people, each visible to the roles responsible for them.
+              mail, people and their health care, each visible to the roles responsible for them.
             </p>
             <ul className="mt-10 grid gap-6 sm:grid-cols-2">
               {FACTS.map((f, i) => (
@@ -542,7 +560,68 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 14 · Factory operations */}
+      {/* 14 · Worker health */}
+      <Section label="health-title" className="overflow-hidden">
+        <Container wide className="grid items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div>
+            <SectionHeader
+              id="health-title"
+              eyebrow="Medical centre & worker health"
+              title="A factory clinic that answers in minutes and keeps health private."
+              lead={`Emergencies, visits, medicines, checkups and referrals in the same system as the floor, with ${PLATFORM.medicalRoles} medical roles and clinical records open only to the medical team.`}
+            />
+            <CheckList
+              className="mt-8"
+              items={[
+                "Emergencies raised from the floor and answered live, with a manual procedure if the connection drops",
+                "Visits with vital signs and triage; prescriptions with allergy warnings",
+                "Medicine store dispensed first-expiry-first-out, with expiry and low-stock alerts",
+                "Checkup campaigns, hospital referrals and follow-ups tracked to the end",
+                "Occupational injuries, welfare complaints and Bangla-first health awareness",
+                "A Bangla-first health page for every worker, and anonymised reports for management",
+              ]}
+            />
+            <div className="mt-8 flex flex-wrap gap-3">
+              <ButtonLink href="/product/medical-centre" arrow>
+                Medical centre
+              </ButtonLink>
+              <ButtonLink href="/solutions/worker-health-safety" variant="secondary">
+                Worker health & safety
+              </ButtonLink>
+            </div>
+          </div>
+          <figure className="relative">
+            <div aria-hidden className="absolute -inset-6 -z-0 rounded-[2rem] bg-gradient-to-br from-brand-emerald-light/90 via-white/0 to-brand-marigold-light/70 blur-2xl" />
+            <div className="relative rounded-2xl border border-brand-border bg-white p-6 shadow-[0_30px_80px_-35px_rgba(16,38,61,0.45)] sm:p-7">
+              <div className="flex items-start justify-between gap-4 border-b border-brand-border pb-4">
+                <div>
+                  <p className="font-plexmono text-[0.7rem] uppercase tracking-[0.14em] text-brand-muted">Emergency · fainting</p>
+                  <p className="mt-1 font-heading text-[1.1rem] font-semibold text-brand-text">EM-0412 · Sewing floor 2, line 3</p>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-emerald/30 bg-brand-emerald-light px-2.5 py-0.5 font-plexmono text-[0.68rem] uppercase tracking-[0.08em] text-brand-emerald-ink">
+                  Closed
+                </span>
+              </div>
+              <ol className="mt-4 space-y-3">
+                {EMERGENCY.map((e) => (
+                  <li key={e.time} className="flex gap-3 px-1">
+                    <span className="mt-0.5 w-11 shrink-0 font-plexmono text-[0.8rem] text-brand-muted">{e.time}</span>
+                    <CheckCircle2 size={18} aria-hidden className="mt-0.5 shrink-0 text-brand-emerald" />
+                    <span className="text-[0.95rem] leading-snug text-brand-body">{e.text}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-5 flex items-center gap-2 rounded-xl bg-brand-offwhite px-3 py-2.5 text-[0.88rem] text-brand-body">
+                <Lock size={15} aria-hidden className="shrink-0 text-brand-navy" />
+                Clinical notes are visible to the medical team only.
+              </p>
+            </div>
+            <figcaption className="mt-3 text-center text-[0.82rem] text-brand-muted">Illustration with sample data · the timeline follows the emergency as it is handled</figcaption>
+          </figure>
+        </Container>
+      </Section>
+
+      {/* 15 · Factory operations */}
       <Section tone="navy" label="ops-title" className="overflow-hidden">
         <div aria-hidden className="site-weave pointer-events-none absolute inset-0 opacity-50" />
         <Container wide className="relative grid items-center gap-14 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
@@ -579,7 +658,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 15 · Made for Bangladesh */}
+      {/* 16 · Made for Bangladesh */}
       <Section tone="warm" label="local-title">
         <Container wide className="grid items-center gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
           <div>
@@ -608,7 +687,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 16 · Why BunonBrain */}
+      {/* 17 · Why BunonBrain */}
       <Section label="why-title">
         <Container wide>
           <div className="grid gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
@@ -638,7 +717,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 17 · Interface showcase */}
+      {/* 18 · Interface showcase */}
       <Section tone="off" label="showcase-title">
         <Container wide>
           <SectionHeader id="showcase-title" eyebrow="Product interface" title="Clear screens for busy people." lead="Real screens from the BunonBrain application, running on sample factory data." align="center" />
@@ -658,7 +737,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 18 · FAQ */}
+      {/* 19 · FAQ */}
       <Section label="faq-title">
         <Container className="grid gap-12 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
           <div>
@@ -671,7 +750,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      {/* 19 · Demo CTA */}
+      {/* 20 · Demo CTA */}
       <CtaBand />
     </>
   );

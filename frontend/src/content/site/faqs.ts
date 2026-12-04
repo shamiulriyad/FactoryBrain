@@ -9,12 +9,12 @@ export const FAQS: Faq[] = [
   {
     category: "Product",
     q: "What is BunonBrain?",
-    a: "BunonBrain is an operations and documentation system for ready-made garment factories in Bangladesh. It brings production planning, line and machine monitoring, quality inspection, merchandising, 71 factory documents (from daily reports to LCs, supplier bills and licenses), the factory email inbox, approvals and workforce records into one application, with access controlled by role, factory and production line.",
+    a: "BunonBrain is an operations and documentation system for ready-made garment factories in Bangladesh. It brings production planning, line and machine monitoring, quality inspection, merchandising, 71 factory documents (from daily reports to LCs, supplier bills and licenses), the factory email inbox, approvals, workforce records and the factory medical centre into one application, with access controlled by role, factory and production line.",
   },
   {
     category: "Product",
     q: "Which parts of the product are available today?",
-    a: "Production planning, the line board and floor alerts, the monitoring room with camera AI, machine monitoring over MQTT, the floor map and Factory Brain, quality inspection, merchandising with sample tracking, document automation, commercial and LC documents, compliance and licenses, procurement, store and accounts, maintenance and gate security, the email inbox with AI reply drafts, approvals, Ask BunonBrain, agents, reports, role-based access control, worker profiles, and attendance with shifts, leave and overtime are available. Direct PLC and Modbus connectors are planned. Each product page shows its status.",
+    a: "Production planning, the line board and floor alerts, the monitoring room with camera AI, machine monitoring over MQTT, the floor map and Factory Brain, quality inspection, merchandising with sample tracking, document automation, commercial and LC documents, compliance and licenses, procurement, store and accounts, maintenance and gate security, the email inbox with AI reply drafts, approvals, Ask BunonBrain, agents, reports, role-based access control, worker profiles, attendance with shifts, leave and overtime, and the medical centre with emergencies, the clinic, medicines, checkups and referrals are available. Direct PLC and Modbus connectors are planned. Each product page shows its status.",
   },
   {
     category: "Getting started",
@@ -39,7 +39,7 @@ export const FAQS: Faq[] = [
   {
     category: "Data & security",
     q: "Who can see our data?",
-    a: "Every account has one or more of twenty roles, one for each desk of a garment plant, and is scoped to factories and, for supervisors, production lines. Each factory's data is kept apart. The API checks the required permission on every request, so people only see and change what their role allows.",
+    a: "Every account has one or more of 28 roles, one for each desk of a garment plant and its medical centre, and is scoped to factories and, for supervisors, production lines. Each factory's data is kept apart. The API checks the required permission on every request, so people only see and change what their role allows.",
   },
   {
     category: "Product",
@@ -55,6 +55,16 @@ export const FAQS: Faq[] = [
     category: "Getting started",
     q: "Is it only for large factories?",
     a: "No. A factory can start with one or two departments, for example commercial and merchandising, and add the rest later. Multi-factory groups keep each factory's data apart and see all of them from one account.",
+  },
+  {
+    category: "Data & security",
+    q: "Who can see workers' medical records?",
+    a: "Only the medical team. Clinical records open to medical roles such as Doctor, Medical Officer and Nurse; Super Admins and Factory Admins don't get that access unless they are given a medical role. The medicine store sees what was prescribed, not why, and HR and supervisors can report an emergency but never read a diagnosis. Every opening of a record is written to an append-only access log, and management sees anonymised counts in which groups smaller than three people are not shown.",
+  },
+  {
+    category: "AI",
+    q: "Does the AI diagnose or prescribe?",
+    a: "No. In the medical centre AI only helps with paperwork: it drafts a visit summary for the clinician to edit, and health awareness content in Bangla or English. It never diagnoses, prescribes or decides whether someone is fit for work, and nothing it drafts is saved until a person saves it.",
   },
   {
     category: "Data & security",

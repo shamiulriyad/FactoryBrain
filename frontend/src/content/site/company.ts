@@ -33,4 +33,5 @@ export const MILESTONES = [
   { date: "December 2026", title: "Procurement, accounts and LC", body: "Supplier POs and bookings, the three-way bill match, salary sheets, export and back-to-back LCs, UD / UP, EXP and bank submissions, licenses with expiry reminders and the gate pass." },
   { date: "December 2026", title: "The factory inbox", body: "Mailboxes read over IMAP; attachments turned into draft documents; AI reply drafts that a person sends." },
   { date: "December 2026", title: "Twenty roles, 71 documents", body: "Maintenance and Security roles, fabric 4-point inspection, sample approval tracking, fire drills, HR letters, the approved supplier list, LC amendments and bills of exchange." },
+  { date: "December 2026", title: "Medical centre and worker health", body: "Eight medical roles; emergencies answered live; visits, prescriptions and the medicine store; checkups, referrals, occupational health, complaints and a Bangla-first health page for workers. Clinical records stay private to the medical team." },
 ];

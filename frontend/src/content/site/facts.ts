@@ -6,17 +6,21 @@
  */
 
 export const PLATFORM = {
-  /** System roles in AccessCatalog.AllRoles. */
-  roles: 20,
+  /** System roles in AccessCatalog.AllRoles (twenty plant roles and eight medical roles). */
+  roles: 28,
+  /** The medical centre's own roles (MEDICAL.md §1). */
+  medicalRoles: 8,
+  /** Medical document types (MEDICAL.md §3). */
+  medicalDocumentTypes: 12,
   /** Document types in DocumentCatalog.All. */
   documentTypes: 71,
   /** Document categories (departments) in DocumentCategories.All. */
   documentDepartments: 12,
   /** Automated backend tests in the last full run. */
-  automatedTests: "2,500+",
+  automatedTests: "2,800+",
 } as const;
 
-/** The twenty system roles, grouped the way a plant is organised. */
+/** The system roles, grouped the way a plant is organised. */
 export const ROLE_GROUPS: { group: string; roles: string[] }[] = [
   { group: "Administration", roles: ["Super Admin", "Factory Admin"] },
   { group: "Management", roles: ["Factory Manager", "Management Viewer"] },
@@ -26,6 +30,10 @@ export const ROLE_GROUPS: { group: string; roles: string[] }[] = [
   { group: "Purchasing & finance", roles: ["Procurement / Purchase Officer", "Accounts / Finance Officer"] },
   { group: "Store, gate & records", roles: ["Store / Inventory Officer", "Security / Gate Officer", "Document Controller"] },
   { group: "People & systems", roles: ["HR / Attendance Officer", "IT / Device Administrator", "Worker"] },
+  {
+    group: "Medical centre & welfare",
+    roles: ["Medical Admin", "Medical Officer", "Doctor", "Nurse", "Medical Store Officer", "Welfare Officer", "Health & Safety Officer", "External Referral Coordinator"],
+  },
 ];
 
 /** The document departments and a few of their document types. */

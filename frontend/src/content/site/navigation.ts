@@ -148,6 +148,7 @@ export const FOOTER: NavGroup[] = [
       { label: "Production management", href: "/solutions/production-management" },
       { label: "Quality management", href: "/solutions/quality-management" },
       { label: "Commercial & compliance", href: "/solutions/commercial-compliance" },
+      { label: "Worker health & safety", href: "/solutions/worker-health-safety" },
       { label: "Analytics", href: "/solutions/analytics-intelligence" },
     ],
   },

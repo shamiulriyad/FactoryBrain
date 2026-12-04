@@ -116,7 +116,7 @@ export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
 
         <button
           type="button"
-          onClick={async () => { await logout(); router.replace(isDemo ? "/explore-demo" : "/login"); }}
+          onClick={async () => { await logout(); router.replace(isDemo ? "/" : "/login"); }}
           aria-label={t("auth.signOut")}
           title={t("auth.signOut")}
           data-testid="topbar-sign-out"

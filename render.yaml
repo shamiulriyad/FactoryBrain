@@ -158,7 +158,9 @@ services:
         value: "true"
       - key: DEMO_BUNONBRAIN_DB        # demo Supabase project, session pooler, ;Maximum Pool Size=10
         sync: false
-      - key: DEMO_LOGIN_EMAIL          # the one credential judges use
+      # The demo is open: /explore-demo starts a session with one click, no sign-in.
+      # To ask for a shared credential again, set DEMO_REQUIRE_LOGIN=true and the pair below.
+      - key: DEMO_LOGIN_EMAIL          # used only with DEMO_REQUIRE_LOGIN=true
         sync: false
       - key: DEMO_LOGIN_PASSWORD
         sync: false

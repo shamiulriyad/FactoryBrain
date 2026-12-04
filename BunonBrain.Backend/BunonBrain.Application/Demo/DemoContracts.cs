@@ -21,10 +21,11 @@ public sealed record DemoSessionView(
     DateTimeOffset? NextResetAt);
 
 /// <summary>GET /api/auth/demo: public facts about the demo (no secrets).</summary>
-public sealed record DemoInfoResponse(bool Enabled, bool Ready, int SessionHours, DateTimeOffset? NextResetAt);
+/// <param name="OpenAccess">True when no credential is needed: the page starts the session by itself.</param>
+public sealed record DemoInfoResponse(bool Enabled, bool Ready, int SessionHours, DateTimeOffset? NextResetAt, bool OpenAccess = false);
 
 /// <summary>POST /api/auth/demo/login body.</summary>
-public sealed record DemoLoginRequest(string Email, string Password);
+public sealed record DemoLoginRequest(string? Email, string? Password);
 
 /// <summary>POST /api/auth/demo/switch body: only a role id; the server picks the identity.</summary>
 public sealed record DemoSwitchRequest(string RoleId);

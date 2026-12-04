@@ -1,12 +1,14 @@
 "use client";
 
-// Interactive demo entry: sign in once with the shared demo credential, then
-// pick any of the platform's roles. The list comes from the API (every system
+// Interactive demo entry. On an open demo (the default) the page starts a
+// reviewer session by itself, so the link goes straight to the role list; when
+// the server asks for the shared demo credential (DEMO_REQUIRE_LOGIN=true) it
+// shows the sign-in form first. Then pick any of the platform's roles. The list comes from the API (every system
 // role has a demo account behind it); choosing one signs the browser in as that
 // role's account and opens its normal dashboard. Coming back here switches role
 // without signing in again. Only works on a demo deployment (DEMO_MODE=true).
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, LogIn, LogOut, RefreshCw } from "lucide-react";
@@ -119,7 +121,53 @@ function DemoLogin({ info, onSignedIn }: { info: DemoInfo; onSignedIn: (s: DemoS
   );
 }
 
-function RolePicker({ session, next, onEnded }: { session: DemoSession; next: string; onEnded: () => void }) {
+/** Open demo: no credential. Starts the session as soon as the page loads (and once more on "Try again"). */
+function OpenEntry({ info, onSignedIn, onRetry }: { info: DemoInfo; onSignedIn: (s: DemoSession) => void; onRetry: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const started = useRef(false);
+
+  const enter = useCallback(async () => {
+    setError(null);
+    const r = await demoLogin("", "");
+    if (r.ok) {
+      onSignedIn(r.session);
+      return;
+    }
+    setError(
+      r.reason === "preparing" ? "The demo data is being prepared. Try again in a minute."
+        : r.reason === "busy" ? "Too many people are using the demo right now. Try again shortly."
+        : r.reason === "rate_limited" ? `Too many attempts. Try again in ${r.retryAfterSeconds ?? 60} seconds.`
+        : "The demo can't be reached right now. Try again shortly."
+    );
+  }, [onSignedIn]);
+
+  useEffect(() => {
+    if (started.current || !info.ready) return;
+    started.current = true;
+    void enter();
+  }, [enter, info.ready]);
+
+  if (!info.ready || error) {
+    return (
+      <AuthCard
+        title="Explore the demo"
+        subtitle={error ?? "The demo data is being prepared. It opens in a minute."}
+        footer={<Link href="/" className="text-accent font-medium hover:underline underline-offset-2">Back to the website</Link>}
+      >
+        <Button variant="primary" onClick={() => (info.ready ? void enter() : onRetry())} iconLeft={<RefreshCw size={14} />} data-testid="demo-open-retry">
+          Try again
+        </Button>
+      </AuthCard>
+    );
+  }
+  return (
+    <div className="flex min-h-[40dvh] items-center justify-center" role="status" aria-live="polite">
+      <p className="text-caption text-fg-tertiary">Opening the demo…</p>
+    </div>
+  );
+}
+
+function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSession; next: string; openAccess: boolean; onEnded: () => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +188,9 @@ function RolePicker({ session, next, onEnded }: { session: DemoSession; next: st
 
   async function signOut() {
     await logout();
-    onEnded();
+    // An open demo would start a new session at once on this page, so leaving goes to the website.
+    if (openAccess) router.replace("/");
+    else onEnded();
   }
 
   return (
@@ -225,7 +275,7 @@ function ExploreDemo() {
     );
   }
 
-  if (session) return <RolePicker session={session} next={next} onEnded={() => setSession(null)} />;
+  if (session) return <RolePicker session={session} next={next} openAccess={info?.openAccess === true} onEnded={() => setSession(null)} />;
 
   return (
     <AuthPage>
@@ -237,6 +287,8 @@ function ExploreDemo() {
         <AuthCard title="The demo isn't open right now" subtitle="The interactive demo is switched off at the moment. Please try again later, or ask us for a guided demo.">
           <Link href="/demo" className="text-accent font-medium hover:underline underline-offset-2">Request a guided demo instead</Link>
         </AuthCard>
+      ) : info.openAccess ? (
+        <OpenEntry info={info} onSignedIn={setSession} onRetry={() => { setInfo(undefined); void load(); }} />
       ) : (
         <DemoLogin info={info} onSignedIn={setSession} />
       )}

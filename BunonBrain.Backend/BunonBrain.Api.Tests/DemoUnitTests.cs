@@ -35,15 +35,35 @@ public sealed class DemoOptionsTests
     }
 
     [Fact]
-    public void Demo_mode_needs_a_credential()
+    public void The_demo_is_open_unless_a_login_is_required()
     {
-        var o = DemoOptions.FromEnvironment(Env(("DEMO_MODE", "true")));
+        var open = DemoOptions.FromEnvironment(Env(("DEMO_MODE", "true")));
+        Assert.True(open.Enabled);
+        Assert.True(open.OpenAccess);
+        Assert.Contains("DEMO_BUNONBRAIN_DB", open.Problem);
+        Assert.DoesNotContain("DEMO_LOGIN_EMAIL", open.Problem);
+        Assert.DoesNotContain("DEMO_LOGIN_PASSWORD", open.Problem);
+
+        var ready = DemoOptions.FromEnvironment(Env(("DEMO_MODE", "true"), ("DEMO_BUNONBRAIN_DB", "Host=d;Database=postgres;Username=u;Password=p"),
+            ("DEMO_LOGIN_EMAIL", "judge@x.test"), ("DEMO_LOGIN_PASSWORD", "long-enough-pw")));
+        Assert.Null(ready.Problem);
+        Assert.True(ready.OpenAccess);
+        Assert.True(ready.CredentialMatches(null, null));
+        Assert.True(ready.CredentialMatches("anyone@x.test", "anything"));
+        Assert.False(DemoOptions.Disabled.OpenAccess);
+    }
+
+    [Fact]
+    public void A_required_login_needs_a_credential()
+    {
+        var o = DemoOptions.FromEnvironment(Env(("DEMO_MODE", "true"), ("DEMO_REQUIRE_LOGIN", "true")));
         Assert.True(o.Enabled);
+        Assert.False(o.OpenAccess);
         Assert.Contains("DEMO_BUNONBRAIN_DB", o.Problem);
         Assert.Contains("DEMO_LOGIN_EMAIL", o.Problem);
         Assert.Contains("DEMO_LOGIN_PASSWORD", o.Problem);
 
-        var weak = DemoOptions.FromEnvironment(Env(("DEMO_MODE", "true"), ("DEMO_LOGIN_EMAIL", "judge@x.test"), ("DEMO_LOGIN_PASSWORD", "short")));
+        var weak = DemoOptions.FromEnvironment(Env(("DEMO_MODE", "true"), ("DEMO_REQUIRE_LOGIN", "true"), ("DEMO_LOGIN_EMAIL", "judge@x.test"), ("DEMO_LOGIN_PASSWORD", "short")));
         Assert.Contains("DEMO_LOGIN_PASSWORD", weak.Problem);
     }
 
@@ -86,7 +106,7 @@ public sealed class DemoOptionsTests
     [Fact]
     public void Credential_and_admin_key_checks()
     {
-        var o = DemoOptions.FromEnvironment(Env(("DEMO_MODE", "true"), ("DEMO_LOGIN_EMAIL", "judge@x.test"), ("DEMO_LOGIN_PASSWORD", "Correct-Horse-1"),
+        var o = DemoOptions.FromEnvironment(Env(("DEMO_MODE", "true"), ("DEMO_REQUIRE_LOGIN", "true"), ("DEMO_LOGIN_EMAIL", "judge@x.test"), ("DEMO_LOGIN_PASSWORD", "Correct-Horse-1"),
             ("DEMO_ADMIN_KEY", new string('k', 30))));
         Assert.True(o.CredentialMatches("JUDGE@x.test ", "Correct-Horse-1"));
         Assert.False(o.CredentialMatches("judge@x.test", "correct-horse-1"));

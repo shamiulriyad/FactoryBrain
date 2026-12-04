@@ -49,7 +49,7 @@ public sealed class DemoSessionService : IDemoSessionService
     {
         if (!_opts.Enabled) return new DemoInfoResponse(false, false, 0, null);
         var env = await _db.DemoEnvironment.AsNoTracking().FirstOrDefaultAsync(ct);
-        return new DemoInfoResponse(true, env?.Status == DemoDatabase.StatusReady, (int)_opts.SessionLifetime.TotalHours, env?.NextResetAt);
+        return new DemoInfoResponse(true, env?.Status == DemoDatabase.StatusReady, (int)_opts.SessionLifetime.TotalHours, env?.NextResetAt, _opts.OpenAccess);
     }
 
     public async Task<DemoResult<DemoSessionView>> LoginAsync(string email, string password, string? clientIp, string? userAgent, CancellationToken ct)

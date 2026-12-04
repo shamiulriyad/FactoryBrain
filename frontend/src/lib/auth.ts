@@ -198,7 +198,7 @@ export async function resetPassword(token: string, password: string): Promise<"r
 }
 
 // ── Interactive demo (only on a deployment with DEMO_MODE=true) ─────────────
-// One shared demo credential starts a reviewer session (HttpOnly cookie);
+// A demo session (HttpOnly cookie; the shared credential only when the server asks for it);
 // the reviewer then picks a role, and the server signs them in as that role's
 // demo account. Switching role needs no new sign-in.
 
@@ -220,7 +220,8 @@ export type DemoSession = {
   nextResetAt?: string | null;
 };
 
-export type DemoInfo = { enabled: boolean; ready: boolean; sessionHours: number; nextResetAt?: string | null };
+/** `openAccess`: no demo credential is needed; the page starts the session by itself. */
+export type DemoInfo = { enabled: boolean; ready: boolean; sessionHours: number; nextResetAt?: string | null; openAccess?: boolean };
 
 /** Whether this server is the interactive demo. Null when the API is unreachable. */
 export async function fetchDemoInfo(): Promise<DemoInfo | null> {

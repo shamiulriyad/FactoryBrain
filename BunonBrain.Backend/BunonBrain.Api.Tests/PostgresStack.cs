@@ -103,7 +103,7 @@ public sealed class PostgresStack : IAsyncLifetime
         {
             ["RAG_EMBEDDING_PROVIDER"] = "local", ["PRODUCTION_TIME_ZONE"] = "Asia/Dhaka",
             ["DEMO_MODE"] = "true", ["DEMO_BUNONBRAIN_DB"] = ConnectionStringFor(DemoDatabase),
-            ["DEMO_LOGIN_EMAIL"] = DemoLoginEmail, ["DEMO_LOGIN_PASSWORD"] = DemoLoginPassword,
+            ["DEMO_REQUIRE_LOGIN"] = "true", ["DEMO_LOGIN_EMAIL"] = DemoLoginEmail, ["DEMO_LOGIN_PASSWORD"] = DemoLoginPassword,
             ["DEMO_ADMIN_KEY"] = DemoAdminKey,
         })));
     }

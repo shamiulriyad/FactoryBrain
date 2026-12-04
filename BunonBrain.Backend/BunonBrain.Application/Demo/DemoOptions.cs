@@ -15,7 +15,8 @@ namespace BunonBrain.Application.Demo;
 /// <list type="bullet">
 ///   <item><c>DEMO_MODE</c> — true to offer the interactive demo (default false).</item>
 ///   <item><c>DEMO_BUNONBRAIN_DB</c> — the demo database (required when on; must not be the production database).</item>
-///   <item><c>DEMO_LOGIN_EMAIL</c> / <c>DEMO_LOGIN_PASSWORD</c> — the one credential reviewers use (required when on; password ≥ 8 chars).</item>
+///   <item><c>DEMO_REQUIRE_LOGIN</c> — true to ask reviewers for the shared demo credential (default false: the demo is open, one click starts a session).</item>
+///   <item><c>DEMO_LOGIN_EMAIL</c> / <c>DEMO_LOGIN_PASSWORD</c> — that credential (required only with DEMO_REQUIRE_LOGIN=true; password ≥ 8 chars).</item>
 ///   <item><c>DEMO_SESSION_HOURS</c> — absolute session lifetime, 1–24 (default 4).</item>
 ///   <item><c>DEMO_MAX_SESSIONS</c> — active reviewer sessions at once, 1–5000 (default 300).</item>
 ///   <item><c>DEMO_RESET_TIME</c> — local time of the daily reset, HH:mm (default 03:00).</item>
@@ -33,6 +34,8 @@ public sealed class DemoOptions
     public string ConnectionString { get; init; } = "";
     public string LoginEmail { get; init; } = "";
     public string LoginPassword { get; init; } = "";
+    /// <summary>True when anyone may start a demo session without the shared credential (DEMO_REQUIRE_LOGIN not true).</summary>
+    public bool OpenAccess { get; init; }
     public TimeSpan SessionLifetime { get; init; } = TimeSpan.FromHours(4);
     public int MaxActiveSessions { get; init; } = 300;
     public TimeOnly ResetTime { get; init; } = new(3, 0);
@@ -58,10 +61,16 @@ public sealed class DemoOptions
         var problems = new List<string>();
         var connection = (env("DEMO_BUNONBRAIN_DB") ?? "").Trim();
         if (connection.Length == 0) problems.Add("DEMO_BUNONBRAIN_DB (the demo database) must be set");
+        // Open by default: the demo database is separate, guarded and restored daily, so reviewers
+        // start a session with one click. DEMO_REQUIRE_LOGIN=true brings the shared credential back.
+        var requireLogin = bool.TryParse(env("DEMO_REQUIRE_LOGIN")?.Trim(), out var req) && req;
         var email = (env("DEMO_LOGIN_EMAIL") ?? "").Trim().ToLowerInvariant();
         var password = env("DEMO_LOGIN_PASSWORD") ?? "";
-        if (email.Length == 0 || !email.Contains('@')) problems.Add("DEMO_LOGIN_EMAIL must be an email address");
-        if (password.Length < MinPasswordLength) problems.Add($"DEMO_LOGIN_PASSWORD must be at least {MinPasswordLength} characters");
+        if (requireLogin)
+        {
+            if (email.Length == 0 || !email.Contains('@')) problems.Add("DEMO_LOGIN_EMAIL must be an email address");
+            if (password.Length < MinPasswordLength) problems.Add($"DEMO_LOGIN_PASSWORD must be at least {MinPasswordLength} characters");
+        }
 
         var hours = Int("DEMO_SESSION_HOURS", 4, 1, 24);
         var max = Int("DEMO_MAX_SESSIONS", 300, 1, 5000);
@@ -85,6 +94,7 @@ public sealed class DemoOptions
             ConnectionString = connection,
             LoginEmail = email,
             LoginPassword = password,
+            OpenAccess = !requireLogin,
             SessionLifetime = TimeSpan.FromHours(hours),
             MaxActiveSessions = max,
             ResetTime = reset,
@@ -105,10 +115,11 @@ public sealed class DemoOptions
         }
     }
 
-    /// <summary>Constant-time check of the shared demo credential.</summary>
+    /// <summary>Constant-time check of the shared demo credential; always true on an open demo.</summary>
     public bool CredentialMatches(string? email, string? password)
     {
         if (!Enabled) return false;
+        if (OpenAccess) return true;
         var emailOk = FixedEquals((email ?? "").Trim().ToLowerInvariant(), LoginEmail);
         var passwordOk = FixedEquals(password ?? "", LoginPassword);
         return emailOk & passwordOk;

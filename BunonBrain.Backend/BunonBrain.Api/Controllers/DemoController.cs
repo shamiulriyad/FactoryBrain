@@ -11,7 +11,7 @@ namespace BunonBrain.Api.Controllers;
 /// Lives under <c>/api/auth</c> so the HttpOnly refresh cookie, which is
 /// scoped to that path, identifies the reviewer's demo session:
 /// <list type="number">
-///   <item><c>POST /api/auth/demo/login</c> — the shared demo credential starts a reviewer session (own cookie, own expiry).</item>
+///   <item><c>POST /api/auth/demo/login</c> — starts a reviewer session (own cookie, own expiry); needs the shared credential only with DEMO_REQUIRE_LOGIN=true.</item>
 ///   <item><c>GET /api/auth/demo/session</c> — the roles on offer (every system role) and the current one.</item>
 ///   <item><c>POST /api/auth/demo/switch</c> — choose a role by id; the server picks that role's demo account and returns its access token.</item>
 /// </list>
@@ -47,7 +47,7 @@ public sealed class DemoController : ControllerBase
     public async Task<IActionResult> Login([FromBody] DemoLoginRequest body, CancellationToken ct)
     {
         if (!_opts.Enabled) return NotEnabled();
-        var r = await _demo.LoginAsync(body.Email, body.Password, HttpContext.Connection.RemoteIpAddress?.ToString(),
+        var r = await _demo.LoginAsync(body.Email ?? "", body.Password ?? "", HttpContext.Connection.RemoteIpAddress?.ToString(),
             Request.Headers.UserAgent.ToString(), ct);
         if (r.Outcome != DemoOutcome.Ok) return Fail(r);
         AuthCookieSettings.Stamp(Response, r.RefreshTokenRaw!, _env, r.Value!.ExpiresAt);

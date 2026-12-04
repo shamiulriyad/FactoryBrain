@@ -881,6 +881,31 @@ builder.Services.AddScoped<IInboxService, BunonBrain.Infrastructure.Inbox.InboxS
 if (!builder.Environment.IsEnvironment("Testing") && inboxOptions.PollingEnabled)
     builder.Services.AddHostedService<BunonBrain.Infrastructure.Inbox.InboxPollingWorker>();
 
+// ─── Medical & worker healthcare ───────────────────────────────────────────
+// Clinical records are health-private: only the medical roles hold those
+// permissions (administrators don't inherit them). Files go to their own
+// private store (MEDICAL_STORAGE_PATH); emergencies reach the medical team
+// live over /hubs/medical. See MEDICAL.md.
+builder.Services.AddSingleton(sp => new BunonBrain.Infrastructure.Medical.MedicalFileStore(
+    BunonBrain.Infrastructure.Medical.MedicalFileStore.RootFromEnvironment(Environment.GetEnvironmentVariable, builder.Environment.ContentRootPath),
+    sp.GetRequiredService<ILogger<BunonBrain.Infrastructure.Medical.MedicalFileStore>>()));
+builder.Services.AddScoped<IMedicalPublisher, BunonBrain.Api.Hubs.SignalRMedicalPublisher>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Medical.MedicalCore>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Medical.MedicalCareService>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Medical.MedicalEmergencyService>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Medical.MedicalPharmacyService>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Medical.MedicalCheckupService>();
+builder.Services.AddScoped<IMedicalCareService>(sp => sp.GetRequiredService<BunonBrain.Infrastructure.Medical.MedicalCareService>());
+builder.Services.AddScoped<IMedicalEmergencyService>(sp => sp.GetRequiredService<BunonBrain.Infrastructure.Medical.MedicalEmergencyService>());
+builder.Services.AddScoped<IMedicalPharmacyService>(sp => sp.GetRequiredService<BunonBrain.Infrastructure.Medical.MedicalPharmacyService>());
+builder.Services.AddScoped<IMedicalCheckupService>(sp => sp.GetRequiredService<BunonBrain.Infrastructure.Medical.MedicalCheckupService>());
+builder.Services.AddScoped<IMedicalDocumentService, BunonBrain.Infrastructure.Medical.MedicalDocumentService>();
+builder.Services.AddScoped<IMedicalWelfareService, BunonBrain.Infrastructure.Medical.MedicalWelfareService>();
+builder.Services.AddScoped<IMedicalInsightService, BunonBrain.Infrastructure.Medical.MedicalInsightService>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Medical.MedicalReminderService>();
+if (!builder.Environment.IsEnvironment("Testing"))
+    builder.Services.AddHostedService<BunonBrain.Infrastructure.Medical.MedicalReminderWorker>();
+
 // ─── Realtime (SignalR) ────────────────────────────────────────────────────
 // FactoryHub is server-to-client only — clients don't call hub methods.
 // IRealtimeNotifier is the Application-layer seam Infrastructure services
@@ -1189,6 +1214,8 @@ app.MapHub<FactoryHub>("/hubs/factory");           // SignalR hub — server→c
 // the connection closes when its access token expires (the client reconnects
 // with a fresh token and subscribes again).
 app.MapHub<BunonBrain.Api.Hubs.MonitoringHub>("/hubs/monitoring", o => o.CloseOnAuthenticationExpiration = true);
+// Medical hub: medical emergency responders only, per-factory groups, closes when the token expires.
+app.MapHub<BunonBrain.Api.Hubs.MedicalHub>("/hubs/medical", o => o.CloseOnAuthenticationExpiration = true);
 app.MapHealthChecks("/health").AllowAnonymous();   // Health probe — intentionally public, returns only Healthy/Unhealthy
 
 app.MapGet("/", () => Results.Ok(new

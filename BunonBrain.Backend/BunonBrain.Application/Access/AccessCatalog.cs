@@ -21,8 +21,13 @@ public enum RoleScope
 /// <param name="Module">Module the permission belongs to (grouping in the UI and docs).</param>
 /// <param name="PlatformOnly">Only platform roles may ever hold it; it can never reach a factory-level role.</param>
 /// <param name="Reserved">Defined now so roles are stable, but no endpoint uses it until its module ships.</param>
+/// <param name="HealthPrivate">
+/// Identifiable health information (clinical records, prescriptions, dispensing, complaints, occupational
+/// injuries, the medical access log). Held only through the medical roles that list it: Super Admin and
+/// Factory Admin do NOT inherit it, so administrating the platform never opens a worker's clinical record.
+/// </param>
 public sealed record PermissionDefinition(
-    string Code, string Module, string Name, string Description, bool PlatformOnly = false, bool Reserved = false);
+    string Code, string Module, string Name, string Description, bool PlatformOnly = false, bool Reserved = false, bool HealthPrivate = false);
 
 /// <summary>One predefined system role.</summary>
 /// <param name="Id">Stable identifier, used in the JWT role claim and the <c>roles</c> table.</param>
@@ -159,6 +164,29 @@ public static class Permissions
     public const string KnowledgeView = "knowledge.view";
     public const string AgentsRun     = "agents.run";
 
+    // Medical & worker healthcare. Codes marked private in the catalog are
+    // never inherited by Super Admin / Factory Admin (see PermissionDefinition.HealthPrivate).
+    public const string MedicalView               = "medical.view";
+    public const string MedicalReportsAggregate   = "medical.reports.view";
+    public const string MedicalEmergencyReport    = "medical.emergency.report";
+    public const string MedicalPharmacyView       = "medical.pharmacy.view";
+    public const string MedicalPharmacyManage     = "medical.pharmacy.manage";
+    public const string MedicalAwarenessManage    = "medical.awareness.manage";
+    public const string MedicalSettingsManage     = "medical.settings.manage";
+    public const string MedicalRecordsView        = "medical.records.view";
+    public const string MedicalRecordsManage      = "medical.records.manage";
+    public const string MedicalClinicalDecide     = "medical.clinical.decide";
+    public const string MedicalPrescribe          = "medical.prescribe";
+    public const string MedicalAppointmentsManage = "medical.appointments.manage";
+    public const string MedicalEmergencyRespond   = "medical.emergency.respond";
+    public const string MedicalPharmacyDispense   = "medical.pharmacy.dispense";
+    public const string MedicalCheckupsManage     = "medical.checkups.manage";
+    public const string MedicalReferralsManage    = "medical.referrals.manage";
+    public const string MedicalDocumentsApprove   = "medical.documents.approve";
+    public const string MedicalOccupationalManage = "medical.occupational.manage";
+    public const string MedicalComplaintsManage   = "medical.complaints.manage";
+    public const string MedicalAuditView          = "medical.audit.view";
+
     // Self-service
     public const string SelfView          = "self.view";
     public const string NotificationsView = "notifications.view";
@@ -197,6 +225,22 @@ public static class SystemRoles
 
     // Security (factory scope).
     public const string SecurityOfficer = "SecurityOfficer";
+
+    // Medical centre (factory scope).
+    public const string MedicalAdmin                = "MedicalAdmin";
+    public const string Doctor                      = "Doctor";
+    public const string Nurse                       = "Nurse";
+    public const string MedicalOfficer              = "MedicalOfficer";
+    public const string MedicalStoreOfficer         = "MedicalStoreOfficer";
+    public const string WelfareOfficer              = "WelfareOfficer";
+    public const string HealthSafetyOfficer         = "HealthSafetyOfficer";
+    public const string ExternalReferralCoordinator = "ExternalReferralCoordinator";
+
+    /// <summary>The eight medical-centre roles.</summary>
+    public static readonly string[] Medical =
+    {
+        MedicalAdmin, Doctor, Nurse, MedicalOfficer, MedicalStoreOfficer, WelfareOfficer, HealthSafetyOfficer, ExternalReferralCoordinator,
+    };
 }
 
 /// <summary>
@@ -210,7 +254,7 @@ public static class SystemRoles
 public static class AccessCatalog
 {
     private static PermissionDefinition P(string code, string module, string name, string description,
-        bool platformOnly = false, bool reserved = false) => new(code, module, name, description, platformOnly, reserved);
+        bool platformOnly = false, bool reserved = false, bool healthPrivate = false) => new(code, module, name, description, platformOnly, reserved, healthPrivate);
 
     public static readonly IReadOnlyList<PermissionDefinition> AllPermissions = new[]
     {
@@ -319,6 +363,27 @@ public static class AccessCatalog
         P(Permissions.KnowledgeView, "Reports & AI", "Use the assistant", "Ask questions, browse the knowledge base and see AI agents."),
         P(Permissions.AgentsRun,     "Reports & AI", "Run AI agents", "Start AI agent runs."),
 
+        P(Permissions.MedicalView,               "Medical", "Open the medical centre", "The medical dashboard: counts of visits, appointments, emergencies, stock alerts and checkups (no names or clinical details unless another medical permission allows them)."),
+        P(Permissions.MedicalReportsAggregate,   "Medical", "Anonymised medical reports", "Daily, weekly and monthly medical statistics with no names, diagnoses or prescriptions; small groups are suppressed so nobody can be identified."),
+        P(Permissions.MedicalEmergencyReport,    "Medical", "Report medical emergencies", "Raise a medical emergency (worker, place, type) so the medical team is alerted at once, and follow the emergencies you reported."),
+        P(Permissions.MedicalPharmacyView,       "Medical", "View the medicine store", "Medicine catalogue, batches, stock, low-stock and expiry alerts and the stock ledger (no worker names)."),
+        P(Permissions.MedicalPharmacyManage,     "Medical", "Manage the medicine store", "Edit the medicine catalogue, receive stock by batch, and adjust or write off stock with a reason."),
+        P(Permissions.MedicalAwarenessManage,    "Medical", "Manage health awareness", "Bangla-first health education content, awareness sessions, attendance and feedback."),
+        P(Permissions.MedicalSettingsManage,     "Medical", "Configure the medical centre", "Clinic hours, appointment length, alert thresholds and the manual emergency fallback procedure."),
+        P(Permissions.MedicalRecordsView,        "Medical", "View clinical records", "Worker medical profiles, allergies, history, visits with diagnoses, assessments, prescriptions, referrals and medical documents. Every opening is logged.", healthPrivate: true),
+        P(Permissions.MedicalRecordsManage,      "Medical", "Record clinical information", "Register medical visits, record initial assessments and vital signs, clinical notes, medical profiles, allergies and consent.", healthPrivate: true),
+        P(Permissions.MedicalClinicalDecide,     "Medical", "Make clinical decisions", "Doctor consultation: diagnosis, treatment plan, visit outcome, checkup review and hospital referral decisions.", healthPrivate: true),
+        P(Permissions.MedicalPrescribe,          "Medical", "Prescribe", "Finalise and cancel prescriptions. Only authorised prescribers.", healthPrivate: true),
+        P(Permissions.MedicalAppointmentsManage, "Medical", "Manage appointments", "Review appointment requests, schedule, reschedule, cancel and check workers in.", healthPrivate: true),
+        P(Permissions.MedicalEmergencyRespond,   "Medical", "Respond to emergencies", "Every emergency of the factory: severity classification, response, timeline, referral and closure.", healthPrivate: true),
+        P(Permissions.MedicalPharmacyDispense,   "Medical", "Dispense medicine", "Dispense finalised prescriptions from stock (earliest expiry first) and see dispensing records. No diagnoses.", healthPrivate: true),
+        P(Permissions.MedicalCheckupsManage,     "Medical", "Manage health checkups", "Checkup campaigns, worker selection by department, scheduling and attendance.", healthPrivate: true),
+        P(Permissions.MedicalReferralsManage,    "Medical", "Coordinate hospital referrals", "The hospital directory, referral arrangements, hospital visit records, follow-up and attachments.", healthPrivate: true),
+        P(Permissions.MedicalDocumentsApprove,   "Medical", "Approve medical documents", "Approve or return generated medical documents (registers, reports, forms). Never your own.", healthPrivate: true),
+        P(Permissions.MedicalOccupationalManage, "Medical", "Manage occupational health", "Workplace injuries, accidents, heat / chemical / noise / dust exposure, strain complaints and corrective actions.", healthPrivate: true),
+        P(Permissions.MedicalComplaintsManage,   "Medical", "Handle healthcare complaints", "Healthcare service complaints, medical and welfare assistance requests and anonymous feedback: assignment, escalation and resolution.", healthPrivate: true),
+        P(Permissions.MedicalAuditView,          "Medical", "View the medical access log", "Who opened or changed which medical record, and when.", healthPrivate: true),
+
         P(Permissions.SelfView,          "Self-service", "View own records", "Own worker profile, workstation, attendance and activity."),
         P(Permissions.NotificationsView, "Self-service", "View notifications", "Notifications addressed to you."),
     };
@@ -336,14 +401,14 @@ public static class AccessCatalog
     public static readonly IReadOnlyList<RoleDefinition> AllRoles = new[]
     {
         new RoleDefinition(SystemRoles.SuperAdmin, "Super Admin",
-            "Global platform access: every factory, Factory Admin accounts, platform settings, global reports and the system audit log.",
+            "Global platform access: every factory, Factory Admin accounts, platform settings, global reports and the system audit log. No access to workers' clinical records.",
             RoleScope.Platform, 100, SuperOnly,
-            AllPermissions.Select(p => p.Code).ToArray()),
+            AllPermissions.Where(p => !p.HealthPrivate).Select(p => p.Code).ToArray()),
 
         new RoleDefinition(SystemRoles.FactoryAdmin, "Factory Admin",
-            "Full administration inside the assigned factory: users and their roles, lines, departments and factory settings.",
+            "Full administration inside the assigned factory: users and their roles, lines, departments and factory settings. No access to workers' clinical records.",
             RoleScope.Factory, 80, SuperOnly,
-            AllPermissions.Where(p => !p.PlatformOnly).Select(p => p.Code).ToArray()),
+            AllPermissions.Where(p => !p.PlatformOnly && !p.HealthPrivate).Select(p => p.Code).ToArray()),
 
         new RoleDefinition(SystemRoles.FactoryManager, "Factory Manager",
             "Oversees factory operations: workforce and production performance, workstation assignments, attendance, overtime and reports, and operational approvals.",
@@ -368,6 +433,8 @@ public static class AccessCatalog
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
                 Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance, Permissions.DocCatSecurity,
                 Permissions.InventoryView,
+                // Medical: anonymised reports only, and raising emergencies.
+                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport,
             }),
 
         new RoleDefinition(SystemRoles.ProductionSupervisor, "Production Supervisor",
@@ -384,6 +451,8 @@ public static class AccessCatalog
                 Permissions.CamerasView, Permissions.KnowledgeView, Permissions.NotificationsView,
                 // Daily production, line output, WIP and downtime reports of their lines.
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatProduction,
+                // Can raise a medical emergency on the floor; never sees medical records.
+                Permissions.MedicalEmergencyReport,
             }),
 
         new RoleDefinition(SystemRoles.MonitoringOperator, "Monitoring Operator",
@@ -410,6 +479,8 @@ public static class AccessCatalog
                 Permissions.ReportsView, Permissions.NotificationsView,
                 // Attendance, late / absent, overtime, leave, employee and payroll input documents.
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocumentsReview, Permissions.DocCatHr,
+                // Can raise a medical emergency; no clinical diagnoses or prescriptions.
+                Permissions.MedicalEmergencyReport,
             }),
 
         new RoleDefinition(SystemRoles.DeviceAdmin, "IT / Device Administrator",
@@ -475,6 +546,8 @@ public static class AccessCatalog
                 Permissions.LinesView, Permissions.WorkersView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocumentsReview, Permissions.DocCatCompliance,
                 Permissions.NotificationsView,
+                // Anonymised medical and occupational-health statistics for audits.
+                Permissions.MedicalView, Permissions.MedicalReportsAggregate,
             }),
 
         new RoleDefinition(SystemRoles.CommercialOfficer, "Commercial / Shipping Officer",
@@ -501,6 +574,8 @@ public static class AccessCatalog
                 Permissions.DocumentsView, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
                 Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance, Permissions.DocCatSecurity,
+                // Anonymised medical statistics only.
+                Permissions.MedicalView, Permissions.MedicalReportsAggregate,
             }),
 
         new RoleDefinition(SystemRoles.PlanningOfficer, "IE / Planning Officer",
@@ -551,6 +626,90 @@ public static class AccessCatalog
             {
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatSecurity,
                 Permissions.NotificationsView,
+                // The gate often sees an emergency first.
+                Permissions.MedicalEmergencyReport,
+            }),
+
+        // ── Medical centre ───────────────────────────────────────────────
+        new RoleDefinition(SystemRoles.MedicalAdmin, "Medical Admin",
+            "Runs the factory medical centre: settings, medicine store, appointments, checkup campaigns, referrals, complaints, awareness, occupational health, document approval and the medical access log. Reads clinical records; makes no clinical decisions and prescribes nothing.",
+            RoleScope.Factory, 58, AdminTier, new[]
+            {
+                Permissions.FactoriesView, Permissions.NotificationsView,
+                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport, Permissions.MedicalEmergencyRespond,
+                Permissions.MedicalPharmacyView, Permissions.MedicalPharmacyManage, Permissions.MedicalAwarenessManage, Permissions.MedicalSettingsManage,
+                Permissions.MedicalRecordsView, Permissions.MedicalAppointmentsManage, Permissions.MedicalCheckupsManage, Permissions.MedicalReferralsManage,
+                Permissions.MedicalDocumentsApprove, Permissions.MedicalOccupationalManage, Permissions.MedicalComplaintsManage, Permissions.MedicalAuditView,
+            }),
+
+        new RoleDefinition(SystemRoles.MedicalOfficer, "Medical Officer",
+            "The factory's medical officer (a registered physician): consultations, diagnoses, treatment, prescriptions, checkup reviews, referrals and occupational health, and approval of medical documents.",
+            RoleScope.Factory, 54, AdminTier, new[]
+            {
+                Permissions.NotificationsView,
+                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport, Permissions.MedicalEmergencyRespond,
+                Permissions.MedicalPharmacyView, Permissions.MedicalAwarenessManage,
+                Permissions.MedicalRecordsView, Permissions.MedicalRecordsManage, Permissions.MedicalClinicalDecide, Permissions.MedicalPrescribe,
+                Permissions.MedicalAppointmentsManage, Permissions.MedicalCheckupsManage, Permissions.MedicalReferralsManage,
+                Permissions.MedicalDocumentsApprove, Permissions.MedicalOccupationalManage,
+            }),
+
+        new RoleDefinition(SystemRoles.Doctor, "Doctor",
+            "Consultations: diagnosis, treatment plan, prescriptions, checkup reviews and hospital referral decisions; approves medical documents.",
+            RoleScope.Factory, 52, AdminTier, new[]
+            {
+                Permissions.NotificationsView,
+                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport, Permissions.MedicalEmergencyRespond,
+                Permissions.MedicalPharmacyView, Permissions.MedicalAwarenessManage,
+                Permissions.MedicalRecordsView, Permissions.MedicalRecordsManage, Permissions.MedicalClinicalDecide, Permissions.MedicalPrescribe,
+                Permissions.MedicalAppointmentsManage, Permissions.MedicalCheckupsManage,
+                Permissions.MedicalDocumentsApprove, Permissions.MedicalOccupationalManage,
+            }),
+
+        new RoleDefinition(SystemRoles.Nurse, "Nurse",
+            "Registers medical visits, takes the initial assessment and vital signs, first aid and emergency response, appointments, checkup measurements and dispensing. Diagnoses and prescribes nothing.",
+            RoleScope.Factory, 36, AdminTier, new[]
+            {
+                Permissions.NotificationsView,
+                Permissions.MedicalView, Permissions.MedicalEmergencyReport, Permissions.MedicalEmergencyRespond,
+                Permissions.MedicalPharmacyView, Permissions.MedicalPharmacyDispense, Permissions.MedicalAwarenessManage,
+                Permissions.MedicalRecordsView, Permissions.MedicalRecordsManage,
+                Permissions.MedicalAppointmentsManage, Permissions.MedicalCheckupsManage, Permissions.MedicalOccupationalManage,
+            }),
+
+        new RoleDefinition(SystemRoles.MedicalStoreOfficer, "Medical Store Officer",
+            "The medicine store: catalogue, batches, receiving, adjustments, expiry and dispensing against finalised prescriptions. Sees what was prescribed, never why.",
+            RoleScope.Factory, 35, AdminTier, new[]
+            {
+                Permissions.NotificationsView,
+                Permissions.MedicalView, Permissions.MedicalEmergencyReport,
+                Permissions.MedicalPharmacyView, Permissions.MedicalPharmacyManage, Permissions.MedicalPharmacyDispense,
+            }),
+
+        new RoleDefinition(SystemRoles.WelfareOfficer, "Welfare Officer",
+            "Healthcare complaints, medical and welfare assistance requests, anonymous feedback, appointment arrangements and health awareness. No clinical records.",
+            RoleScope.Factory, 38, AdminTier, new[]
+            {
+                Permissions.NotificationsView,
+                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport,
+                Permissions.MedicalAwarenessManage, Permissions.MedicalComplaintsManage, Permissions.MedicalAppointmentsManage,
+            }),
+
+        new RoleDefinition(SystemRoles.HealthSafetyOfficer, "Health & Safety Officer",
+            "Occupational health: workplace injuries, accidents, heat / chemical / noise / dust exposure, strain complaints, corrective actions and safety awareness. No clinical records.",
+            RoleScope.Factory, 40, AdminTier, new[]
+            {
+                Permissions.NotificationsView, Permissions.LinesView,
+                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport,
+                Permissions.MedicalOccupationalManage, Permissions.MedicalAwarenessManage,
+            }),
+
+        new RoleDefinition(SystemRoles.ExternalReferralCoordinator, "External Referral Coordinator",
+            "Hospital referrals: the hospital directory, transport and escort arrangements, hospital visit records and follow-up. Sees the referral, not the full clinical record.",
+            RoleScope.Factory, 35, AdminTier, new[]
+            {
+                Permissions.NotificationsView,
+                Permissions.MedicalView, Permissions.MedicalEmergencyReport, Permissions.MedicalReferralsManage,
             }),
     };
 
@@ -565,6 +724,9 @@ public static class AccessCatalog
     public static PermissionDefinition? Permission(string code) => PermissionsByCode.GetValueOrDefault(code);
 
     public static bool IsRole(string id) => RolesById.ContainsKey(id);
+
+    /// <summary>True for permissions that carry identifiable health information (never inherited by administrators).</summary>
+    public static bool IsHealthPrivate(string code) => Permission(code)?.HealthPrivate == true;
 
     /// <summary>Union of the permissions of <paramref name="roleIds"/>, sorted. Unknown ids are ignored.</summary>
     public static IReadOnlyList<string> PermissionsFor(IEnumerable<string> roleIds) =>
@@ -596,7 +758,9 @@ public static class AccessCatalog
         if (role is null) return false;
         if (!role.ManagedBy.Any(actorRoles.Contains)) return false;
         var held = actorPermissions as ISet<string> ?? actorPermissions.ToHashSet(StringComparer.Ordinal);
-        return role.Permissions.All(held.Contains);
+        // Health-private permissions are a staffing decision, not something an administrator holds:
+        // an administrator who may grant the role may appoint a doctor without reading clinical records.
+        return role.Permissions.All(p => held.Contains(p) || IsHealthPrivate(p));
     }
 
     /// <summary>Roles the actor may grant, in rank order.</summary>

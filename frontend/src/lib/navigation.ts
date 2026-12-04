@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { FileStack, Target, KeyRound, ShieldHalf, UserCircle2, UserCog, Building2, IdCard, Inbox, Globe, ArrowRightLeft, CalendarCheck, Cctv, ChartNoAxesCombined, Mail } from "lucide-react";
+import { Stethoscope, HeartPulse, Siren, Pill, Ambulance, CalendarClock, ClipboardList, Megaphone, HardHat, MessageSquareWarning, FileHeart, Settings2, Activity, Contact, Syringe } from "lucide-react";
 import { P } from "@/lib/access";
 
 /** Which live count a badge shows. */
@@ -115,6 +116,30 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "integrations", labelKey: "nav.integrations", href: "/app/integrations", icon: PlugZap, perms: [P.DevicesView, P.KnowledgeView], keywords: "integrations data sources sensors rfid counters gateways cameras imports" },
     ],
   },
+  {
+    // Medical & worker healthcare. Each item's perms mirror the API gate of the
+    // page's main list; clinical pages need health-private permissions, which
+    // administrators do not hold.
+    id: "medical",
+    labelKey: "sidebar.medical",
+    items: [
+      { id: "med-dashboard", labelKey: "nav.medDashboard", href: "/app/medical", icon: Stethoscope, perms: [P.MedicalView], keywords: "medical centre clinic health doctor nurse dashboard" },
+      { id: "med-emergencies", labelKey: "nav.medEmergencies", href: "/app/medical/emergencies", icon: Siren, perms: [P.MedicalEmergencyReport, P.MedicalEmergencyRespond], keywords: "medical emergency injury fainting burn first aid ambulance accident alert" },
+      { id: "med-visits", labelKey: "nav.medVisits", href: "/app/medical/visits", icon: Activity, perms: [P.MedicalRecordsView], keywords: "medical visit consultation walk-in triage vitals assessment diagnosis treatment" },
+      { id: "med-appointments", labelKey: "nav.medAppointments", href: "/app/medical/appointments", icon: CalendarClock, perms: [P.MedicalAppointmentsManage, P.MedicalRecordsView], keywords: "medical appointment schedule follow-up follow up reminder check-in" },
+      { id: "med-workers", labelKey: "nav.medWorkers", href: "/app/medical/workers", icon: Contact, perms: [P.MedicalRecordsView], keywords: "medical profile health record allergy blood group chronic consent history" },
+      { id: "med-prescriptions", labelKey: "nav.medPrescriptions", href: "/app/medical/prescriptions", icon: ClipboardList, perms: [P.MedicalRecordsView, P.MedicalPharmacyDispense], keywords: "prescription medicine dose prescribe finalise print" },
+      { id: "med-pharmacy", labelKey: "nav.medPharmacy", href: "/app/medical/pharmacy", icon: Pill, perms: [P.MedicalPharmacyView, P.MedicalPharmacyDispense], keywords: "pharmacy medicine store stock batch expiry dispense receive low stock" },
+      { id: "med-checkups", labelKey: "nav.medCheckups", href: "/app/medical/checkups", icon: Syringe, perms: [P.MedicalCheckupsManage, P.MedicalRecordsView], keywords: "health checkup campaign screening bp eye anaemia bmi" },
+      { id: "med-referrals", labelKey: "nav.medReferrals", href: "/app/medical/referrals", icon: Ambulance, perms: [P.MedicalReferralsManage, P.MedicalRecordsView], keywords: "hospital referral transfer ambulance escort" },
+      { id: "med-documents", labelKey: "nav.medDocuments", href: "/app/medical/documents", icon: FileHeart, perms: [P.MedicalRecordsView, P.MedicalPharmacyDispense, P.MedicalEmergencyRespond, P.MedicalOccupationalManage, P.MedicalReferralsManage, P.MedicalAwarenessManage, P.MedicalDocumentsApprove], keywords: "medical documents register report form pdf approve first aid register" },
+      { id: "med-occupational", labelKey: "nav.medOccupational", href: "/app/medical/occupational", icon: HardHat, perms: [P.MedicalOccupationalManage, P.MedicalReportsAggregate], keywords: "occupational health injury accident heat chemical noise dust strain corrective action safety" },
+      { id: "med-awareness", labelKey: "nav.medAwareness", href: "/app/medical/awareness", icon: Megaphone, perms: [P.MedicalAwarenessManage], keywords: "health awareness education bangla session hygiene nutrition heat stress" },
+      { id: "med-complaints", labelKey: "nav.medComplaints", href: "/app/medical/complaints", icon: MessageSquareWarning, perms: [P.MedicalComplaintsManage], keywords: "healthcare complaint welfare assistance feedback anonymous" },
+      { id: "med-reports", labelKey: "nav.medReports", href: "/app/medical/reports", icon: HeartPulse, perms: [P.MedicalReportsAggregate], keywords: "medical report statistics anonymised monthly weekly" },
+      { id: "med-settings", labelKey: "nav.medSettings", href: "/app/medical/settings", icon: Settings2, perms: [P.MedicalView], keywords: "medical settings clinic hours emergency fallback access log audit" },
+    ],
+  },
 ];
 
 /** Users, roles, factories: shown to administrators. */
@@ -135,6 +160,7 @@ NAV_GROUPS.push(ADMIN_GROUP);
 /** Personal pages (also reachable from the account menu). */
 export const PERSONAL_ITEMS: NavItem[] = [
   { id: "me", labelKey: "nav.me", href: "/app/me", icon: IdCard, perms: [P.SelfView], keywords: "my profile workstation shift worker" },
+  { id: "me-health", labelKey: "nav.myHealth", href: "/app/me/health", icon: HeartPulse, perms: [P.SelfView], keywords: "my health medical appointment prescription complaint emergency awareness" },
   { id: "account", labelKey: "nav.account", href: "/app/account", icon: UserCircle2, perms: [], keywords: "account profile password security my access" },
 ];
 
@@ -164,6 +190,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "knowledge", "insights", "brain", "agents"] },
     { id: "admin", labelKey: "sidebar.admin", items: ["admin-users", "admin-roles", "admin-factories", "admin-website", "admin-inquiries"] },
     { id: "system", labelKey: "sidebar.system", items: ["audit", "integrations"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-pharmacy", "med-reports", "med-settings"] },
   ],
   FactoryAdmin: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
@@ -172,18 +199,21 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "knowledge", "insights", "brain", "agents"] },
     { id: "admin", labelKey: "sidebar.admin", items: ["admin-users", "admin-roles", "admin-factories"] },
     { id: "system", labelKey: "sidebar.system", items: ["audit", "integrations"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-pharmacy", "med-reports", "med-settings"] },
   ],
   FactoryManager: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "orders", "approvals", "analytics", "reports", "qc", "inventory"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "assignments", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights", "brain"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-occupational", "med-reports"] },
   ],
   ProductionSupervisor: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "alerts", "floor-board"] },
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "qc"] },
     { id: "people", labelKey: "sidebar.people", items: ["assignments", "attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
   ],
   MonitoringOperator: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
@@ -194,6 +224,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "workers", "attendance", "assignments"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "analytics", "reports"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
   ],
   DeviceAdmin: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring"] },
@@ -219,19 +250,21 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents"] },
     { id: "people", labelKey: "sidebar.people", items: ["workers"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-occupational", "med-reports"] },
   ],
   CommercialOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders"] },
   ],
   Worker: [
-    { id: "mine", labelKey: "sidebar.mine", items: ["me", "account"] },
+    { id: "mine", labelKey: "sidebar.mine", items: ["me", "me-health", "account"] },
   ],
   ManagementViewer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board", "monitoring", "floor-map"] },
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "orders", "qc", "inventory", "documents", "inbox", "analytics", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-occupational", "med-reports"] },
   ],
   AccountsOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
@@ -241,6 +274,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   SecurityOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
   ],
   MaintenanceOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring"] },
@@ -256,6 +290,30 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "qc", "documents", "reports"] },
     { id: "people", labelKey: "sidebar.people", items: ["attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask"] },
+  ],
+  MedicalAdmin: [
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-pharmacy", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-awareness", "med-complaints", "med-reports", "med-settings"] },
+  ],
+  Doctor: [
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-reports", "med-settings"] },
+  ],
+  MedicalOfficer: [
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-awareness", "med-reports", "med-settings"] },
+  ],
+  Nurse: [
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-pharmacy", "med-checkups", "med-documents", "med-occupational", "med-awareness", "med-settings"] },
+  ],
+  MedicalStoreOfficer: [
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-pharmacy", "med-prescriptions", "med-documents", "med-emergencies", "med-settings"] },
+  ],
+  WelfareOfficer: [
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-complaints", "med-appointments", "med-awareness", "med-emergencies", "med-reports", "med-settings"] },
+  ],
+  HealthSafetyOfficer: [
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-occupational", "med-awareness", "med-documents", "med-emergencies", "med-reports", "med-settings"] },
+  ],
+  ExternalReferralCoordinator: [
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-referrals", "med-documents", "med-emergencies", "med-settings"] },
   ],
 };
 

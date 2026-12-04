@@ -136,6 +136,20 @@ public sealed class DbDemoTests
         Assert.True(await db.Cameras.CountAsync(c => c.FactoryId == factory.Id) >= 4);
         Assert.True(await db.Devices.CountAsync(d => d.FactoryId == factory.Id) >= 2);
         Assert.True(await db.FactoryDocuments.CountAsync(d => d.FactoryId == factory.Id) >= 5, "documents");
+        // Medical centre.
+        Assert.True(await db.Hospitals.CountAsync(h => h.FactoryId == factory.Id) >= 4, "hospitals");
+        Assert.True(await db.MedicalSettings.AnyAsync(s => s.FactoryId == factory.Id), "medical settings");
+        Assert.True(await db.Medicines.CountAsync(m => m.FactoryId == factory.Id) >= 12, "medicines");
+        Assert.True(await db.MedicalVisits.CountAsync(v => v.FactoryId == factory.Id) >= 6, "medical visits");
+        Assert.True(await db.Prescriptions.CountAsync(p => p.FactoryId == factory.Id && p.Status != "DRAFT") >= 2, "prescriptions");
+        Assert.True(await db.MedicineDispensations.AnyAsync(), "dispensing");
+        Assert.True(await db.HospitalReferrals.CountAsync(r => r.FactoryId == factory.Id) >= 2, "referrals");
+        Assert.True(await db.MedicalAppointments.CountAsync(a => a.FactoryId == factory.Id) >= 2, "appointments");
+        Assert.True(await db.EmergencyIncidents.CountAsync(e => e.FactoryId == factory.Id) >= 3, "emergencies");
+        Assert.True(await db.CheckupRecords.CountAsync(r => r.Status == "REVIEWED") >= 3, "checkup reviews");
+        Assert.True(await db.AwarenessParticipation.AnyAsync(p => p.Rating != null), "awareness feedback");
+        Assert.True(await db.HealthcareComplaints.CountAsync(c => c.FactoryId == factory.Id) >= 3, "complaints");
+        Assert.True(await db.OccupationalIncidents.CountAsync(o => o.FactoryId == factory.Id) >= 3, "occupational incidents");
 
         // The Worker account is a real worker; the supervisor has two lines.
         var workerAccount = DemoIdentities.ForRole(SystemRoles.Worker)!.UserId;

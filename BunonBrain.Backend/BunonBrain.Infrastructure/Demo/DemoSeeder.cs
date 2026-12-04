@@ -33,10 +33,10 @@ namespace BunonBrain.Infrastructure.Demo;
 /// hourly output as the day goes on.
 /// </para>
 /// </summary>
-public sealed class DemoSeeder
+public sealed partial class DemoSeeder
 {
     /// <summary>Bump when the dataset changes: a demo whose baseline is older is reset at the next start.</summary>
-    public const int BaselineVersion = 1;
+    public const int BaselineVersion = 2;
 
     public const string FactoryCode = "BBD-1";
     public const string FactoryName = "Bunon Demo Apparels Ltd.";
@@ -78,6 +78,7 @@ public sealed class DemoSeeder
         await s.Optional("inventory", () => s.SeedInventoryAsync(org, ct));
         await s.Optional("cameras and devices", () => s.SeedCamerasAndDevicesAsync(org, ct));
         await s.Optional("documents", () => s.SeedDocumentsAsync(org, people, ct));
+        await s.SeedMedicalAsync(org, people, ct);
         await s.CatchUpAsync(org, people, prod, ct);
     }
 

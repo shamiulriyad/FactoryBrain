@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { RoleBadges } from "@/components/ui/Badge";
 import { useToast } from "@/components/ui/Toast";
 import { ScopeBadge } from "@/components/access/shared";
-import { can, refreshSession, useAuthStore } from "@/lib/auth";
+import { can, isDemoSession, refreshSession, useAuthStore } from "@/lib/auth";
 import { P, roleLabel } from "@/lib/access";
 import { cn } from "@/lib/cn";
 
@@ -77,7 +77,7 @@ export function UsersAccessPanel() {
           </p>
         )}
         <p className="mt-3 text-caption text-fg-secondary">
-          Details, password and profile: <Link href="/app/account" className="text-accent hover:underline">Account settings</Link>.
+          {!isDemoSession(me) && <>Details, password and profile: <Link href="/app/account" className="text-accent hover:underline">Account settings</Link>.</>}
           {me.roles?.length ? ` Your roles: ${me.roles.map(roleLabel).join(", ")}.` : ""}
         </p>
       </Panel>

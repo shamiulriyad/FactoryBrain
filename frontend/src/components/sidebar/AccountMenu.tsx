@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { IdCard, LogOut, UserCircle2 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { can, displayName, logout, useAuthStore } from "@/lib/auth";
+import { can, displayName, isDemoSession, logout, useAuthStore } from "@/lib/auth";
 import { roleLabel } from "@/lib/access";
 import { useT } from "@/lib/useT";
 import type { HintHandler } from "./SidebarItem";
@@ -107,10 +107,12 @@ export function AccountMenu({
             <p className="text-[12px] text-sb-muted">{(user.roles ?? []).map((r) => roleLabel(String(r))).join(", ") || "No role"}</p>
           </div>
           <div className="border-t border-sb-divider pt-1">
-            <button type="button" role="menuitem" tabIndex={-1} onClick={() => { pop.close(); router.push("/app/account"); }} className={menuItem} data-testid="menu-account">
-              <UserCircle2 size={16} aria-hidden="true" className="text-sb-muted" />
-              <span>{t("nav.account")}</span>
-            </button>
+            {!isDemoSession(user) && (
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => { pop.close(); router.push("/app/account"); }} className={menuItem} data-testid="menu-account">
+                <UserCircle2 size={16} aria-hidden="true" className="text-sb-muted" />
+                <span>{t("nav.account")}</span>
+              </button>
+            )}
             {can(user, "self.view") && (
               <button type="button" role="menuitem" tabIndex={-1} onClick={() => { pop.close(); router.push("/app/me"); }} className={menuItem}>
                 <IdCard size={16} aria-hidden="true" className="text-sb-muted" />

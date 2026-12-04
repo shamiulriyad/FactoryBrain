@@ -11,7 +11,7 @@ import { CornerDownLeft, Layers, MessageSquareText, Search, Settings as Settings
 import type { LucideIcon } from "lucide-react";
 import { useAppStore } from "@/store/app.store";
 import { useT } from "@/lib/useT";
-import { can, useAuthStore } from "@/lib/auth";
+import { can, isDemoSession, useAuthStore } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { cn } from "@/lib/cn";
 import { ALL_NAV_ITEMS, NAV_GROUPS } from "@/lib/navigation";
@@ -60,7 +60,7 @@ export function CommandPalette() {
 
   const all = useMemo<Item[]>(() => {
     const groupOf = new Map(NAV_GROUPS.flatMap((g) => g.items.map((it) => [it.id, t(g.labelKey)] as const)));
-    const pages: Item[] = ALL_NAV_ITEMS.filter((it) => can(user, ...it.perms)).map((it) => ({
+    const pages: Item[] = ALL_NAV_ITEMS.filter((it) => can(user, ...it.perms) && !(it.hideInDemo && isDemoSession(user))).map((it) => ({
       id: it.href,
       group: "Pages",
       title: it.floorCode ? `${it.floorCode} · ${t(it.labelKey)}` : t(it.labelKey),

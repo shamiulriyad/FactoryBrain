@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Lock, KeyRound } from "lucide-react";
-import { can, useAuthStore } from "@/lib/auth";
+import { can, isDemoSession, useAuthStore } from "@/lib/auth";
 import { RoleBadges } from "@/components/ui/Badge";
 
 /**
@@ -48,9 +48,11 @@ export function AccessDenied({ required, what }: { required?: string[]; what?: s
           <Link href="/app" className="inline-flex h-9 items-center px-3.5 rounded-[var(--radius-control)] border border-[var(--btn-secondary-border)] bg-[var(--btn-secondary-bg)] text-body text-fg-primary hover:bg-[var(--btn-secondary-bg-hover)]">
             Go to my home page
           </Link>
-          <Link href="/app/account" className="inline-flex h-9 items-center gap-1.5 px-3.5 rounded-[var(--radius-control)] text-body text-fg-secondary hover:text-fg-primary">
-            <KeyRound size={14} aria-hidden /> My access
-          </Link>
+          {!isDemoSession(user) && (
+            <Link href="/app/account" className="inline-flex h-9 items-center gap-1.5 px-3.5 rounded-[var(--radius-control)] text-body text-fg-secondary hover:text-fg-primary">
+              <KeyRound size={14} aria-hidden /> My access
+            </Link>
+          )}
         </div>
       </div>
     </div>

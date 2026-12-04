@@ -13,8 +13,8 @@ import { useAppStore } from "@/store/app.store";
 import { useBusinessStore } from "@/store/business.store";
 import { useMounted } from "@/lib/persist";
 import { Tour } from "@/components/tour/Tour";
-import { can, refreshSession, useAuthStore, type SessionUser } from "@/lib/auth";
-import { currentNavItem, ALL_NAV_ITEMS } from "@/lib/navigation";
+import { can, isDemoSession, refreshSession, useAuthStore, type SessionUser } from "@/lib/auth";
+import { currentNavItem, menuFor, ALL_NAV_ITEMS } from "@/lib/navigation";
 import { AccessDenied } from "@/components/auth/RequireRole";
 import { useT } from "@/lib/useT";
 
@@ -86,6 +86,12 @@ function Inner({ children }: { children: React.ReactNode }) {
     if (authStatus === "authenticated" && !mustChange && pathname === "/app" && home !== "/app") router.replace(home);
   }, [authStatus, mustChange, pathname, home, router]);
 
+  // Demo visitors share one identity per role: pages such as Profile & account don't apply.
+  const demoHidden = isDemoSession(user) && !!currentNavItem(pathname)?.hideInDemo;
+  useEffect(() => {
+    if (authStatus === "authenticated" && demoHidden) router.replace(home);
+  }, [authStatus, demoHidden, home, router]);
+
   if (authStatus !== "authenticated") {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-canvas" role="status" aria-live="polite">
@@ -119,18 +125,25 @@ function Inner({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The first page the user may open: overview, else their own profile, else account settings. */
+/**
+ * The first page the user may open: overview, else their own profile, else the
+ * first page of their menu (a Doctor starts on the medical dashboard), else
+ * account settings (Help in the demo, which has no account page).
+ */
 function homeFor(user: SessionUser | null): string {
   const overview = ALL_NAV_ITEMS.find((i) => i.href === "/app");
   if (overview && can(user, ...overview.perms)) return "/app";
   if (can(user, "self.view")) return "/app/me";
-  return "/app/account";
+  const first = menuFor(user, (it) => can(user, ...it.perms))[0]?.items[0];
+  if (first) return first.href;
+  return isDemoSession(user) ? "/app/help" : "/app/account";
 }
 
 /** Shows Access denied instead of a page whose nav entry the user can't open (deep links included). */
 function PageGate({ user, pathname, children }: { user: SessionUser | null; pathname: string | null; children: React.ReactNode }) {
   const item = currentNavItem(pathname);
   if (pathname === "/app" && homeFor(user) !== "/app") return null; // redirecting
+  if (item?.hideInDemo && isDemoSession(user)) return null; // redirecting home
   if (item && item.perms.length > 0 && !user?.mustChangePassword && !can(user, ...item.perms))
     return <AccessDenied required={item.perms} />;
   return <>{children}</>;

@@ -1012,8 +1012,22 @@
   /* Marked text that still needs confirmation by the company or its lawyers. */
   .site-tbc { background: rgb(245 158 11 / 0.14); border-bottom: 1px dashed rgb(var(--brand-warning-ink)); color: rgb(var(--brand-warning-ink)); padding: 0 0.2rem; font-weight: 500; }
 
-  /* Homepage hero: deep navy with an emerald light from above and a marigold
-     warmth from the side, so all three brand colours meet in one place. */
+  /* Homepage hero: product screens on a tilted 3D stage (lg and up; flat below). */
+  @media (min-width: 1024px) {
+    .site-stage { perspective: 2400px; }
+    .site-tilt { transform-style: preserve-3d; transform: rotateX(12deg) rotateY(-20deg) rotateZ(3deg); }
+    .site-layer-back { transform: translate3d(0, 0, -170px); }
+    .site-layer-front { transform: translate3d(0, 0, 0); }
+    .site-layer-card { transform: translate3d(0, 0, 130px); }
+    .site-layer-card-near { transform: translate3d(0, 0, 150px); }
+  }
+  @media (prefers-reduced-motion: no-preference) and (min-width: 1024px) {
+    .site-tilt { transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+    .site-stage:hover .site-tilt { transform: rotateX(7deg) rotateY(-12deg) rotateZ(2deg); }
+  }
+
+  /* Alternative hero (components/site/HeroModern.tsx, not in use): deep navy with
+     an emerald light from above and a marigold warmth from the side. */
   .site-hero-dark {
     background:
       radial-gradient(56rem 30rem at 50% -6%, rgb(var(--brand-emerald) / 0.34), transparent 64%),

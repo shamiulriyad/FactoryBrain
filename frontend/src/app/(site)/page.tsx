@@ -11,7 +11,6 @@ import {
   Landmark,
   Lock,
   MonitorSmartphone,
-  PlayCircle,
   ScrollText,
   ShieldCheck,
   Users2,
@@ -115,48 +114,43 @@ export default async function HomePage() {
   return (
     <>
       {/* 1 · Hero */}
-      <section aria-labelledby="hero-title" className="site-hero-dark relative isolate overflow-hidden text-white">
-        <div aria-hidden className="site-hero-grid pointer-events-none absolute inset-0" />
-        <div aria-hidden className="site-weave pointer-events-none absolute inset-0 opacity-25" />
-        <Container wide className="relative pb-16 pt-14 md:pb-24 md:pt-20">
-          <div className="site-rise mx-auto max-w-[60rem] text-center">
-            <Link
-              href="/product/medical-centre"
-              className="group inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] py-1 pl-1 pr-3.5 text-[0.86rem] text-white/80 backdrop-blur transition-colors hover:border-white/30 hover:text-white"
-            >
-              <span className="rounded-full bg-brand-marigold-on-dark px-2.5 py-0.5 font-plexmono text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-brand-navy-deep">New</span>
-              Medical centre &amp; worker health
-              <ArrowRight size={14} aria-hidden className="transition-transform group-hover:translate-x-0.5" />
-            </Link>
-            <h1 id="hero-title" className="mt-7 font-heading text-[2.7rem] font-semibold leading-[1.03] tracking-[-0.035em] sm:text-[3.6rem] lg:text-[4.4rem]">
-              One operating system for the whole <span className="site-hero-accent">garment floor.</span>
-            </h1>
-            <p className="mx-auto mt-6 max-w-[44rem] text-[1.08rem] leading-[1.7] text-[rgb(var(--brand-body-on-dark))] md:text-[1.2rem]">
-              Production, quality, merchandising, LC and bank documents, compliance, purchasing, attendance and the medical
-              centre in one system, with the factory inbox and AI working alongside the people who decide.
+      <section aria-labelledby="hero-title" className="site-hero relative overflow-hidden border-b border-brand-border">
+        <div aria-hidden className="site-grid pointer-events-none absolute inset-0" />
+        <Container wide className="relative grid items-center gap-16 pb-20 pt-16 md:pt-24 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-12 lg:pb-28">
+          <div className="site-rise">
+            <p className="inline-flex items-center gap-2 rounded-full border border-brand-emerald/25 bg-white/80 px-3 py-1 font-plexmono text-[0.72rem] uppercase tracking-[0.14em] text-brand-emerald-ink">
+              <span aria-hidden className="size-1.5 rounded-full bg-brand-emerald" />
+              Built for Bangladesh&apos;s garment factories
             </p>
-            <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-              <ButtonLink href="/demo" size="lg" variant="accent" arrow>
+            <h1 id="hero-title" className="mt-5 font-heading text-[2.6rem] font-semibold leading-[1.04] tracking-[-0.03em] text-brand-text sm:text-[3.3rem] xl:text-[3.9rem]">
+              One operating system for the whole <span className="text-brand-emerald-ink">garment floor.</span>
+            </h1>
+            <p className="mt-6 max-w-[34rem] text-[1.08rem] leading-[1.7] text-brand-body md:text-[1.18rem]">
+              Production, quality, merchandising, LC and bank documents, compliance, purchasing, attendance, the medical
+              centre and approvals in one system, with the factory inbox and AI working alongside the people who decide.
+            </p>
+            <div className="mt-9 flex flex-wrap items-center gap-3">
+              <ButtonLink href="/demo" size="lg" arrow>
                 Request a demo
               </ButtonLink>
-              <ButtonLink href={EXPLORE_DEMO_URL} size="lg" variant="onDark">
-                Explore the live demo
-              </ButtonLink>
-              <Link href="#demo-video" className="inline-flex min-h-12 items-center gap-2 px-3 text-[1rem] font-medium text-white/80 transition-colors hover:text-white">
-                <PlayCircle size={20} aria-hidden className="text-brand-marigold-on-dark" />
+              <ButtonLink href="#demo-video" size="lg" variant="secondary">
                 Watch the demo
-              </Link>
+              </ButtonLink>
+              <ButtonLink href={EXPLORE_DEMO_URL} variant="link" arrow className="px-2">
+                Explore demo
+              </ButtonLink>
             </div>
-            <ul className="mx-auto mt-10 flex max-w-[48rem] flex-wrap justify-center gap-x-7 gap-y-3 text-[0.9rem] text-[rgb(var(--brand-muted-on-dark))]">
-              {[`${PLATFORM.roles} roles`, `${PLATFORM.documentTypes} factory documents`, "Every decision audited", "Built for Bangladesh"].map((t) => (
+            <ul className="mt-10 flex max-w-[36rem] flex-wrap gap-x-6 gap-y-3 border-t border-brand-border pt-6 text-[0.9rem] text-brand-body">
+              {[`${PLATFORM.roles} roles`, `${PLATFORM.documentTypes} factory documents`, "Every decision audited", "Runs in a browser"].map((t) => (
                 <li key={t} className="inline-flex items-center gap-2 whitespace-nowrap">
-                  <BadgeCheck size={16} aria-hidden className="shrink-0 text-[rgb(var(--brand-emerald-on-dark))]" />
+                  <BadgeCheck size={16} aria-hidden className="shrink-0 text-brand-emerald" />
                   {t}
                 </li>
               ))}
             </ul>
           </div>
-          <div className="site-rise site-rise-2 mt-14 md:mt-20">
+          <div className="site-rise site-rise-2 relative lg:pl-4 xl:pl-8">
+            <div aria-hidden className="absolute -inset-8 -z-0 rounded-[2.5rem] bg-gradient-to-br from-brand-emerald-light/70 via-white/0 to-brand-marigold-light/80 blur-2xl" />
             <HeroProduct />
           </div>
         </Container>

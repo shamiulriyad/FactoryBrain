@@ -180,8 +180,12 @@ services:
     rootDir: frontend
     # Lint is run separately; a lint crash must not block a deploy.
     buildCommand: npm ci && npx next build --no-lint
-    startCommand: npx next start      # next start listens on $PORT
-    healthCheckPath: /
+    # next start listens on $PORT. The heap cap keeps Node inside the free
+    # plan's 512 MB (it frees memory sooner instead of being killed); it is
+    # set here, not in NODE_OPTIONS, so the build keeps its full memory.
+    startCommand: node --max-old-space-size=384 node_modules/next/dist/bin/next start
+    # A tiny route that answers without rendering a page or calling the API.
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
         value: "22"

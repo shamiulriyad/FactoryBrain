@@ -21,6 +21,9 @@ const nextConfig = {
   // NEXT_DIST_DIR lets the e2e harness build into its own (git-ignored)
   // folder instead of overwriting the .next a running `next start` serves.
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // The app is self-contained in frontend/. Without this, Next 15.5 sees the
+  // empty package-lock.json at the repo root and traces files from there.
+  outputFileTracingRoot: path.dirname(fileURLToPath(import.meta.url)),
   experimental: {
     optimizePackageImports: ["lucide-react", "recharts"]
   },

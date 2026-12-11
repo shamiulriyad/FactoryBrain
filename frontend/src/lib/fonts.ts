@@ -1,12 +1,18 @@
-import { Big_Shoulders_Display, IBM_Plex_Mono, IBM_Plex_Sans, Outfit } from "next/font/google";
+import { Big_Shoulders, IBM_Plex_Mono, IBM_Plex_Sans, Outfit } from "next/font/google";
 
 /**
  * BunonBrain typefaces, shared by the marketing homepage and the app
  * sidebar so each font file is downloaded once.
+ *
+ * Google Fonts merged "Big Shoulders Display" and "Big Shoulders Text" into
+ * one family, "Big Shoulders", with an optical-size (opsz) axis. Loading that
+ * axis lets the browser pick the condensed Display cut for large headlines
+ * and the Text cut for small labels (font-optical-sizing: auto). The opsz
+ * axis needs the variable weight range, so no `weight` list here.
  */
-export const displayFont = Big_Shoulders_Display({
+export const displayFont = Big_Shoulders({
   subsets: ["latin"],
-  weight: ["700", "800"],
+  axes: ["opsz"],
   variable: "--font-display",
   // The homepage headline is the LCP element. "optional" paints it once: in
   // Big Shoulders if the font is already there (preloaded / cached),
@@ -21,11 +27,14 @@ export const displayFont = Big_Shoulders_Display({
  * floor codes always end up in Big Shoulders (cached after the first visit),
  * instead of staying in a stand-in like the homepage's "optional" headline.
  */
-export const displayFontApp = Big_Shoulders_Display({
+export const displayFontApp = Big_Shoulders({
   subsets: ["latin"],
-  weight: ["700", "800"],
+  axes: ["opsz"],
   variable: "--font-display",
   display: "swap",
+  // Next has no fallback metrics for the merged "Big Shoulders" family yet.
+  adjustFontFallback: false,
+  fallback: ["Impact", "sans-serif-condensed", "Arial Narrow", "sans-serif"],
 });
 
 export const plexSans = IBM_Plex_Sans({

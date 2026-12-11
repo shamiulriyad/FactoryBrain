@@ -1,25 +1,36 @@
-# Render Blueprint for BunonBrain — FREE plan. Step-by-step guide: DEPLOY_RENDER.md
+# Render Blueprint for BunonBrain. Step-by-step guide: DEPLOY_RENDER.md
 #
-#   bunonbrain-web  Next.js frontend         free  https://bunonbrain-web.onrender.com
-#   bunonbrain-api  .NET 10 API (Docker)     free  https://factorybrain-akvk.onrender.com (live service name: factorybrain)
-#   bunonbrain-rag  Python PDF RAG (Docker)  free  https://bunonbrain-rag.onrender.com (every route but /health needs PYRAG_API_KEY)
-#   The interactive demo (/explore-demo) runs inside the API and website above, on its
+#   bunonbrain-api  .NET 10 API (Docker)     starter + 1 GB disk, always on   https://bunonbrain-api.onrender.com
+#   bunonbrain-rag  Python PDF RAG (Docker)  free, sleeps when idle           https://bunonbrain-rag.onrender.com
+#                   (every route but /health needs PYRAG_API_KEY)
+#   The website is NOT on Render: it runs on Vercel (https://factory-brain-psi.vercel.app,
+#   root directory frontend/) and forwards /api/* and /hubs/* to the API above
+#   (Vercel env NEXT_PUBLIC_API_URL and DOTNET_API_URL = the API URL; redeploy
+#   without build cache after changing them).
+#   The interactive demo (/explore-demo) runs inside the API and website, on its
 #   OWN database (DEMO_BUNONBRAIN_DB, never the production one). See DEMO.md.
 #
 # Not on Render: the database (Supabase), the vector store (Qdrant Cloud) and the
 # computer-vision service (a PC inside the factory, next to the cameras).
 #
-# Free plan limits (see DEPLOY_RENDER.md, section 1):
-#   - each service sleeps after 15 idle minutes and takes ~1 minute to wake;
-#   - no disk: uploaded files (QC images, documents, photos) are lost whenever
-#     the API sleeps, restarts or redeploys; everything in the database stays;
-#   - free services can't receive private-network traffic, so they call each
-#     other over their public https URLs;
-#   - 750 free instance hours per month for the whole workspace.
+# Plans:
+#   - API on Starter ($7/month + $0.25 for the disk): never sleeps, and uploaded
+#     files (QC images, documents, photos, medical files) live on the disk at
+#     /app/App_Data, so they survive restarts and deploys. With a disk, every
+#     deploy has ~1-2 minutes of downtime, hence the build filter.
+#   - RAG on Free: sleeps after 15 idle minutes and takes ~1 minute to wake (the
+#     API waits up to PYRAG_TIMEOUT_SECONDS). Set plan: starter to keep it awake.
+#   - free services can't receive private-network traffic, so the services call
+#     each other over their public https URLs.
+#
+# Creating the Blueprint again: delete the old services first. A Blueprint takes
+# over an existing service with the same name instead of creating a new one, and
+# two APIs on the same Supabase database exceed its 15-client session pooler.
 #
 # If Render adds a suffix to a service name (bunonbrain-api-ab12.onrender.com),
-# fix the URLs below in the dashboard. Every "sync: false" value is asked for
-# when the Blueprint is created. Secrets are never written in this file.
+# fix the URLs in the dashboard (API: PYRAG_SERVICE_URL; Vercel: the API URL).
+# Every "sync: false" value is asked for when the Blueprint is created. Secrets
+# are never written in this file.
 #
 # Singapore is the closest Render region to Supabase ap-south-1 (Mumbai).
 
@@ -29,10 +40,15 @@ services:
     name: bunonbrain-api
     runtime: docker
     region: singapore
-    plan: free
+    plan: starter            # always on; free sleeps after 15 idle minutes
     dockerContext: .
     dockerfilePath: ./BunonBrain.Backend/BunonBrain.Api/Dockerfile
     healthCheckPath: /health
+    # Every file store defaults to a folder under /app/App_Data.
+    disk:
+      name: app-data
+      mountPath: /app/App_Data
+      sizeGB: 1
     buildFilter:
       paths:
         - BunonBrain.Backend/**
@@ -70,10 +86,12 @@ services:
         value: "true"
       - key: LOGIN_RATE_LIMIT_PER_MINUTE
         value: "30"
-      - key: CORS_ORIGINS          # e.g. https://bunonbrain-web.onrender.com
-        sync: false
-      - key: PUBLIC_APP_URL        # same frontend URL, used in password-reset emails
-        sync: false
+      # The website's public URL (Vercel). Its server proxies /api/*, so browsers
+      # call the API same-origin; CORS only matters for direct calls.
+      - key: CORS_ORIGINS
+        value: https://factory-brain-psi.vercel.app
+      - key: PUBLIC_APP_URL        # same URL, used in password-reset emails
+        value: https://factory-brain-psi.vercel.app
 
       # LLM for the API's own AI features, including QC defect detection (vision).
       # A provider saved later under Settings → AI (stored in the database)
@@ -132,12 +150,6 @@ services:
         value: Asia/Dhaka
       - key: SIMULATOR_ENABLED
         value: "false"
-      # ▼▼▼ SET BY HAND in the Render dashboard → service "factorybrain" (the live API)
-      # ▼▼▼ → Environment. This Blueprint names the service "bunonbrain-api", so values
-      # ▼▼▼ written here don't reach the live service by themselves (set there 2026-12-03):
-      #       DOCUMENT_AUTOMATION_ENABLED = true
-      #       INBOX_POLLING_ENABLED       = true
-      #       INBOX_POLL_MINUTES          = 5
       # Every 30 min: drafts the scheduled documents of the last complete period,
       # reports missing daily documents and reminds overdue reviewers (DOCUMENTS.md §5).
       # It never submits or approves anything.
@@ -170,36 +182,6 @@ services:
         value: Asia/Dhaka
       - key: DEMO_ADMIN_KEY            # operator key for /api/demo/admin/*
         generateValue: true
-
-  # ───────────────────────────── Next.js frontend ─────────────────────────────
-  - type: web
-    name: bunonbrain-web
-    runtime: node
-    region: singapore
-    plan: free
-    rootDir: frontend
-    # Lint is run separately; a lint crash must not block a deploy.
-    buildCommand: npm ci && npx next build --no-lint
-    # next start listens on $PORT. The heap cap keeps Node inside the free
-    # plan's 512 MB (it frees memory sooner instead of being killed); it is
-    # set here, not in NODE_OPTIONS, so the build keeps its full memory.
-    startCommand: node --max-old-space-size=384 node_modules/next/dist/bin/next start
-    # A tiny route that answers without rendering a page or calling the API.
-    healthCheckPath: /healthz
-    envVars:
-      - key: NODE_VERSION
-        value: "22"
-      - key: NEXT_TELEMETRY_DISABLED
-        value: "1"
-      - key: NEXT_PUBLIC_SHOW_ARCHITECTURE
-        value: "false"
-      # /api/* and /hubs/* are proxied server-side to the API. Read at BUILD
-      # time (rewrites are baked in): after changing them use
-      # Manual Deploy → Clear build cache & deploy.
-      - key: NEXT_PUBLIC_API_URL
-        value: https://factorybrain-akvk.onrender.com
-      - key: DOTNET_API_URL
-        value: https://factorybrain-akvk.onrender.com
 
   # ───────────────────────────── Python PDF RAG ─────────────────────────────
   - type: web

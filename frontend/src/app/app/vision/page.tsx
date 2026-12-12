@@ -27,12 +27,11 @@ import { useResource, announceDataChanged } from "@/lib/useResource";
 import { errorMessage, isApiError } from "@/lib/api";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
-import { SAFE_TOKEN, STAGE_LABEL, formatBytes, sniffImageType, validateImageFile } from "@/lib/qcInspection";
+import { GARMENT_TYPES, SAFE_TOKEN, STAGE_LABEL, formatBytes, sniffImageType, validateImageFile } from "@/lib/qcInspection";
 import { createInspection } from "@/services/qc.api";
 import { useMyFactories } from "@/components/workers/shared";
 import { QC_STAGES, type LineBoard, type QcCategory, type QcStage, type QcVisionStatus } from "@/services/contracts";
 
-const PRODUCT_SUGGESTIONS = ["T-shirt", "Polo shirt", "Shirt", "Trousers", "Denim jeans", "Hoodie", "Jacket", "Dress", "Knit fabric", "Woven fabric"];
 
 type Errors = Partial<Record<"image" | "productType" | "stage" | "lineId" | "factoryId" | "productionOrder" | "notes" | "categoryCodes" | "form", string>>;
 
@@ -105,7 +104,8 @@ export default function VisionInspectPage() {
   /** The production context checks shared by the upload and the live camera. */
   function validateContext(): Errors {
     const e: Errors = {};
-    if (!productType.trim()) e.productType = "Enter the product type.";
+    // Empty is fine: the vision model identifies the garment (shirt, trousers, …).
+    if (!productType.trim()) { /* auto */ }
     else if (productType.trim().length > 64 || !SAFE_TOKEN.test(productType.trim())) e.productType = "Use up to 64 letters, digits, spaces and - _ . / #.";
     if (lineId.trim() && (lineId.trim().length > 32 || !SAFE_TOKEN.test(lineId.trim()))) e.lineId = "Use up to 32 letters, digits and - _ . / #.";
     if (productionOrder.trim() && (productionOrder.trim().length > 64 || !SAFE_TOKEN.test(productionOrder.trim())))
@@ -242,12 +242,13 @@ export default function VisionInspectPage() {
 
         <Panel title="Production context">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Product type" error={errors.productType}>
+            <Field label="Product type (optional)" error={errors.productType}
+              hint="Leave empty: the AI identifies the garment itself (shirt, trousers, jeans, …). Type it only to override.">
               {(p) => (
                 <>
                   <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} list="qc-products" value={productType}
-                    onChange={(e) => { setProductType(e.target.value); changed(); }} disabled={!operator || busy} maxLength={64} data-testid="qc-product" />
-                  <datalist id="qc-products">{PRODUCT_SUGGESTIONS.map((x) => <option key={x} value={x} />)}</datalist>
+                    onChange={(e) => { setProductType(e.target.value); changed(); }} disabled={!operator || busy} maxLength={64} placeholder="Auto — identified by the AI" data-testid="qc-product" />
+                  <datalist id="qc-products">{GARMENT_TYPES.map((x) => <option key={x} value={x} />)}</datalist>
                 </>
               )}
             </Field>

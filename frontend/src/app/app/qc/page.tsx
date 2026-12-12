@@ -26,7 +26,7 @@ import { useAuthStore, can } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { OUTCOME_LABEL, OUTCOME_TONE, STAGE_LABEL, STATUS_LABEL, STATUS_TONE, formatConfidence, isInProgress } from "@/lib/qcInspection";
+import { OUTCOME_LABEL, OUTCOME_TONE, STAGE_LABEL, STATUS_LABEL, STATUS_TONE, formatConfidence, isInProgress, productLabel } from "@/lib/qcInspection";
 import { inspectionsPath, type InspectionFilters } from "@/services/qc.api";
 import { QC_OUTCOMES, QC_STAGES, QC_STATUSES, type QcInspectionPage } from "@/services/contracts";
 
@@ -182,7 +182,7 @@ function InspectionList({ operator }: { operator: boolean }) {
                   <tr key={i.id} data-testid="qc-inspection-row" data-status={i.status}>
                     <td><Link href={`/app/qc/${i.id}`} className="font-mono text-[12px] text-accent hover:underline">{i.reference}</Link></td>
                     <td className="whitespace-nowrap">{formatDateTime(i.createdAt)}</td>
-                    <td className="text-fg-primary">{i.productType}<span className="block text-caption text-fg-tertiary">{STAGE_LABEL[i.stage]}{i.productionOrder ? ` · ${i.productionOrder}` : ""}</span></td>
+                    <td className="text-fg-primary">{productLabel(i.productType, i.status)}<span className="block text-caption text-fg-tertiary">{STAGE_LABEL[i.stage]}{i.productionOrder ? ` · ${i.productionOrder}` : ""}</span></td>
                     <td className="font-mono text-[12px]">{i.lineId ?? "—"}</td>
                     <td><Badge tone={STATUS_TONE[i.status]} title={i.failureCode ?? undefined}>{STATUS_LABEL[i.status]}</Badge></td>
                     <td className="num">{i.predictionCount}{i.maxConfidence != null && <span className="block text-caption text-fg-tertiary">max {formatConfidence(i.maxConfidence)}</span>}</td>

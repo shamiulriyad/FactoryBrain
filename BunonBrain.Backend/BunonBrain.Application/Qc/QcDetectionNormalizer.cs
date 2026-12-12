@@ -146,6 +146,38 @@ public static class QcDetectionNormalizer
         return p.Select(v => Round(Math.Clamp(v, 0, 1))).ToArray();
     }
 
+    /// <summary>
+    /// The garment the model named: <c>{"garment":{"type":"Polo shirt","confidence":0.9}}</c>
+    /// (or a plain <c>"garment_type"</c> string). Never throws: no answer or a
+    /// malformed one is (null, null) and the defects still count.
+    /// </summary>
+    public static (string? Type, double? Confidence) ParseGarment(string? content)
+    {
+        try
+        {
+            var json = StripCodeFence(content);
+            if (string.IsNullOrWhiteSpace(json)) return (null, null);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return (null, null);
+            if (root.TryGetProperty("garment", out var g))
+            {
+                if (g.ValueKind == JsonValueKind.String) return (g.GetString(), null);
+                if (g.ValueKind == JsonValueKind.Object)
+                {
+                    double? conf = g.TryGetProperty("confidence", out var c) && c.ValueKind == JsonValueKind.Number && c.GetDouble() is >= 0 and <= 1
+                        ? c.GetDouble() : null;
+                    return (String(g, "type"), conf);
+                }
+            }
+            return (String(root, "garment_type"), null);
+        }
+        catch (JsonException)
+        {
+            return (null, null);
+        }
+    }
+
     public static string? NormalizeSeverity(string? raw) =>
         QcWire.TryParseSeverity(raw, out var s) ? QcWire.Severity(s) : null;
 

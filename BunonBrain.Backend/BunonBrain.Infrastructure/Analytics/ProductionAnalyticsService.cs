@@ -36,18 +36,33 @@ public sealed class ProductionAnalyticsService : IProductionAnalytics
         return AccessResult<ProductionAnalyticsDto>.Ok(await BuildAsync(ctx, ct));
     }
 
-    internal async Task<ProductionAnalyticsDto> BuildAsync(AnalyticsContext ctx, CancellationToken ct)
+    /// <param name="summary">
+    /// Only the totals, per-line output, plan comparison and counter quality (what the
+    /// factory overview shows): the other breakdowns, their names and the hourly trend
+    /// are left empty. Every figure that is returned is the same as in the full build.
+    /// </param>
+    /// <param name="scopeLines">The lines from <see cref="ScopeLinesAsync"/> when the caller already has them.</param>
+    internal async Task<ProductionAnalyticsDto> BuildAsync(AnalyticsContext ctx, CancellationToken ct, bool summary = false,
+        IReadOnlyCollection<string>? scopeLines = null)
     {
         var all = ctx.Counts();
         var counted = all.Where(e => e.Pieces > 0);
-        var byFactory = await counted.GroupBy(e => e.FactoryId).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byDept = await counted.Where(e => e.DepartmentId != null).GroupBy(e => e.DepartmentId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byFloor = await counted.Where(e => e.FloorId != null).GroupBy(e => e.FloorId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byLine = await counted.GroupBy(e => e.LineId).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byWs = await counted.Where(e => e.WorkstationId != null).GroupBy(e => e.WorkstationId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byMachine = await counted.Where(e => e.MachineId != null).GroupBy(e => e.MachineId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byShift = await counted.GroupBy(e => e.ShiftCode).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byDay = await counted.GroupBy(e => e.ProductionDate).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
+        async Task<List<(TK Key, long N)>> Sums<TK>(Func<Task<List<(TK Key, long N)>>> query) => summary ? new List<(TK Key, long N)>() : await query();
+        var byFactory = await Sums(async () => (await counted.GroupBy(e => e.FactoryId).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+            .Select(x => (x.Key, x.N)).ToList());
+        var byDept = await Sums(async () => (await counted.Where(e => e.DepartmentId != null).GroupBy(e => e.DepartmentId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+            .Select(x => (x.Key, x.N)).ToList());
+        var byFloor = await Sums(async () => (await counted.Where(e => e.FloorId != null).GroupBy(e => e.FloorId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+            .Select(x => (x.Key, x.N)).ToList());
+        var byLine = (await counted.GroupBy(e => e.LineId).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct)).Select(x => (x.Key, x.N)).ToList();
+        var byWs = await Sums(async () => (await counted.Where(e => e.WorkstationId != null).GroupBy(e => e.WorkstationId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+            .Select(x => (x.Key, x.N)).ToList());
+        var byMachine = await Sums(async () => (await counted.Where(e => e.MachineId != null).GroupBy(e => e.MachineId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+            .Select(x => (x.Key, x.N)).ToList());
+        var byShift = await Sums(async () => (await counted.GroupBy(e => e.ShiftCode).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+            .Select(x => (x.Key, x.N)).ToList());
+        var byDay = await Sums(async () => (await counted.GroupBy(e => e.ProductionDate).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+            .Select(x => (x.Key, x.N)).ToList());
         var statuses = await all.GroupBy(e => e.Status).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
         var corrections = await ctx.Corrections().ToListAsync(ct);
 
@@ -69,21 +84,27 @@ public sealed class ProductionAnalyticsService : IProductionAnalytics
         var days = Merge(byDay.Select(x => (x.Key, x.N)), corrections.Select(x => (x.ProductionDate, (long)x.PiecesDelta)));
         var factories = Merge(byFactory.Select(x => (x.Key, x.N)), corrections.Select(x => (x.FactoryId, (long)x.PiecesDelta)));
 
-        // Names.
-        var lineNames = await ctx.LineNamesAsync(lines.Keys, ct);
+        // Names (labels only; the summary build has no breakdowns to label).
+        var lineNames = summary ? new Dictionary<string, string>() : await ctx.LineNamesAsync(lines.Keys, ct);
         var deptIds = byDept.Select(x => x.Key).ToList();
-        var deptNames = await _db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+        var deptNames = deptIds.Count == 0 ? new Dictionary<Guid, string>()
+            : await _db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         var floorIds = byFloor.Select(x => x.Key).ToList();
-        var floorNames = await _db.ProductionFloors.AsNoTracking().Where(d => floorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
-        var wsIds = wss.Keys.ToList();
-        var wsNames = await _db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Code, ct);
-        var mIds = machines.Keys.ToList();
-        var mNames = await _db.Machines.AsNoTracking().Where(m => mIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Code, ct);
-        var fIds = factories.Keys.ToList();
-        var fNames = await _db.Factories.AsNoTracking().Where(f => fIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct);
-        var shiftCodes = shifts.Keys.Where(k => k != "").ToList();
-        var shiftNames = await _db.Shifts.AsNoTracking().Where(s => shiftCodes.Contains(s.Code) && (ctx.Filter.FactoryId == null || s.FactoryId == ctx.Filter.FactoryId))
-            .Select(s => new { s.Code, s.Name }).ToListAsync(ct);
+        var floorNames = floorIds.Count == 0 ? new Dictionary<Guid, string>()
+            : await _db.ProductionFloors.AsNoTracking().Where(d => floorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+        var wsIds = summary ? new List<Guid>() : wss.Keys.ToList();
+        var wsNames = wsIds.Count == 0 ? new Dictionary<Guid, string>()
+            : await _db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Code, ct);
+        var mIds = summary ? new List<Guid>() : machines.Keys.ToList();
+        var mNames = mIds.Count == 0 ? new Dictionary<Guid, string>()
+            : await _db.Machines.AsNoTracking().Where(m => mIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Code, ct);
+        var fIds = summary ? new List<Guid>() : factories.Keys.ToList();
+        var fNames = fIds.Count == 0 ? new Dictionary<Guid, string>()
+            : await _db.Factories.AsNoTracking().Where(f => fIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct);
+        var shiftCodes = summary ? new List<string>() : shifts.Keys.Where(k => k != "").ToList();
+        var shiftNames = shiftCodes.Count == 0 ? new List<(string Code, string? Name)>()
+            : (await _db.Shifts.AsNoTracking().Where(s => shiftCodes.Contains(s.Code) && (ctx.Filter.FactoryId == null || s.FactoryId == ctx.Filter.FactoryId))
+                .Select(s => new { s.Code, s.Name }).ToListAsync(ct)).Select(s => (Code: s.Code, Name: (string?)s.Name)).ToList();
 
         AnalyticsGroup G(string key, string label, long n) => new(key, label, n, AnalyticsMath.Pct(n, total), hours >= 1d / 60 ? Math.Round(n / hours, 1) : null);
         IReadOnlyList<AnalyticsGroup> Groups<TK>(Dictionary<TK, long> d, Func<TK, string> key, Func<TK, string> label) where TK : notnull =>
@@ -100,10 +121,9 @@ public sealed class ProductionAnalyticsService : IProductionAnalytics
             : ctx.EventSource is not null ? "Clear the event source filter to compare with plans." : null;
         if (planNote is null)
         {
-            var scopeLines = await ScopeLinesAsync(ctx, ct);
-            var targets = await new PlanTargets(_db, _options).ForLinesAsync(scopeLines, ctx.Period, ctx.Now, ct);
+            var targets = await new PlanTargets(_db, _options).ForLinesAsync(scopeLines ?? await ScopeLinesAsync(ctx, ct), ctx.Period, ctx.Now, ct);
             plannedByDay = new Dictionary<DateOnly, double>();
-            var names = await ctx.LineNamesAsync(targets.Keys, ct);
+            var names = summary ? new Dictionary<string, string>() : await ctx.LineNamesAsync(targets.Keys, ct);
             foreach (var t in targets.Values.OrderBy(x => x.LineId))
             {
                 var actual = lines.GetValueOrDefault(t.LineId);
@@ -118,7 +138,7 @@ public sealed class ProductionAnalyticsService : IProductionAnalytics
 
         // Hourly (short ranges; rows are bucketed here) and daily trends.
         var hourly = new List<TrendPoint>();
-        if (ctx.Period.Days <= MaxHourlyDays)
+        if (!summary && ctx.Period.Days <= MaxHourlyDays)
         {
             var points = await counted.Select(e => new { e.OccurredAt, e.Pieces }).ToListAsync(ct);
             var buckets = new SortedDictionary<DateTimeOffset, long>();
@@ -164,7 +184,7 @@ public sealed class ProductionAnalyticsService : IProductionAnalytics
             }).ToList(),
             Groups(wss, k => k.ToString(), k => wsNames.GetValueOrDefault(k, "?")),
             Groups(machines, k => k.ToString(), k => mNames.GetValueOrDefault(k, "?")),
-            shifts.OrderBy(x => x.Key).Select(x => G(x.Key, x.Key == "" ? "Outside shifts" : shiftNames.FirstOrDefault(s => s.Code == x.Key)?.Name ?? x.Key, x.Value)).ToList(),
+            shifts.OrderBy(x => x.Key).Select(x => G(x.Key, x.Key == "" ? "Outside shifts" : shiftNames.FirstOrDefault(s => s.Code == x.Key).Name ?? x.Key, x.Value)).ToList(),
             hourly, daily, planRows, quality, warnings);
     }
 

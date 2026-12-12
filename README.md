@@ -367,19 +367,20 @@ baked into the image.
 
 | | URL |
 |---|---|
-| Website | https://bunonbrain-web.onrender.com |
-| API | https://factorybrain-akvk.onrender.com (`GET /health`) |
+| Website | https://bunonbrain.vercel.app |
+| API | https://bunonbrain-api-8792.onrender.com (`GET /health`) |
+| PDF RAG | https://bunonbrain-rag.onrender.com (`GET /health`) |
 
-- Hosted on **Render** (free plan, Singapore) with the database on **Supabase**; the services are
-  described in [`render.yaml`](render.yaml). Render builds `main` automatically: a merged pull
-  request goes live a few minutes later, and the API applies pending database migrations when it
-  starts.
-- The live API service is named `factorybrain` while the Blueprint calls it `bunonbrain-api`, so
-  values in `render.yaml` don't reach it by themselves. Set these in the Render dashboard →
-  `factorybrain` → Environment: `DOCUMENT_AUTOMATION_ENABLED=true`, `INBOX_POLLING_ENABLED=true`,
-  `INBOX_POLL_MINUTES=5`, and keep `AI_SETTINGS_ENCRYPTION_KEY` set.
-- Free plan: a service sleeps after 15 idle minutes and wakes on the next request (about a minute);
-  while the API sleeps, the document automation and mailbox reading pause.
+- The **website** runs on **Vercel** (root directory `frontend/`) and forwards `/api/*` and
+  `/hubs/*` to the API. Its `NEXT_PUBLIC_API_URL` and `DOTNET_API_URL` are built in, so after
+  changing them redeploy without the build cache.
+- The **API** and the **RAG service** run on **Render** in Singapore, with the database on
+  **Supabase**; they are described in [`render.yaml`](render.yaml). The API is on the Starter plan
+  (always on) with a 1 GB disk at `/app/App_Data` for uploaded files. The RAG service is on the
+  free plan: it sleeps after 15 idle minutes and wakes on the next question (about a minute).
+- Both build `main` automatically: a merged pull request goes live a few minutes later, and the
+  API applies pending database migrations when it starts. Keep `AI_SETTINGS_ENCRYPTION_KEY` the
+  same: AI keys and mailbox passwords stored in the database are encrypted with it.
 
 ---
 

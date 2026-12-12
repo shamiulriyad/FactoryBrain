@@ -1,9 +1,9 @@
 # Render Blueprint for BunonBrain. Step-by-step guide: DEPLOY_RENDER.md
 #
-#   bunonbrain-api  .NET 10 API (Docker)     starter + 1 GB disk, always on   https://bunonbrain-api.onrender.com
+#   bunonbrain-api  .NET 10 API (Docker)     starter + 1 GB disk, always on   https://bunonbrain-api-8792.onrender.com
 #   bunonbrain-rag  Python PDF RAG (Docker)  free, sleeps when idle           https://bunonbrain-rag.onrender.com
 #                   (every route but /health needs PYRAG_API_KEY)
-#   The website is NOT on Render: it runs on Vercel (https://factory-brain-psi.vercel.app,
+#   The website is NOT on Render: it runs on Vercel (https://bunonbrain.vercel.app,
 #   root directory frontend/) and forwards /api/* and /hubs/* to the API above
 #   (Vercel env NEXT_PUBLIC_API_URL and DOTNET_API_URL = the API URL; redeploy
 #   without build cache after changing them).
@@ -89,9 +89,9 @@ services:
       # The website's public URL (Vercel). Its server proxies /api/*, so browsers
       # call the API same-origin; CORS only matters for direct calls.
       - key: CORS_ORIGINS
-        value: https://factory-brain-psi.vercel.app
+        value: https://bunonbrain.vercel.app
       - key: PUBLIC_APP_URL        # same URL, used in password-reset emails
-        value: https://factory-brain-psi.vercel.app
+        value: https://bunonbrain.vercel.app
 
       # LLM for the API's own AI features, including QC defect detection (vision).
       # A provider saved later under Settings → AI (stored in the database)

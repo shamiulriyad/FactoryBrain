@@ -31,12 +31,13 @@ public sealed class QcInspectionProcessor : IQcInspectionProcessor
     private readonly IQcImageStore _store;
     private readonly IDefectDetectionProvider _provider;
     private readonly QcOptions _options;
+    private readonly QcDefectAlerts _alerts;
     private readonly ILogger<QcInspectionProcessor> _log;
 
     public QcInspectionProcessor(BunonBrainDbContext db, IQcImageStore store, IDefectDetectionProvider provider,
-        QcOptions options, ILogger<QcInspectionProcessor> log)
+        QcOptions options, QcDefectAlerts alerts, ILogger<QcInspectionProcessor> log)
     {
-        _db = db; _store = store; _provider = provider; _options = options; _log = log;
+        _db = db; _store = store; _provider = provider; _options = options; _alerts = alerts; _log = log;
     }
 
     public async Task<bool> ProcessNextAsync(CancellationToken ct)
@@ -141,6 +142,8 @@ public sealed class QcInspectionProcessor : IQcInspectionProcessor
         var mapped = QcDetectionNormalizer.Map(result.Defects, request.Categories, _options.MinConfidence);
         var defaults = categories.ToDictionary(c => c.Code, c => c.DefaultSeverity);
         var now = DateTime.UtcNow;
+        var names = categories.ToDictionary(c => c.Code, c => c.Name);
+        var found = new List<(QcDefectSeverity Severity, string Label)>();
         foreach (var m in mapped)
         {
             var severity = QcWire.TryParseSeverity(m.Severity, out var s) ? s
@@ -163,6 +166,8 @@ public sealed class QcInspectionProcessor : IQcInspectionProcessor
                 RecommendedAction = m.Insight?.RecommendedAction,
                 CreatedAt = now,
             });
+            found.Add((severity, m.CategoryCode is not null && names.TryGetValue(m.CategoryCode, out var name) ? name
+                : m.Insight?.DefectType ?? m.RawLabel ?? "defect"));
         }
 
         inspection.Status = QcInspectionStatus.Completed;
@@ -202,6 +207,25 @@ public sealed class QcInspectionProcessor : IQcInspectionProcessor
         {
             // The lease expired and another worker reclaimed the row; its result wins.
             _log.LogWarning("QC inspection {InspectionId}: result discarded, the row changed while analysing.", id);
+            _db.ChangeTracker.Clear();
+            return;
+        }
+
+        await AlertAsync(inspection, found, ct);
+    }
+
+    /// <summary>Major or critical defect: tell the QC officers and the line's supervisors now. Never fails the inspection.</summary>
+    private async Task AlertAsync(QcInspection inspection, IReadOnlyList<(QcDefectSeverity Severity, string Label)> found, CancellationToken ct)
+    {
+        if (!QcDefectAlert.ShouldAlert(found.Select(f => f.Severity))) return;
+        try
+        {
+            var sent = await _alerts.SendAsync(inspection, found, ct);
+            _log.LogInformation("QC inspection {InspectionId}: defect alert sent to {Count} person(s).", inspection.Id, sent);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _log.LogWarning("QC inspection {InspectionId}: defect alert not sent ({ErrorType}).", inspection.Id, ex.GetType().Name);
             _db.ChangeTracker.Clear();
         }
     }

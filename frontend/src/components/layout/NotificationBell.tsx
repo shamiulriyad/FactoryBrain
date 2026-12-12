@@ -1,7 +1,7 @@
 "use client";
 
 // The signed-in user's notifications (pending approvals, missing documents,
-// generated drafts, decisions). Only people who must act are notified, so the
+// generated drafts, decisions, QC defect alerts). Only people who must act are notified, so the
 // list stays short; it refreshes every minute while the tab is visible.
 
 import Link from "next/link";

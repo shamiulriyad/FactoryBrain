@@ -90,6 +90,49 @@ public sealed class DbQcInspectionTests
         Rag.WithDb(api, db => db.AuditLog.Where(a => a.EntityType == "qc_inspection" && a.EntityId == id)
             .OrderBy(a => a.Id).Select(a => a.Action).ToArrayAsync());
 
+    // ── Defect alert ───────────────────────────────────────────────────────
+
+    [DockerFact]
+    public async Task A_major_defect_alerts_the_qc_officers_and_the_lines_supervisor_once()
+    {
+        var (f, line) = await TestAccess.NewFactory(Api, "QA");
+        var (_, otherLine) = await TestAccess.NewFactory(Api, "QA");
+        using var officer = await TestAccess.ClientIn(Api, R.QcOfficer, f);
+        using var supervisor = await TestAccess.ClientIn(Api, R.ProductionSupervisor, f, line);
+        using var elsewhere = await TestAccess.ClientIn(Api, R.ProductionSupervisor, f, otherLine);
+        using var manager = await TestAccess.ClientIn(Api, R.FactoryManager, f);
+
+        // The scripted detector reports a major skipped stitch; a "clean" one reports nothing.
+        var hit = (await Created(officer, Form(TestImages.Png(8, 8), Unique("Alert"), line: line))).GetProperty("id").GetString()!;
+        var clean = (await Created(officer, Form(TestImages.Png(9, 9), $"{Unique("Quiet")} {DbApiFactory.ForceDetectorClean}", line: line))).GetProperty("id").GetString()!;
+        await ProcessAll(Api);
+
+        var told = await Rag.WithDb(Api, db => (from n in db.UserNotifications
+                                                join r in db.UserRoles on n.UserId equals r.UserId
+                                                where n.EntityType == "qc_inspection" && (n.EntityId == hit || n.EntityId == clean)
+                                                select new { n.UserId, n.EntityId, r.RoleId, n.Kind, n.Link, n.Title, n.FactoryId }).ToListAsync());
+        Assert.DoesNotContain(told, t => t.EntityId == clean);
+        Assert.Equal(new[] { R.ProductionSupervisor, R.QcOfficer }, told.Select(t => t.RoleId).OrderBy(r => r));
+        Assert.All(told, t =>
+        {
+            Assert.Equal("qc.defect_found", t.Kind);
+            Assert.Equal($"/app/qc/{hit}", t.Link);
+            Assert.StartsWith("Major defect found on", t.Title);
+            Assert.Equal(f, t.FactoryId);
+        });
+        var supervisorId = told.Single(t => t.RoleId == R.ProductionSupervisor).UserId;
+        Assert.True(await Rag.WithDb(Api, db => db.Set<UserProductionLineAssignment>().AnyAsync(a => a.UserId == supervisorId && a.LineId == line)));
+
+        // The bell shows it to the officer; the factory manager and the other line's supervisor see nothing.
+        using var bell = JsonDocument.Parse(await officer.GetStringAsync("/api/notifications"));
+        Assert.Contains(bell.RootElement.GetProperty("items").EnumerateArray(), n => n.GetProperty("link").GetString() == $"/app/qc/{hit}");
+        foreach (var other in new[] { manager, elsewhere })
+        {
+            using var none = JsonDocument.Parse(await other.GetStringAsync("/api/notifications"));
+            Assert.DoesNotContain(none.RootElement.GetProperty("items").EnumerateArray(), n => n.GetProperty("link").GetString() == $"/app/qc/{hit}");
+        }
+    }
+
     // ── Factory partition ──────────────────────────────────────────────────
 
     [DockerFact]

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using BunonBrain.Api.Middleware;
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Qc;
 using BunonBrain.Application.Qc;
@@ -833,5 +834,81 @@ public sealed class QcGarmentTests
         Assert.Equal(0.8, r.GarmentConfidence);
         var none = HttpDefectDetectionProvider.Parse("""{"model":"m","defects":[]}""");
         Assert.Null(none.GarmentType);
+    }
+}
+
+public sealed class QcDefectAlertTests
+{
+    private static readonly Guid Officer = Guid.NewGuid(), Supervisor = Guid.NewGuid(), OtherLineSupervisor = Guid.NewGuid(), Manager = Guid.NewGuid();
+
+    [Theory]
+    [InlineData(new[] { QcDefectSeverity.Minor }, false)]
+    [InlineData(new[] { QcDefectSeverity.Minor, QcDefectSeverity.Minor }, false)]
+    [InlineData(new QcDefectSeverity[0], false)]
+    [InlineData(new[] { QcDefectSeverity.Minor, QcDefectSeverity.Major }, true)]
+    [InlineData(new[] { QcDefectSeverity.Critical }, true)]
+    public void Only_major_or_critical_defects_alert(QcDefectSeverity[] severities, bool expected) =>
+        Assert.Equal(expected, QcDefectAlert.ShouldAlert(severities));
+
+    [Fact]
+    public void Minor_defects_compose_nothing() =>
+        Assert.Null(QcDefectAlert.Compose("QC-1", "Polo shirt", QcInspectionStage.Inline, "Line 2", new[] { (QcDefectSeverity.Minor, "Loose thread") }));
+
+    [Fact]
+    public void The_alert_names_the_worst_severity_the_garment_the_line_and_the_defects()
+    {
+        var text = QcDefectAlert.Compose("QC-20261213-AB12", "Polo shirt", QcInspectionStage.EndOfLine, "Line 2", new[]
+        {
+            (QcDefectSeverity.Major, "Skipped stitch"),
+            (QcDefectSeverity.Critical, "Hole"),
+            (QcDefectSeverity.Minor, "Loose thread"),
+            (QcDefectSeverity.Major, "skipped stitch"),
+        })!.Value;
+        Assert.Equal("Critical defect found on Polo shirt", text.Title);
+        Assert.StartsWith("QC-20261213-AB12 (Line 2, end-of-line stage): 1 critical, 2 major, 1 minor — Hole, Skipped stitch.", text.Body);
+        Assert.DoesNotContain("Loose thread", text.Body);
+    }
+
+    [Fact]
+    public void Unidentified_garment_and_no_line_read_naturally()
+    {
+        var text = QcDefectAlert.Compose("QC-1", QcGarment.Auto, QcInspectionStage.Final, null, new[] { (QcDefectSeverity.Major, "Stain") })!.Value;
+        Assert.Equal("Major defect found on garment", text.Title);
+        Assert.StartsWith("QC-1 (final stage): 1 major — Stain.", text.Body);
+    }
+
+    [Fact]
+    public void Long_defect_lists_are_shortened()
+    {
+        var defects = new[] { "A", "B", "C", "D", "E" }.Select(l => (QcDefectSeverity.Major, l)).ToList();
+        var text = QcDefectAlert.Compose("QC-1", "Jeans", QcInspectionStage.Inline, null, defects)!.Value;
+        Assert.Contains("— A, B, C and 2 more.", text.Body);
+    }
+
+    [Fact]
+    public void Officers_always_and_only_the_lines_supervisors_are_told()
+    {
+        var rows = new[]
+        {
+            (Officer, SystemRoles.QcOfficer),
+            (Supervisor, SystemRoles.ProductionSupervisor),
+            (OtherLineSupervisor, SystemRoles.ProductionSupervisor),
+            (Manager, SystemRoles.FactoryManager),
+            (Officer, SystemRoles.ProductionSupervisor),
+        };
+        var picked = QcDefectAlert.PickRecipients(rows, new HashSet<Guid> { Supervisor });
+        Assert.Equal(new[] { Officer, Supervisor }.OrderBy(g => g), picked.OrderBy(g => g));
+
+        var noLine = QcDefectAlert.PickRecipients(rows, new HashSet<Guid>());
+        Assert.Equal(new[] { Officer }, noLine);
+    }
+
+    [Fact]
+    public void Alerts_are_deduplicated_per_inspection_and_link_to_it()
+    {
+        var id = Guid.NewGuid();
+        Assert.Equal($"qc-defect:{id:N}", QcDefectAlert.DedupKey(id));
+        Assert.Equal($"/app/qc/{id}", QcDefectAlert.Link(id));
+        Assert.True(QcDefectAlert.DedupKey(id).Length <= 300);
     }
 }

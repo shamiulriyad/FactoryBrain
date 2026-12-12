@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, Moon, Sun, Monitor, HelpCircle, LogOut, Menu, Repeat } from "lucide-react";
+import { Search, Moon, Sun, Monitor, LogOut, Menu, Repeat } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { logout, useAuthStore } from "@/lib/auth";
@@ -10,6 +10,7 @@ import { useT } from "@/lib/useT";
 import { cn } from "@/lib/cn";
 import { currentNavItem } from "@/lib/navigation";
 import { NotificationBell } from "@/components/layout/NotificationBell";
+import { AccountMenu, TopbarLinks } from "@/components/layout/AccountMenu";
 
 const THEME_OPTIONS: Array<{ value: Theme; icon: typeof Sun; label: string }> = [
   { value: "light", icon: Sun, label: "Light theme" },
@@ -104,15 +105,11 @@ export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
 
         <NotificationBell />
 
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent("bunonbrain:restart-tour"))}
-          aria-label={t("tour.restart")}
-          title={t("tour.restart")}
-          className="hidden sm:inline-flex size-9 rounded-[var(--radius-control)] items-center justify-center text-fg-tertiary hover:text-fg-primary hover:bg-surface-2"
-        >
-          <HelpCircle size={16} />
-        </button>
+        <TopbarLinks pathname={pathname} />
+
+        <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-border-subtle sm:block" />
+
+        <AccountMenu />
 
         <button
           type="button"
@@ -123,7 +120,7 @@ export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
           className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-subtle px-2.5 text-caption font-medium text-fg-secondary hover:bg-surface-2 hover:text-fg-primary"
         >
           <LogOut size={15} aria-hidden="true" />
-          <span className="hidden sm:inline">{t("auth.signOut")}</span>
+          <span className="hidden xl:inline">{t("auth.signOut")}</span>
         </button>
       </div>
     </header>

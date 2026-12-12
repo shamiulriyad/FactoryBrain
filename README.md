@@ -67,7 +67,7 @@ the people who decide.
 [Quality](#-engineering-quality) ·
 [Run it locally](#-run-it-locally) ·
 [Deployment](#-deployment) ·
-[Docs](#-documentation)
+[Project structure](#-project-structure)
 
 ---
 
@@ -207,8 +207,6 @@ separate demo database with sample data, restored every day.
 <p align="center"><img src=".github/readme/explore-demo-healthcare.jpg" alt="The Healthcare team's eight roles in the demo" width="820" /></p>
 </details>
 
-More about the demo: [DEMO.md](DEMO.md)
-
 ---
 
 ## 🧭 Everything it does
@@ -223,7 +221,7 @@ All **22 modules** are in production. Open an area for the details.
   what is missing instead of guessing, and daily plans with review, approval and publication.
 - **Output and efficiency:** hourly output recorded or imported, planned vs actual, line efficiency
   from SMV, WIP between stages, delivery risk per order, time-study bottlenecks and line-balancing
-  proposals that need an approval before they change the layout ([PLANNING.md](PLANNING.md)).
+  proposals that need an approval before they change the layout.
 - **Line board & floor alerts:** line status for the day, alerts stored by the backend and pushed
   live over SignalR.
 - **Quality inspection:** garment photos analysed for defects with boxes (configurable vision
@@ -231,7 +229,7 @@ All **22 modules** are in production. Open an area for the details.
   reviewed records.
 - **Machine monitoring (IoT):** machines running, idle, stopped or in error from sensor telemetry,
   production counts from piece counters, device health; MQTT, HTTP device keys and a simulator
-  through one pipeline. Simulated and real data never mix ([IOT_INTEGRATION.md](IOT_INTEGRATION.md)).
+  through one pipeline. Simulated and real data never mix.
 - **Maintenance:** breakdown and maintenance records with the cause of each stoppage, preventive
   plans with reminders and spare-part requisitions checked against store stock.
 
@@ -243,7 +241,7 @@ All **22 modules** are in production. Open an area for the details.
 - **Document automation:** 71 document types across 12 departments: reports generated from records,
   forms with server-side calculations (AQL, 4-point fabric scoring, costing, wages, stock), uploads
   read by rules first and AI only for missing fields, versions, approval by type and risk, and
-  PDF / Excel / Word downloads ([DOCUMENTS.md](DOCUMENTS.md)).
+  PDF / Excel / Word downloads.
 - **Catch the mistake in the factory, not at the bank:** invoice ↔ packing list ↔ LC (with accepted
   amendments), supplier bill ↔ PO ↔ goods received (three-way match), salary sheet ↔ payroll input,
   goods at the gate ↔ approved gate pass, suppliers against the approved list.
@@ -266,16 +264,16 @@ All **22 modules** are in production. Open an area for the details.
 - **Live floor map:** every production floor with its people, machines, open alerts and an
   OK / Watch / Act status.
 - **Monitoring room:** camera grid, event timeline and alerts (acknowledge, escalate, resolve,
-  dismiss), live over SignalR and scoped per factory and line ([MONITORING_EVENTS.md](MONITORING_EVENTS.md)).
+  dismiss), live over SignalR and scoped per factory and line.
 - **Camera AI:** a browser webcam sends frames to the server, which asks a vision model about
   people, helmets, safety vests and possible incidents; confirmed changes become events and
-  alerts. Nothing to install ([CAMERA_AI.md](CAMERA_AI.md)).
+  alerts. Nothing to install.
 - **Computer vision service (Python):** YOLO person detection, ByteTrack tracking and zone
   association, with optional pose-based activity recognition ([computer-vision/](computer-vision/)).
   No face recognition and no productivity scoring.
 - **Verified worker identity:** a camera track is linked to a worker only when an active RFID card
   is read at that worker's workstation and exactly one person is in its camera zone; anything
-  unclear goes to a manual review queue ([IDENTITY_ASSOCIATION.md](IDENTITY_ASSOCIATION.md)).
+  unclear goes to a manual review queue.
 - **Factory Brain:** floors, lines, machines, orders, buyers, styles, targets and risks as one
   connected graph.
 
@@ -304,7 +302,7 @@ All **22 modules** are in production. Open an area for the details.
 - **Agents & insights:** agent runs with a risk tier; risky actions wait in an approval queue.
   Rule-based operational insights come with their evidence.
 - **Reports & analytics:** factory, production, machine, workforce and activity analytics; daily,
-  weekly and monthly reports as CSV and PDF, scoped and audited ([ANALYTICS.md](ANALYTICS.md)).
+  weekly and monthly reports as CSV and PDF, scoped and audited.
 - **Approvals & workflow:** approvals by risk; high-risk decisions need a higher permission and a
   rejection needs a reason. Every decision goes to an append-only audit log.
 - **Works without AI keys:** with no provider configured, the assistant and agents switch to a
@@ -318,7 +316,6 @@ All **22 modules** are in production. Open an area for the details.
 - **28 roles** (20 plant roles and 8 medical roles), each with its own menu and home page.
 - Permission-based and scoped by **factory and production line**, enforced by the server on every
   request. Each factory's data is kept apart: a record outside the caller's factories answers 404.
-- Full matrix, rules and user / role / factory APIs: [ACCESS_CONTROL.md](ACCESS_CONTROL.md).
 
 </details>
 
@@ -382,8 +379,6 @@ flowchart LR
 - The browser talks only to the website, which forwards `/api/*` and `/hubs/*` to the API.
 - The API owns all data and every AI call. Without AI keys it still runs, with labelled demo answers.
 - A demo session is routed to its own database; real users and background jobs never touch it.
-
-📐 Full diagrams (backend layers, request flows, live data, RAG, security): [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ---
 
@@ -641,24 +636,7 @@ The container listens on port 8080 in Production mode. No secrets are baked into
 
 ---
 
-## 📚 Documentation
-
-| Document | What it covers |
-|---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | System diagrams, layers and request flows |
-| [ACCESS_CONTROL.md](ACCESS_CONTROL.md) | Roles, permissions, scope rules, API and page access |
-| [PLANNING.md](PLANNING.md) | Production planning: lifecycle, allocation, targets, capacity, plans |
-| [DOCUMENTS.md](DOCUMENTS.md) | Document automation: types, workflow, AI, store |
-| [MEDICAL.md](MEDICAL.md) | The medical centre and worker health |
-| [ANALYTICS.md](ANALYTICS.md) | KPI definitions, insights and reports |
-| [MONITORING_EVENTS.md](MONITORING_EVENTS.md) | The monitoring event contract |
-| [CAMERA_AI.md](CAMERA_AI.md) | Browser webcam and vision-model analysis |
-| [IDENTITY_ASSOCIATION.md](IDENTITY_ASSOCIATION.md) | Verified worker identity with RFID |
-| [IOT_INTEGRATION.md](IOT_INTEGRATION.md) | Machines, counters, MQTT, HTTP and ESP32 |
-| [DEMO.md](DEMO.md) | How the interactive demo works |
-
-<details>
-<summary><b>📁 Project structure</b></summary>
+## 📁 Project structure
 
 ```
 FactoryBrain/
@@ -681,10 +659,8 @@ FactoryBrain/
 ├── deploy/                         local MQTT broker and example ESP32 firmware
 ├── .github/readme/                 the README images
 ├── render.yaml                     Render services
-└── *.md                            the documentation above
+└── MEDICAL.md                      the medical centre in detail
 ```
-
-</details>
 
 ---
 

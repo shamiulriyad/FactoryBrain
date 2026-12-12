@@ -535,6 +535,8 @@ Details: [computer-vision/README.md](computer-vision/README.md).
   is used. Re-embedding only runs after an Admin confirms the plan.
 - **Quality inspection:** `QC_VISION_PROVIDER` = `llm` or `http` (your own model). Unset,
   inspections are stored for manual review and nothing is predicted. Images go to `QC_IMAGE_STORAGE_PATH`.
+  When the AI finds a major or critical defect, the factory's QC / QA Officers and the Production
+  Supervisors of the inspection's line are notified in their bell at once (one alert per inspection).
 - **Production:** set `PRODUCTION_TIME_ZONE` to the plant's zone; lines, shifts and styles are added
   on Production → Setup.
 - **Merchandising:** `MERCH_EXTRACTION_PROVIDER` is `rules` (default), `llm` or `none`; originals go

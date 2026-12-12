@@ -260,7 +260,7 @@ export default function VisionInspectPage() {
                 </Select>
               )}
             </Field>
-            <Field label="Production line (optional)" error={errors.lineId}>
+            <Field label="Production line (optional)" hint="Set it so the line's supervisor is alerted when a major or critical defect is found." error={errors.lineId}>
               {(p) => (
                 <>
                   <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} list="qc-lines" value={lineId}

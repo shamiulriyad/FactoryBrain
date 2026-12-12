@@ -794,6 +794,7 @@ builder.Services.AddSingleton<IDefectDetectionProvider, BunonBrain.Infrastructur
 builder.Services.AddSingleton<IQcWorkSignal, BunonBrain.Infrastructure.Qc.QcWorkSignal>();
 builder.Services.AddScoped<IQcInspectionService, BunonBrain.Infrastructure.Qc.QcInspectionService>();
 builder.Services.AddScoped<IQcDefectCategoryService, BunonBrain.Infrastructure.Qc.QcDefectCategoryService>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Qc.QcDefectAlerts>();
 builder.Services.AddScoped<IQcInspectionProcessor, BunonBrain.Infrastructure.Qc.QcInspectionProcessor>();
 // The database-free "Testing" host has nothing to process.
 if (!builder.Environment.IsEnvironment("Testing"))

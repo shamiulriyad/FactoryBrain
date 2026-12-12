@@ -245,6 +245,7 @@ public static class EndpointMatrix
         ("DELETE", "/api/ask/conversations/{conversationId}", G(P.KnowledgeView)),
         ("GET",   "/api/agents",                G(P.KnowledgeView)),
         ("POST",  "/api/agents/{agentId}/run",  G(P.AgentsRun)),
+        ("GET",   "/api/agents/{agentId}/working", G(P.KnowledgeView)),
         ("GET",   "/api/insights",              G(P.KnowledgeView)),
         ("GET",   "/api/insights/{id}",         G(P.KnowledgeView)),
         ("GET",   "/api/brain/graph",           G(P.KnowledgeView)),

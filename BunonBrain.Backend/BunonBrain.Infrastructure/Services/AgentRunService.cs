@@ -1,9 +1,12 @@
 using BunonBrain.Application.Access;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using BunonBrain.Infrastructure.Persistence;
+using BunonBrain.Infrastructure.Production;
 using BunonBrain.Domain.Entities;
 using BunonBrain.Domain.Enums;
+using BunonBrain.Application.Abstractions;
 using BunonBrain.Application.Dtos.Agents;
 using BunonBrain.Application.Abstractions.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -11,44 +14,51 @@ using Microsoft.EntityFrameworkCore;
 namespace BunonBrain.Infrastructure.Services;
 
 /// <summary>
-/// POST /api/agents/{agentId}/run. An agent run asks the Python RAG service
-/// (<see cref="IPyRagClient"/>) one question: the agent's configured purpose
-/// plus the current line-board and machine readings its context slices name.
-/// The stored insight is that answer and the chunks it cites, nothing else.
-/// No source cited → <see cref="AgentNoSourceException"/>; service down →
-/// <see cref="PyRagUnavailableException"/>. Either way nothing is stored.
+/// The agents. Each of the three agents is a shared template that works
+/// separately for every company: a run reads only that company's own data
+/// (its lines' output against plan, its orders at risk, its downtime and its
+/// devices), asks the Python RAG service (<see cref="IPyRagClient"/>) one
+/// question built from the agent's purpose and those readings, and stores
+/// the answer (insight, approval, floor alert) under that company. A
+/// platform administrator sees every company's agents; everyone else sees
+/// only their own company's. No source cited → <see cref="AgentNoSourceException"/>;
+/// service down → <see cref="PyRagUnavailableException"/>. Either way nothing is stored.
 /// </summary>
 public sealed class AgentRunService : IAgentRunService
 {
     private readonly BunonBrainDbContext _db;
     private readonly IFloorAlertService _alerts;
-    private readonly ISensorService _sensors;
-    private readonly ILineBoardService _board;
+    private readonly IProductionAnalysisService _production;
     private readonly IPyRagClient _rag;
     private readonly ILogger<AgentRunService> _log;
 
     public const string RunSource = "rag";
+    /// <summary>The readings cover this many days, today included.</summary>
+    public const int ReadingDays = 7;
+    private const int MaxPerSlice = 8;
+    private const int HistorySize = 10;
 
     public AgentRunService(
-        BunonBrainDbContext db, IFloorAlertService alerts, ISensorService sensors,
-        ILineBoardService board, IPyRagClient rag, ILogger<AgentRunService> log)
-    { _db = db; _alerts = alerts; _sensors = sensors; _board = board; _rag = rag; _log = log; }
+        BunonBrainDbContext db, IFloorAlertService alerts, IProductionAnalysisService production,
+        IPyRagClient rag, ILogger<AgentRunService> log)
+    { _db = db; _alerts = alerts; _production = production; _rag = rag; _log = log; }
 
-    public async Task<AgentRunResponse> RunAsync(AccessContext caller, string agentId, CancellationToken ct)
+    public async Task<AgentRunResponse> RunAsync(AccessContext caller, string agentId, Guid? factoryId, CancellationToken ct)
     {
         var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null) throw new KeyNotFoundException($"agent_not_found:{agentId}");
+        var factory = await ResolveFactoryAsync(caller, factoryId, ct);
 
-        var context = await ReadContextAsync(agent, ct);
-        var result = await _rag.QueryAsync(BuildQuestion(agent, context), ct);
+        var context = await ReadContextAsync(caller, agent, factory.Id, ct);
+        var result = await _rag.QueryAsync(BuildQuestion(agent, factory, context), ct);
         if (result.Sources.Count == 0 || string.IsNullOrWhiteSpace(result.Answer))
         {
-            _log.LogInformation("Agent {AgentId}: RAG answer cited no source; nothing stored.", agent.Id);
+            _log.LogInformation("Agent {AgentId} ({Factory}): RAG answer cited no source; nothing stored.", agent.Id, factory.Code);
             throw new AgentNoSourceException(result.Answer);
         }
 
-        // The run's insight, approval and alert belong to the person's factory (platform-level for a platform administrator).
-        var persist = await PersistRunAsync(agent, result, context, OpsScope.HomeFactory(caller), ct);
+        // The run's insight, approval and alert belong to the company it worked for.
+        var persist = await PersistRunAsync(agent, result, context, factory.Id, ct);
         return new AgentRunResponse(
             Source: RunSource,
             AgentId: agentId,
@@ -63,77 +73,201 @@ public sealed class AgentRunService : IAgentRunService
     }
 
     /// <summary>
-    /// The seeded roster, with the run counts and model label replaced by
-    /// real values: insights each agent stored (today / in total) and the
-    /// RAG service's configured model. Status follows the service's health.
+    /// One entry per agent per company the caller reaches, with that
+    /// company's run counts (insights stored today / in total) and last run,
+    /// and the RAG service's configured model. Status follows the service's health.
     /// </summary>
-    public async Task<IReadOnlyList<AgentDefinition>> RosterAsync(AccessContext caller, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AgentRosterItem>> RosterAsync(AccessContext caller, Guid? factoryId = null, CancellationToken ct = default)
     {
         var agents = await _db.Agents.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct);
+        var factories = await VisibleFactoriesAsync(caller, factoryId, ct);
         var today = DateTime.UtcNow.Date;
         var counts = await OpsScope.Insights(_db, caller)
-            .GroupBy(i => i.AgentId)
-            .Select(g => new { AgentId = g.Key, Total = g.Count(), Today = g.Count(i => i.CreatedAt >= today) })
-            .ToDictionaryAsync(x => x.AgentId, ct);
+            .GroupBy(i => new { i.FactoryId, i.AgentId })
+            .Select(g => new { g.Key.FactoryId, g.Key.AgentId, Total = g.Count(), Today = g.Count(i => i.CreatedAt >= today), Last = g.Max(i => (DateTime?)i.CreatedAt) })
+            .ToListAsync(ct);
+        var health = await _rag.HealthAsync(ct);
+        var model = ModelLabel();
+        var status = Ready(health) ? "ready" : "unavailable";
+
+        var list = new List<AgentRosterItem>();
+        foreach (var f in factories)
+            foreach (var a in agents)
+            {
+                var c = counts.FirstOrDefault(x => x.AgentId == a.Id && x.FactoryId == f.Id);
+                list.Add(Item(a, f, model, status, c?.Today ?? 0, c?.Total ?? 0, c?.Last));
+            }
+        return list;
+    }
+
+    /// <summary>How the agent works for one company, read without running it. Null when the agent does not exist.</summary>
+    public async Task<AgentWorkingView?> WorkingAsync(AccessContext caller, string agentId, Guid? factoryId, CancellationToken ct)
+    {
+        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        if (agent is null) return null;
+        var factory = await ResolveFactoryAsync(caller, factoryId, ct);
+
+        var context = await ReadContextAsync(caller, agent, factory.Id, ct);
         var health = await _rag.HealthAsync(ct);
         var o = _rag.Options;
 
-        foreach (var a in agents)
+        var runs = OpsScope.Insights(_db, caller).Where(i => i.AgentId == agent.Id && i.FactoryId == factory.Id);
+        var insights = await runs.OrderByDescending(i => i.CreatedAt).Take(HistorySize).ToListAsync(ct);
+        var ids = insights.Select(i => i.Id).ToList();
+        var approvals = await _db.Approvals.AsNoTracking().Where(a => ids.Contains(a.InsightId))
+            .Select(a => new { a.InsightId, a.Id, a.Stage }).ToListAsync(ct);
+        var today = DateTime.UtcNow.Date;
+        var total = await runs.CountAsync(ct);
+        var todayCount = await runs.CountAsync(i => i.CreatedAt >= today, ct);
+
+        var history = insights.Select(i =>
         {
-            counts.TryGetValue(a.Id, out var c);
-            a.TasksToday = c?.Today ?? 0;
-            a.RecentCount = c?.Total ?? 0;
-            a.Model = $"RAG · {o.LlmModel} · {o.EmbeddingModel} ({o.Collection})";
-            a.Status = health.Reachable && health.Ready && health.Qdrant == "healthy" ? "ready" : "unavailable";
-        }
-        return agents;
+            var apr = approvals.FirstOrDefault(a => a.InsightId == i.Id);
+            return new AgentRunHistoryItem(
+                i.Id, i.Title, i.Finding, Wire(i.Stage), i.Confidence, i.CreatedAt,
+                i.Factors.Select(f => new AgentRunFactor(f.Label, f.Magnitude)).ToList(),
+                i.Evidence.SelectMany(e => e.PreviewIds ?? new List<string>()).Distinct().ToList(),
+                apr?.Id, apr is null ? null : Wire(apr.Stage));
+        }).ToList();
+
+        var risk = agent.Risk;
+        return new AgentWorkingView(
+            Agent: Item(agent, factory, ModelLabel(), Ready(health) ? "ready" : "unavailable", todayCount, total, insights.FirstOrDefault()?.CreatedAt),
+            ReadingWindow: $"last {ReadingDays} days",
+            Readings: context,
+            Question: BuildQuestion(agent, factory, context),
+            ApprovalRequired: risk != RiskTier.Low,
+            ApprovalReason: risk != RiskTier.Low ? ApprovalReasonFor(agent) : null,
+            AlertSeverity: Severity(risk).ToString().ToLowerInvariant(),
+            Rag: new AgentRagStatus(health.Reachable, health.Ready, health.Qdrant, health.LlmProvider, health.LlmModel ?? o.LlmModel,
+                o.EmbeddingModel, o.Collection, health.Error),
+            History: history);
     }
 
-    // ── Context: the live readings the question is about ────────────────────
+    // ── Which company ────────────────────────────────────────────────────────
 
-    private sealed record ContextLine(string Label, string Value);
+    private async Task<List<Factory>> VisibleFactoriesAsync(AccessContext caller, Guid? factoryId, CancellationToken ct)
+    {
+        var q = _db.Factories.AsNoTracking();
+        if (caller.IsPlatform) q = q.Where(f => f.IsActive);
+        else
+        {
+            var ids = caller.FactoryIds.ToList();
+            q = q.Where(f => ids.Contains(f.Id));
+        }
+        if (factoryId is { } only) q = q.Where(f => f.Id == only);
+        return await q.OrderBy(f => f.Name).ToListAsync(ct);
+    }
 
-    private async Task<IReadOnlyList<ContextLine>> ReadContextAsync(AgentDefinition agent, CancellationToken ct)
+    /// <summary>
+    /// The company a run or preview is for: the one asked for (when the caller
+    /// reaches it), else the caller's only company. Throws
+    /// <see cref="KeyNotFoundException"/> (factory_not_found) for a company out
+    /// of reach and <see cref="AgentFactoryRequiredException"/> when the
+    /// caller reaches several and chose none.
+    /// </summary>
+    private async Task<Factory> ResolveFactoryAsync(AccessContext caller, Guid? factoryId, CancellationToken ct)
+    {
+        if (factoryId is { } wanted)
+        {
+            var f = OpsScope.CanReach(caller, wanted) ? await _db.Factories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == wanted, ct) : null;
+            return f ?? throw new KeyNotFoundException(FactoryNotFound);
+        }
+        var visible = await VisibleFactoriesAsync(caller, null, ct);
+        return visible.Count == 1 ? visible[0] : throw new AgentFactoryRequiredException();
+    }
+
+    /// <summary>The <see cref="KeyNotFoundException"/> message for a company out of reach.</summary>
+    public const string FactoryNotFound = "factory_not_found";
+
+    // ── Context: this company's readings the question is about ──────────────
+
+    private async Task<IReadOnlyList<AgentReading>> ReadContextAsync(AccessContext caller, AgentDefinition agent, Guid factoryId, CancellationToken ct)
     {
         var slices = agent.ContextSlices;
         bool all = slices.Contains("*");
-        var lines = new List<ContextLine>();
+        bool lines = all || slices.Contains("lines"), targets = all || slices.Contains("targets"),
+             orders = all || slices.Contains("orders"), machines = all || slices.Contains("machines");
+        var readings = new List<AgentReading>();
+        var inv = CultureInfo.InvariantCulture;
 
-        if (all || slices.Contains("lines") || slices.Contains("targets"))
+        if (lines || targets || orders)
         {
-            var board = await _board.BuildAsync(ct);
-            // Lines below target first; the question is about what needs attention.
-            foreach (var r in board.Rows.Where(r => r.EfficiencyPct < r.SahTarget || r.Bottleneck != "green")
-                                        .OrderBy(r => r.EfficiencyPct - r.SahTarget))
-                lines.Add(new ContextLine(r.Name,
-                    $"efficiency {r.EfficiencyPct}% vs target {r.SahTarget}%, WIP {r.WipBundles} bundles, non-productive time {r.NptMinutes} min, board flag {r.Bottleneck}"));
+            var res = await _production.SummaryAsync(caller, new SummaryQuery(null, null, null, null, null, factoryId), ct);
+            if (res.Value is { } sum)
+            {
+                const string src = "Production output vs plan";
+                if (targets && sum.Totals.Planned > 0)
+                    readings.Add(new AgentReading("targets", "Whole factory",
+                        string.Create(inv, $"output {sum.Totals.Actual} vs plan {sum.Totals.Planned} pcs ({Pct(sum.Totals.AchievementPct)} of target), efficiency {Pct(sum.Totals.EfficiencyPct)}, downtime {sum.Totals.DowntimeMinutes:0.#} min, {sum.FromDate} to {sum.ToDate}"),
+                        src));
+                if (lines || targets)
+                {
+                    // Lines furthest behind plan first; the question is about what needs attention.
+                    foreach (var r in sum.ByLine.Where(r => (r.Planned > 0 && (r.AchievementPct ?? 0) < 100) || r.DowntimeMinutes > 0 || r.Reject > 0)
+                                                .OrderBy(r => r.AchievementPct ?? 0).Take(MaxPerSlice))
+                        readings.Add(new AgentReading(lines ? "lines" : "targets", r.Label,
+                            string.Create(inv, $"output {r.Actual} vs plan {r.Planned} pcs ({Pct(r.AchievementPct)}), efficiency {Pct(r.EfficiencyPct)}, downtime {r.DowntimeMinutes:0.#} min, rework {r.Rework}, reject {r.Reject}"),
+                            src));
+                    var names = sum.ByLine.GroupBy(r => r.Key).ToDictionary(g => g.Key, g => g.First().Label);
+                    foreach (var b in sum.Bottlenecks.Where(b => b.Operation is not null).Take(MaxPerSlice))
+                        readings.Add(new AgentReading("lines", $"{names.GetValueOrDefault(b.LineId, b.LineId)} bottleneck",
+                            string.Create(inv, $"style {b.StyleCode}: slowest operation {b.Operation}{(b.CapacityPerHour is { } c ? $", about {c:0} pcs/hour" : "")}"),
+                            "Line balance (time study)"));
+                }
+                if (orders)
+                    foreach (var o in sum.OrderRisks.Where(o => o.Level is "high" or "medium").Take(MaxPerSlice))
+                        readings.Add(new AgentReading("orders", $"Order {o.OrderNumber}",
+                            string.Create(inv, $"{o.Level} risk of missing due date {o.DueDate}, {o.RemainingQuantity} pcs left, needs {Rate(o.RequiredRatePerLineHour)} per line-hour, running at {Rate(o.ObservedRatePerLineHour)}"),
+                            "Order due dates vs output rate"));
+            }
         }
 
-        if (all || slices.Contains("machines"))
+        if (machines)
         {
-            var snap = _sensors.Snapshot();
-            foreach (var m in snap.Machines.Where(m => m.Status is "down" or "at_risk")
-                                           .OrderBy(m => m.Status == "down" ? 0 : 1).ThenBy(m => m.Id))
-                lines.Add(new ContextLine($"Machine {m.Id}",
-                    string.Create(CultureInfo.InvariantCulture,
-                        $"status {m.Status.Replace('_', ' ')}, vibration {m.Vibration:F2} mm/s, temperature {m.Temperature:F1} °C, duty cycle {m.DutyCycle * 100:F0}%")));
+            var lineIds = ProductionScope.LineIds(_db, caller, factoryId);
+            var since = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-(ReadingDays - 1));
+            var stops = await _db.ProductionOutputEvents.AsNoTracking()
+                .Where(e => !e.IsSuperseded && e.ProductionDate >= since && e.DowntimeMinutes > 0 && lineIds.Contains(e.LineId))
+                .GroupBy(e => new { e.LineId, e.DowntimeReason })
+                .Select(g => new { g.Key.LineId, g.Key.DowntimeReason, Minutes = g.Sum(e => e.DowntimeMinutes ?? 0), Times = g.Count() })
+                .OrderByDescending(x => x.Minutes).Take(MaxPerSlice).ToListAsync(ct);
+            var lineNames = await _db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+            foreach (var s in stops)
+                readings.Add(new AgentReading("machines", $"{lineNames.GetValueOrDefault(s.LineId, s.LineId)} downtime",
+                    string.Create(inv, $"{s.Minutes:0.#} min stopped in {s.Times} hourly records, reason: {(string.IsNullOrWhiteSpace(s.DowntimeReason) ? "not given" : s.DowntimeReason)}"),
+                    "Hourly output records (downtime)"));
+
+            var devices = await _db.Devices.AsNoTracking()
+                .Where(d => d.FactoryId == factoryId && d.Status != "Disabled" && (d.Status == "Maintenance" || d.ConnectionStatus == "Offline"))
+                .OrderBy(d => d.Code).Take(MaxPerSlice).ToListAsync(ct);
+            foreach (var d in devices)
+                readings.Add(new AgentReading("machines", $"Device {d.Code} ({d.Name})",
+                    d.Status == "Maintenance"
+                        ? $"under maintenance{(d.StatusReason is { Length: > 0 } why ? $": {why}" : "")}"
+                        : $"offline, last seen {(d.LastSeenAt is { } seen ? seen.UtcDateTime.ToString("yyyy-MM-dd HH:mm", inv) + " UTC" : "never")}",
+                    "IoT devices"));
         }
-        return lines;
+        return readings;
     }
 
-    private static string BuildQuestion(AgentDefinition agent, IReadOnlyList<ContextLine> context)
+    private static string Pct(double? v) => v is { } x ? string.Create(CultureInfo.InvariantCulture, $"{x:0.#}%") : "n/a";
+    private static string Rate(double? v) => v is { } x ? string.Create(CultureInfo.InvariantCulture, $"{x:0.#} pcs") : "n/a";
+
+    private static string BuildQuestion(AgentDefinition agent, Factory factory, IReadOnlyList<AgentReading> context)
     {
         var q = new StringBuilder();
         q.AppendLine($"Role: {agent.Purpose}");
+        q.AppendLine($"Company: {factory.Name}");
         q.AppendLine();
         if (context.Count == 0)
         {
-            q.AppendLine("No line or machine is currently below target or flagged.");
+            q.AppendLine($"No line, order or machine of this company is behind plan or flagged in the last {ReadingDays} days.");
             q.AppendLine("According to the documents, which routine checks should be done now?");
         }
         else
         {
-            q.AppendLine("Current floor readings:");
+            q.AppendLine($"Current floor readings (last {ReadingDays} days):");
             foreach (var c in context) q.AppendLine($"- {c.Label}: {c.Value}");
             q.AppendLine();
             q.AppendLine("According to the documents, what are the likely causes and the corrective actions for these items? Answer in English.");
@@ -141,9 +275,29 @@ public sealed class AgentRunService : IAgentRunService
         return q.ToString();
     }
 
+    private static AgentRosterItem Item(AgentDefinition a, Factory f, string model, string status, int today, int total, DateTime? last) => new(
+        a.Id, a.Name, a.NameBn, a.Purpose, a.PurposeBn, a.Risk, a.Execution, model, a.ContextSlices, status,
+        today, total, a.Glyph, f.Id, f.Code, f.Name, last);
+
+    private string ModelLabel()
+    {
+        var o = _rag.Options;
+        return $"RAG · {o.LlmModel} · {o.EmbeddingModel} ({o.Collection})";
+    }
+
+    private static bool Ready(PyRagHealth h) => h.Reachable && h.Ready && h.Qdrant == "healthy";
+
+    private static string ApprovalReasonFor(AgentDefinition agent) =>
+        $"{agent.Name} is configured as {agent.Risk.ToString().ToLowerInvariant()} risk";
+
+    private static FloorAlertSeverity Severity(RiskTier risk) =>
+        risk == RiskTier.High ? FloorAlertSeverity.Critical : risk == RiskTier.Medium ? FloorAlertSeverity.Warn : FloorAlertSeverity.Info;
+
+    private static string Wire(Stage s) => JsonNamingPolicy.SnakeCaseLower.ConvertName(s.ToString());
+
     // ── Persist: insight, approval, alert, activity ─────────────────────────
 
-    private async Task<PersistResult> PersistRunAsync(AgentDefinition agent, PyRagAnswer result, IReadOnlyList<ContextLine> context, Guid? factoryId, CancellationToken ct)
+    private async Task<PersistResult> PersistRunAsync(AgentDefinition agent, PyRagAnswer result, IReadOnlyList<AgentReading> context, Guid factoryId, CancellationToken ct)
     {
         var title = Headline(result.Answer);
         var risk = agent.Risk;
@@ -188,7 +342,7 @@ public sealed class AgentRunService : IAgentRunService
         _db.Insights.Add(insight);
 
         var approvalPending = risk != RiskTier.Low;
-        string? approvalReason = approvalPending ? $"{agent.Name} is configured as {risk.ToString().ToLowerInvariant()} risk" : null;
+        string? approvalReason = approvalPending ? ApprovalReasonFor(agent) : null;
         string? approvalId = null;
         if (approvalPending)
         {
@@ -217,7 +371,7 @@ public sealed class AgentRunService : IAgentRunService
             ApprovalId = approvalId,
             BodyEn = $"{agent.Name}: {title}",
             BodyBn = $"{agent.NameBn}: {title}",
-            Severity = risk == RiskTier.High ? FloorAlertSeverity.Critical : risk == RiskTier.Medium ? FloorAlertSeverity.Warn : FloorAlertSeverity.Info,
+            Severity = Severity(risk),
             CreatedAt = DateTime.UtcNow,
             Read = false
         }, ct);

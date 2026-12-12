@@ -181,6 +181,35 @@ public sealed class DbAnalyticsTests
     }
 
     [DockerFact]
+    public async Task The_overview_shows_the_same_figures_as_the_full_production_and_workforce_analytics()
+    {
+        // The overview builds only what it shows; each figure must match the full report.
+        var r = await NewRig();
+        Is(HttpStatusCode.Created, await Telemetry(r, new { state = "RUNNING" }));
+        Is(HttpStatusCode.Created, await Count(r, 7));
+        var q = $"?factoryId={r.Factory}";
+        var o = (await Get($"/api/analytics/overview{q}", r.Manager.Token)).Body;
+        var p = (await Get($"/api/analytics/production{q}", r.Manager.Token)).Body;
+        var w = (await Get($"/api/analytics/workforce{q}", r.Manager.Token)).Body;
+
+        void Same(string group, JsonElement full, string id)
+        {
+            var a = GroupKpi(o, group, id);
+            var b = Kpi(full.GetProperty("kpis"), id);
+            foreach (var field in new[] { "value", "numerator", "denominator", "availability", "note" })
+                Assert.True(S(a, field) == S(b, field), $"{id}.{field}: overview {S(a, field)} vs full {S(b, field)}");
+        }
+        foreach (var id in new[] { "production.pieces", "production.pieces_per_hour", "production.achievement" }) Same("production", p, id);
+        foreach (var id in new[] { "workers.registered", "workers.scheduled", "attendance.present", "attendance.rate", "attendance.absent", "attendance.late", "assignment.coverage" })
+            Same("workforce", w, id);
+        foreach (var id in new[] { "overtime.approved", "overtime.actual" }) Same("overtime", w, id);
+        // Lines that reported output = the full report's lines with pieces.
+        var reporting = p.GetProperty("byLine").EnumerateArray().Count(l => S(l, "pieces") is { } v && v != "0");
+        Assert.Equal(reporting.ToString(), S(GroupKpi(o, "production", "lines.active"), "numerator"));
+        Assert.Contains(o.GetProperty("coverage").EnumerateArray(), c => S(c, "source") == "attendance_sessions" && S(c, "records") == "2");
+    }
+
+    [DockerFact]
     public async Task Production_analytics_count_each_message_once_and_never_mix_simulated_and_real_data()
     {
         var r = await NewRig();

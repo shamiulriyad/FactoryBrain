@@ -16,6 +16,9 @@ namespace BunonBrain.Infrastructure.Analytics;
 /// The factory overview: workforce today, production, machines now,
 /// overtime, open alerts and data coverage. Sections the caller's role
 /// doesn't include are marked NOT_PERMITTED, never computed.
+/// It uses the summary builds of the workforce and production analytics
+/// (only the figures shown here) and asks for each count with its latest
+/// time in one query: every query is a round trip to the database.
 /// </summary>
 public sealed class OverviewAnalyticsService : IOverviewAnalytics
 {
@@ -40,7 +43,7 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
         // ── Workforce (the period; "now" figures are live) ──
         if (ctx.Can(AnalyticsSections.Attendance) || ctx.Can(AnalyticsSections.Overtime) || ctx.Can(AnalyticsSections.Assignments))
         {
-            var w = await new WorkforceAnalyticsService(_db, _options).BuildAsync(ctx, ct);
+            var w = await new WorkforceAnalyticsService(_db, _options).BuildAsync(ctx, ct, summary: true);
             var kpis = w.Kpis.Where(k => k.MetricId is "workers.registered" or "workers.scheduled" or "attendance.present" or "attendance.rate" or "attendance.absent"
                 or "attendance.late" or "assignment.coverage").ToList();
             if (ctx.Can(AnalyticsSections.Attendance))
@@ -48,8 +51,8 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
                 var open = ctx.Sessions().Where(s => s.Status == SessionStatuses.Open).Select(s => s.Id);
                 var onBreak = await _db.BreakSessions.AsNoTracking().CountAsync(b => b.Status == BreakStatuses.Active && open.Contains(b.AttendanceSessionId), ct);
                 kpis.Add(Kpi.Count("attendance.on_break", onBreak));
-                var last = await ctx.Sessions().MaxAsync(s => (DateTimeOffset?)s.CheckInAt, ct);
-                var n = await ctx.Sessions().CountAsync(ct);
+                var stats = await ctx.Sessions().GroupBy(_ => 1).Select(g => new { N = g.Count(), Last = g.Max(s => (DateTimeOffset?)s.CheckInAt) }).FirstOrDefaultAsync(ct);
+                var (n, last) = (stats?.N ?? 0, stats?.Last);
                 coverage.Add(new DataSourceStatus("attendance_sessions", "Attendance punches", n, last, n == 0 ? Availability.NoData : Availability.Ok,
                     n == 0 ? "No attendance session in this scope and period." : null));
             }
@@ -64,8 +67,9 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
         // ── Production ──
         if (ctx.Can(AnalyticsSections.Production))
         {
-            var p = await new ProductionAnalyticsService(_db, _options).BuildAsync(ctx, ct);
-            var lines = await new ProductionAnalyticsService(_db, _options).ScopeLinesAsync(ctx, ct);
+            var production = new ProductionAnalyticsService(_db, _options);
+            var lines = await production.ScopeLinesAsync(ctx, ct);
+            var p = await production.BuildAsync(ctx, ct, summary: true, scopeLines: lines);
             var kpis = p.Kpis.Where(k => k.MetricId is "production.pieces" or "production.pieces_per_hour" or "production.achievement").ToList();
             kpis.Insert(0, new Kpi("lines.active", "Active production lines", lines.Count, "lines", p.ByLine.Count(x => x.Pieces > 0), lines.Count, MetricKinds.Measured,
                 lines.Count == 0 ? Availability.NoData : Availability.Ok, $"{p.ByLine.Count(x => x.Pieces > 0)} reported output in the period"));
@@ -96,8 +100,9 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
             }, "/app/analytics/machines", "Machine state from sensors; RUNNING doesn't prove anyone is operating the machine."));
             var (from, to) = (ctx.Period.FromUtc, ctx.Period.ToUtc);
             var tq = _db.MachineTelemetry.AsNoTracking().Where(t => t.MachineId != null && machines.Contains(t.MachineId.Value) && t.SourceType == ctx.Source && t.OccurredAt >= from && t.OccurredAt < to);
-            var n = await tq.CountAsync(ct);
-            coverage.Add(new DataSourceStatus("machine_telemetry", "Machine telemetry", n, await tq.MaxAsync(t => (DateTimeOffset?)t.OccurredAt, ct),
+            var tstats = await tq.GroupBy(_ => 1).Select(g => new { N = g.Count(), Last = g.Max(t => (DateTimeOffset?)t.OccurredAt) }).FirstOrDefaultAsync(ct);
+            var n = tstats?.N ?? 0;
+            coverage.Add(new DataSourceStatus("machine_telemetry", "Machine telemetry", n, tstats?.Last,
                 n == 0 ? Availability.NoData : Availability.Ok, n == 0 ? "No machine telemetry (raw telemetry is kept for the retention period)." : null));
         }
 
@@ -128,8 +133,9 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
         if (ctx.Can(AnalyticsSections.Activity))
         {
             var ev = ctx.Events().Where(e => MonitoringEventTypes.Vision.Contains(e.EventType));
-            var n = await ev.CountAsync(ct);
-            coverage.Add(new DataSourceStatus("monitoring_events", "Camera AI observations", n, await ev.MaxAsync(e => (DateTimeOffset?)e.OccurredAt, ct),
+            var estats = await ev.GroupBy(_ => 1).Select(g => new { N = g.Count(), Last = g.Max(e => (DateTimeOffset?)e.OccurredAt) }).FirstOrDefaultAsync(ct);
+            var n = estats?.N ?? 0;
+            coverage.Add(new DataSourceStatus("monitoring_events", "Camera AI observations", n, estats?.Last,
                 n == 0 ? Availability.NoData : Availability.Ok, n == 0 ? "No camera AI events." : "AI observations: estimates, not facts."));
         }
 

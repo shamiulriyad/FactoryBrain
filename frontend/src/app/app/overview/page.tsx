@@ -104,8 +104,11 @@ export default function OverviewPage() {
   const range = period === "today" ? { from: today, to: today } : period === "yesterday" ? { from: addDays(today, -1), to: addDays(today, -1) } : { from: addDays(today, -6), to: today };
   const days = Math.max(1, workingDays(range.from, range.to));
 
-  const summary = useResource<ProductionSummary>(f && canProduction ? `/api/production/summary?from=${range.from}&to=${range.to}` : null, { pollMs: 60_000 });
-  const week = useResource<ProductionSummary>(f && canProduction ? `/api/production/summary?from=${addDays(today, -6)}&to=${today}` : null);
+  // Both production summaries are for this factory (a platform user reaches every
+  // factory). With "Week" selected the period IS the last 7 days: one request.
+  const summary = useResource<ProductionSummary>(f && canProduction ? `/api/production/summary?factoryId=${f}&from=${range.from}&to=${range.to}` : null, { pollMs: 60_000 });
+  const weekOwn = useResource<ProductionSummary>(f && canProduction && period !== "week" ? `/api/production/summary?factoryId=${f}&from=${addDays(today, -6)}&to=${today}` : null);
+  const week = period === "week" ? summary : weekOwn;
   const targets = useResource<Paged<Target>>(f && canPlanning ? `/api/planning/targets?factoryId=${f}&pageSize=100` : null);
   const analytics = useResource<AnalyticsOverview>(f && canAnalytics ? `/api/analytics/overview?factoryId=${f}&from=${range.from}&to=${range.to}` : null, { pollMs: 60_000 });
   const machines = useResource<Paged<Machine> | Machine[]>(f && canMachines ? `/api/iot/machines?factoryId=${f}` : null, { pollMs: 30_000 });

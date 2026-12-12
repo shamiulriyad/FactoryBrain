@@ -51,6 +51,8 @@ async function finding(page: Page, label: string) {
 test("a Factory Manager (view only) can browse but not submit or review", async ({ page }) => {
   await login(page, "manager", "/app/vision");
   await expect(page.getByTestId("qc-submit-forbidden")).toBeVisible();
+  await expect(page.getByTestId("qc-live-start")).toBeDisabled();
+  await page.getByTestId("qc-source-upload").click();
   await expect(page.getByTestId("qc-submit")).toBeDisabled();
   await page.goto("/app/qc");
   await expect(page.getByRole("heading", { name: "Quality inspections" })).toBeVisible();
@@ -67,6 +69,7 @@ test("a Factory Manager (view only) can browse but not submit or review", async 
 
 test("the upload form refuses files that are not images before sending them", async ({ page }) => {
   await login(page, "operator", "/app/vision");
+  await page.getByTestId("qc-source-upload").click();
   await expect(page.getByTestId("qc-provider-configured")).toContainText("http");
   await page.getByTestId("qc-file").setInputFiles({ name: "invoice.png", mimeType: "image/png", buffer: Buffer.from("<html><script>alert(1)</script></html>") });
   await expect(page.getByText("contents don't match")).toBeVisible();
@@ -78,6 +81,7 @@ test("the upload form refuses files that are not images before sending them", as
 
 test("an Operator submits a garment photo, sees the model's located predictions and records a corrected review", async ({ page }) => {
   await login(page, "operator", "/app/vision");
+  await page.getByTestId("qc-source-upload").click();
   await page.getByTestId("qc-file").setInputFiles({ name: "shoulder-seam.png", mimeType: "image/png", buffer: png(96, 64) });
   await expect(page.getByTestId("qc-file-info")).toContainText("shoulder-seam.png");
   await page.getByTestId("qc-product").fill("Polo shirt");

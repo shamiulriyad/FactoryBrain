@@ -121,7 +121,8 @@ public sealed class HttpDefectDetectionProvider : IDefectDetectionProvider
                 d.Description))
             .ToList();
         return new DefectDetectionResult(ProviderId, Trim(body.Model, 128)!, Trim(body.ModelVersion, 128),
-            body.Localization ?? defects.Any(d => d.Box is not null), defects);
+            body.Localization ?? defects.Any(d => d.Box is not null), defects,
+            Trim(body.GarmentType, 64), body.GarmentConfidence is >= 0 and <= 1 ? body.GarmentConfidence : null);
     }
 
     private static string? Trim(string? s, int max) => s is null ? null : s.Trim().Length <= max ? s.Trim() : s.Trim()[..max];
@@ -132,6 +133,9 @@ public sealed class HttpDefectDetectionProvider : IDefectDetectionProvider
         public string? ModelVersion { get; set; }
         public bool? Localization { get; set; }
         public List<DefectOut>? Defects { get; set; }
+        /// <summary>Optional: what the piece is (e.g. "Polo shirt"), used when the inspection's product type is "auto".</summary>
+        public string? GarmentType { get; set; }
+        public double? GarmentConfidence { get; set; }
     }
 
     private sealed class DefectOut

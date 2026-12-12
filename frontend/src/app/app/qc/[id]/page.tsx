@@ -40,6 +40,7 @@ import {
   formatConfidence,
   initialDraft,
   isInProgress,
+  productLabel,
   validateReviewDraft,
   type DraftDecision,
   type ReviewDraft
@@ -179,7 +180,7 @@ export default function InspectionDetailPage() {
         className="mt-2"
         eyebrow="Quality inspection"
         title={<span className="font-mono">{d.reference}</span>}
-        description={`${d.productType} · ${STAGE_LABEL[d.stage]}${d.lineId ? ` · ${d.lineId}` : ""}${d.productionOrder ? ` · order ${d.productionOrder}` : ""}`}
+        description={`${productLabel(d.productType, d.status)} · ${STAGE_LABEL[d.stage]}${d.lineId ? ` · ${d.lineId}` : ""}${d.productionOrder ? ` · order ${d.productionOrder}` : ""}`}
         meta={
           <>
             <Badge tone={STATUS_TONE[d.status]} dot testId="qc-status">{STATUS_LABEL[d.status]}</Badge>

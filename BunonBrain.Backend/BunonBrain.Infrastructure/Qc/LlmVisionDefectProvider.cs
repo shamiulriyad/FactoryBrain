@@ -81,9 +81,10 @@ public sealed class LlmVisionDefectProvider : IDefectDetectionProvider
 
         IReadOnlyList<DetectedDefect> whole;
         string? version;
+        string? content;
         try
         {
-            (whole, version) = await wholeTask;
+            (whole, version, content) = await wholeTask;
         }
         catch
         {
@@ -98,7 +99,9 @@ public sealed class LlmVisionDefectProvider : IDefectDetectionProvider
         _log.LogInformation(
             "QC vision call to {Provider} model={Model}: whole photo {Whole} defect(s), {Tiles} tile(s) {TileCount} defect(s), {Merged} after merging, {Ms} ms.",
             provider, model, whole.Count, tiles.Count, tileDefects.Sum(d => d.Count), merged.Count, sw.ElapsedMilliseconds);
-        return new DefectDetectionResult(provider, model, version, LocalizationSupported: true, merged);
+        // The garment is asked in the whole-photo pass only, and only when nobody named it.
+        var (garment, garmentConfidence) = QcGarment.IsAuto(request.ProductType) ? QcDetectionNormalizer.ParseGarment(content) : (null, null);
+        return new DefectDetectionResult(provider, model, version, LocalizationSupported: true, merged, garment, garmentConfidence);
     }
 
     /// <summary>Smallest photo side (pixels) worth tiling; below it the crops add nothing.</summary>
@@ -157,7 +160,7 @@ public sealed class LlmVisionDefectProvider : IDefectDetectionProvider
     {
         try
         {
-            var (defects, _) = await CallAsync(provider, model, key, jpeg, "image/jpeg", BuildPrompt(request, name), ct, deadline);
+            var (defects, _, _) = await CallAsync(provider, model, key, jpeg, "image/jpeg", BuildPrompt(request, name), ct, deadline);
             return defects.Select(d => QcTiling.ToWholeImage(d, tile)).ToList();
         }
         catch (Exception ex)
@@ -167,8 +170,8 @@ public sealed class LlmVisionDefectProvider : IDefectDetectionProvider
         }
     }
 
-    /// <summary>One model call: send the image and prompt, return the parsed defects and the model version.</summary>
-    private async Task<(IReadOnlyList<DetectedDefect> Defects, string? Version)> CallAsync(
+    /// <summary>One model call: send the image and prompt, return the parsed defects, the model version and the raw answer.</summary>
+    private async Task<(IReadOnlyList<DetectedDefect> Defects, string? Version, string? Content)> CallAsync(
         string provider, string model, string key, byte[] image, string contentType, string prompt,
         CancellationToken ct, CancellationToken deadline)
     {
@@ -204,7 +207,7 @@ public sealed class LlmVisionDefectProvider : IDefectDetectionProvider
                     : new DefectDetectionException(DefectDetectionException.ProviderError, $"The {provider} API returned HTTP {(int)resp.StatusCode}.");
             }
             var (content, version) = ReadContent(provider, raw);
-            return (QcDetectionNormalizer.ParseVisionModelJson(content), version);
+            return (QcDetectionNormalizer.ParseVisionModelJson(content), version, content);
         }
     }
 
@@ -212,7 +215,17 @@ public sealed class LlmVisionDefectProvider : IDefectDetectionProvider
     public static string BuildPrompt(DefectDetectionRequest r, string? region = null)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Product type: {r.ProductType}. Inspection stage: {r.Stage}.");
+        var identify = region is null && QcGarment.IsAuto(r.ProductType);
+        if (identify)
+        {
+            sb.AppendLine($"Product type: not given. Inspection stage: {r.Stage}.");
+            sb.AppendLine("First identify what the piece is. Choose the closest of: " + string.Join(", ", QcGarment.Types) +
+                          ". Use \"unknown\" if there is no garment or fabric in the photo.");
+        }
+        else
+        {
+            sb.AppendLine($"Product type: {(QcGarment.IsAuto(r.ProductType) ? "a garment or fabric piece" : r.ProductType)}. Inspection stage: {r.Stage}.");
+        }
         if (region is null)
         {
             sb.AppendLine("Inspect the WHOLE photo systematically, region by region (top-left to bottom-right), not only the most obvious spot. " +
@@ -231,7 +244,8 @@ public sealed class LlmVisionDefectProvider : IDefectDetectionProvider
         sb.AppendLine("If you see a defect that fits none of them, use a short snake_case label of your own.");
         sb.AppendLine();
         sb.AppendLine("Respond with JSON only, exactly this shape:");
-        sb.AppendLine("{\"defects\":[{\"label\":\"<code>\",\"confidence\":<0..1>,\"box_2d\":[ymin,xmin,ymax,xmax],\"severity\":\"minor|major|critical\"," +
+        sb.Append(identify ? "{\"garment\":{\"type\":\"<one of the names above>\",\"confidence\":<0..1>},\"defects\":[{" : "{\"defects\":[{");
+        sb.AppendLine("\"label\":\"<code>\",\"confidence\":<0..1>,\"box_2d\":[ymin,xmin,ymax,xmax],\"severity\":\"minor|major|critical\"," +
                       "\"defect_type\":\"<specific defect name, e.g. Broken yarn, Slub, Oil stain, Skipped stitch; max 5 words>\"," +
                       "\"description\":\"<what you see in this image and where, max 30 words>\"," +
                       "\"meaning\":\"<what this defect is and how it affects the garment or buyer acceptance, max 40 words>\"," +

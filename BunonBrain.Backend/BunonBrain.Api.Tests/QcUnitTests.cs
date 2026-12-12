@@ -573,13 +573,17 @@ public sealed class QcValidationTests
         new(product, stage, line, order, null, categories, Array.Empty<byte>(), "shot.png", key);
 
     [Fact]
+    public void An_empty_product_type_is_allowed_the_model_identifies_the_garment()
+        => Assert.Empty(QcCreateInputValidation.Validate(Input(product: "", key: "4f6c1a7e-2b4d-4c11-9b55-0123456789ab", categories: "stain")));
+
+    [Fact]
     public void Valid_metadata_passes()
         => Assert.Empty(QcCreateInputValidation.Validate(Input(key: "4f6c1a7e-2b4d-4c11-9b55-0123456789ab", categories: "stain")));
 
     [Fact]
     public void Bad_metadata_is_reported_per_field()
     {
-        var e = QcCreateInputValidation.Validate(Input(product: "", stage: "packing", line: "line-1; DROP TABLE", order: new string('9', 80),
+        var e = QcCreateInputValidation.Validate(Input(product: "Polo; DROP", stage: "packing", line: "line-1; DROP TABLE", order: new string('9', 80),
             key: "short", categories: "Not A Code"));
         Assert.Equal(new[] { "categoryCodes", "idempotencyKey", "lineId", "productType", "productionOrder", "stage" }, e.Keys.OrderBy(k => k, StringComparer.Ordinal));
     }
@@ -754,5 +758,80 @@ public sealed class QcApiGuardTests
         using var client = _factory.ClientAs(Roles.Viewer);
         using var res = await client.GetAsync("/api/qc/inspections/not-a-guid");
         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
+}
+
+public sealed class QcGarmentTests
+{
+    private static DefectDetectionRequest Request(string product) =>
+        new(TestImages.Png(4, 4), "image/png", 4, 4, new[] { new DetectionCategory("stain", "Stain", "oil marks") }, product, "end_of_line");
+
+    [Theory]
+    [InlineData("Polo Shirt", "Polo shirt")]
+    [InlineData("polo", "Polo shirt")]
+    [InlineData("pants", "Trousers")]
+    [InlineData("Trousers", "Trousers")]
+    [InlineData("jeans", "Jeans")]
+    [InlineData("T shirt", "T-shirt")]
+    [InlineData("tee", "T-shirt")]
+    [InlineData("Dress", "Dress")]
+    [InlineData("Shorts", "Shorts")]
+    [InlineData("Cargo pants", "Trousers")]
+    [InlineData("Romper", "Romper")]
+    [InlineData("unknown", null)]
+    [InlineData("auto", null)]
+    [InlineData("", null)]
+    [InlineData("<script>", null)]
+    public void The_models_garment_answer_maps_to_one_product_type(string answer, string? expected)
+        => Assert.Equal(expected, QcGarment.Normalize(answer));
+
+    [Fact]
+    public void Empty_and_auto_product_types_are_auto()
+    {
+        Assert.True(QcGarment.IsAuto(null));
+        Assert.True(QcGarment.IsAuto("  "));
+        Assert.True(QcGarment.IsAuto("AUTO"));
+        Assert.False(QcGarment.IsAuto("Polo shirt"));
+    }
+
+    [Fact]
+    public void The_garment_is_read_from_the_model_answer_and_never_breaks_it()
+    {
+        Assert.Equal(("Polo shirt", 0.9), QcDetectionNormalizer.ParseGarment("""{"garment":{"type":"Polo shirt","confidence":0.9},"defects":[]}"""));
+        Assert.Equal(("Jeans", (double?)null), QcDetectionNormalizer.ParseGarment("```json\n{\"garment\":\"Jeans\",\"defects\":[]}\n```"));
+        Assert.Equal(("Shirt", (double?)null), QcDetectionNormalizer.ParseGarment("""{"garment_type":"Shirt","defects":[]}"""));
+        Assert.Equal(("Shirt", (double?)null), QcDetectionNormalizer.ParseGarment("""{"garment":{"type":"Shirt","confidence":7},"defects":[]}"""));
+        Assert.Equal(((string?)null, (double?)null), QcDetectionNormalizer.ParseGarment("""{"defects":[]}"""));
+        Assert.Equal(((string?)null, (double?)null), QcDetectionNormalizer.ParseGarment("not json"));
+        Assert.Equal(((string?)null, (double?)null), QcDetectionNormalizer.ParseGarment(null));
+    }
+
+    [Fact]
+    public void The_prompt_asks_for_the_garment_only_when_nobody_named_it()
+    {
+        var auto = LlmVisionDefectProvider.BuildPrompt(Request("auto"));
+        Assert.Contains("First identify what the piece is", auto);
+        Assert.Contains("Polo shirt, Shirt", auto);
+        Assert.Contains("{\"garment\":{\"type\"", auto);
+        Assert.Contains("\"defect_type\"", auto);
+
+        var named = LlmVisionDefectProvider.BuildPrompt(Request("Hoodie"));
+        Assert.Contains("Product type: Hoodie.", named);
+        Assert.DoesNotContain("garment\":", named);
+
+        // Zoomed crops never ask: the garment comes from the whole photo.
+        var crop = LlmVisionDefectProvider.BuildPrompt(Request("auto"), "top-left");
+        Assert.DoesNotContain("First identify", crop);
+        Assert.DoesNotContain("garment\":", crop);
+    }
+
+    [Fact]
+    public void The_http_detector_may_name_the_garment()
+    {
+        var r = HttpDefectDetectionProvider.Parse("""{"model":"m","defects":[],"garmentType":"Jeans","garmentConfidence":0.8}""");
+        Assert.Equal("Jeans", r.GarmentType);
+        Assert.Equal(0.8, r.GarmentConfidence);
+        var none = HttpDefectDetectionProvider.Parse("""{"model":"m","defects":[]}""");
+        Assert.Null(none.GarmentType);
     }
 }

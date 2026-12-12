@@ -111,3 +111,60 @@ public static class QcLimits
     /// <summary>Category codes: lowercase slug.</summary>
     public const string CategoryCodePattern = @"^[a-z][a-z0-9_]{1,39}$";
 }
+
+/// <summary>
+/// What the garment is. On the live camera nobody types it: the inspection is
+/// stored as <see cref="Auto"/> and the vision model names the piece from
+/// <see cref="Types"/>, so inspections group the same way whoever (or
+/// whatever) named them.
+/// </summary>
+public static class QcGarment
+{
+    /// <summary>Product type of an inspection whose garment the model still has to identify.</summary>
+    public const string Auto = "auto";
+
+    /// <summary>The names the model chooses from (also the form's suggestions).</summary>
+    public static readonly IReadOnlyList<string> Types = new[]
+    {
+        "T-shirt", "Polo shirt", "Shirt", "Blouse", "Tank top", "Sweater", "Hoodie", "Sweatshirt", "Jacket", "Blazer",
+        "Trousers", "Jeans", "Shorts", "Skirt", "Leggings", "Joggers", "Dress", "Jumpsuit", "Underwear", "Socks",
+        "Knit fabric", "Woven fabric", "Other garment"
+    };
+
+    private static readonly System.Text.RegularExpressions.Regex Safe = new(QcLimits.SafeTokenPattern);
+
+    public static bool IsAuto(string? productType) =>
+        string.IsNullOrWhiteSpace(productType) || string.Equals(productType.Trim(), Auto, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The model's answer as a product type: one of <see cref="Types"/> when it
+    /// matches (case, plural and spacing ignored), otherwise its own short
+    /// name if that is a safe token; null for no answer or "unknown".
+    /// </summary>
+    public static string? Normalize(string? answer)
+    {
+        var a = answer?.Trim().Trim('.', '"', '\'') ?? "";
+        if (a.Length == 0 || a.Length > QcLimits.ProductTypeMax) return null;
+        static string Key(string s) => new string(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray()).TrimEnd('s');
+        var key = Key(a);
+        if (key is "" or "unknown" or "none" or "na" or "notagarment" or "unclear" or "auto") return null;
+        var hit = Types.FirstOrDefault(t => Key(t) == key);
+        if (hit is not null) return hit;
+        // Common synonyms.
+        var synonym = key switch
+        {
+            "pant" or "pants" or "trouser" or "chino" or "slack" or "cargopant" => "Trousers",
+            "tshirt" or "tee" or "teeshirt" => "T-shirt",
+            "polo" or "poloshirt" => "Polo shirt",
+            "denim" or "denimjean" or "denimpant" => "Jeans",
+            "pullover" or "jumper" or "cardigan" => "Sweater",
+            "hoody" => "Hoodie",
+            "coat" or "windbreaker" or "parka" => "Jacket",
+            "fabric" or "knit" => "Knit fabric",
+            "woven" or "cloth" => "Woven fabric",
+            _ => null
+        };
+        if (synonym is not null) return synonym;
+        return Safe.IsMatch(a) ? char.ToUpperInvariant(a[0]) + a[1..] : null;
+    }
+}

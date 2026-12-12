@@ -7,6 +7,8 @@
 //              taken (moving hands and the same garment again are ignored);
 //   • Timer  — one picture every N seconds;
 //   • Manual — only when "Check now" is pressed.
+// Nobody types the product type: left empty, the vision model identifies the
+// garment (T-shirt, trousers, jeans, …) and that becomes its product type.
 // Each picture is a normal QC inspection (POST /api/qc/inspections): stored,
 // analysed by the configured vision model, reviewed by an inspector. The
 // results appear here as soon as the analysis finishes.
@@ -21,7 +23,7 @@ import { Select } from "@/components/ui/Field";
 import { useBrowserCamera } from "@/lib/useBrowserCamera";
 import { errorMessage } from "@/lib/api";
 import { announceDataChanged } from "@/lib/useResource";
-import { SEVERITY_TONE, STATUS_LABEL, STATUS_TONE } from "@/lib/qcInspection";
+import { AUTO_PRODUCT, SEVERITY_TONE, STATUS_LABEL, STATUS_TONE, productLabel } from "@/lib/qcInspection";
 import { createInspection, fetchInspection, type NewInspection } from "@/services/qc.api";
 import type { QcInspectionDetail } from "@/services/contracts";
 
@@ -208,7 +210,7 @@ export function LiveQcCamera({ getContext, canSubmit, aiConfigured }: { getConte
 
   function start() {
     const ctx = getContext();
-    if (!ctx) { setProblem("Fill in the production context below (at least the product type) first."); return; }
+    if (!ctx) { setProblem("Check the production context below first (the fields marked in red)."); return; }
     ctxRef.current = ctx;
     prev.current = null;
     stillSince.current = null;
@@ -225,7 +227,7 @@ export function LiveQcCamera({ getContext, canSubmit, aiConfigured }: { getConte
 
   function checkNow() {
     const ctx = running ? ctxRef.current : getContext();
-    if (!ctx) { setProblem("Fill in the production context below (at least the product type) first."); return; }
+    if (!ctx) { setProblem("Check the production context below first (the fields marked in red)."); return; }
     ctxRef.current = ctx;
     void send("manual");
   }
@@ -237,6 +239,14 @@ export function LiveQcCamera({ getContext, canSubmit, aiConfigured }: { getConte
   }
 
   const live = cam.status === "live";
+  // What the AI identified this session, most frequent first (the garment category of each piece).
+  const byGarment = Object.entries(
+    results.reduce<Record<string, number>>((acc, r) => {
+      const p = r.inspection?.productType;
+      if (p && p.toLowerCase() !== AUTO_PRODUCT) acc[p] = (acc[p] ?? 0) + 1;
+      return acc;
+    }, {})
+  ).sort((a, b) => b[1] - a[1]);
 
   return (
     <div className="space-y-4" data-testid="qc-live">
@@ -321,6 +331,12 @@ export function LiveQcCamera({ getContext, canSubmit, aiConfigured }: { getConte
           {counts.failed > 0 && <Badge tone="warning">{counts.failed} failed</Badge>}
           <Link href="/app/qc" className="ml-auto text-caption text-accent hover:underline">All inspections →</Link>
         </div>
+        {byGarment.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-2" data-testid="qc-live-by-garment">
+            <span className="text-caption text-fg-tertiary">By garment:</span>
+            {byGarment.map(([g, n]) => <Badge key={g} tone="info">{g} × {n}</Badge>)}
+          </div>
+        )}
         {results.length === 0 ? (
           <p className="text-caption text-fg-tertiary">No pictures yet. {live ? "Start live checking, or press Check now." : "Turn the camera on to begin."}</p>
         ) : (
@@ -336,6 +352,11 @@ export function LiveQcCamera({ getContext, canSubmit, aiConfigured }: { getConte
                   <div className="min-w-0 flex-1 text-caption space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       {ins ? <Link className="font-medium text-accent hover:underline" href={`/app/qc/${ins.id}`}>{ins.reference}</Link> : <span className="font-medium text-fg-primary">Not sent</span>}
+                      {ins && (
+                        <Badge tone={ins.productType.toLowerCase() === AUTO_PRODUCT ? "neutral" : "info"} title="Garment, as identified by the AI (or typed)" testId="qc-live-garment">
+                          {productLabel(ins.productType, ins.status)}
+                        </Badge>
+                      )}
                       {ins && <Badge tone={STATUS_TONE[ins.status]}>{STATUS_LABEL[ins.status]}</Badge>}
                       {done && (findings.length === 0
                         ? <Badge tone="success" dot>No defect found</Badge>

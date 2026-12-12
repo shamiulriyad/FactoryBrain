@@ -89,7 +89,8 @@ public sealed class QcInspectionService : IQcInspectionService
             Id = id,
             FactoryId = factoryId.Value,
             Reference = $"QC-{now:yyyyMMdd}-{id.ToString("N")[..8].ToUpperInvariant()}",
-            ProductType = input.ProductType.Trim(),
+            // Not given: stored as "auto" until the vision model names the garment.
+            ProductType = QcGarment.IsAuto(input.ProductType) ? QcGarment.Auto : input.ProductType.Trim(),
             Stage = stage,
             LineId = Clean(input.LineId),
             ProductionOrder = Clean(input.ProductionOrder),

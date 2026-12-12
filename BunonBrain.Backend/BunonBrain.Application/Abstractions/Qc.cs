@@ -150,12 +150,16 @@ public sealed record DefectInsight(
     /// <summary>What the line should do about it.</summary>
     string? RecommendedAction);
 
+/// <param name="GarmentType">What the model says the piece is (asked when the product type is "auto"); null when it did not say.</param>
+/// <param name="GarmentConfidence">The model's own 0–1 estimate for <paramref name="GarmentType"/>.</param>
 public sealed record DefectDetectionResult(
     string Provider,
     string Model,
     string? ModelVersion,
     bool LocalizationSupported,
-    IReadOnlyList<DetectedDefect> Defects);
+    IReadOnlyList<DetectedDefect> Defects,
+    string? GarmentType = null,
+    double? GarmentConfidence = null);
 
 /// <summary>
 /// The provider could not produce a result. <see cref="Code"/> is stable

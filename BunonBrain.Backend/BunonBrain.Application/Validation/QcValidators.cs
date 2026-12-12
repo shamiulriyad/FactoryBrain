@@ -93,8 +93,9 @@ public static class QcCreateInputValidation
         var errors = new Dictionary<string, string[]>();
         void Add(string key, string message) => errors[key] = new[] { message };
 
+        // Empty = "auto": the vision model identifies the garment (live camera).
         var product = input.ProductType?.Trim() ?? "";
-        if (product.Length == 0) Add("productType", "Product type is required.");
+        if (product.Length == 0) { }
         else if (product.Length > QcLimits.ProductTypeMax) Add("productType", $"At most {QcLimits.ProductTypeMax} characters.");
         else if (!SafeToken.IsMatch(product)) Add("productType", "Use letters, digits, spaces and - _ . / # only.");
 

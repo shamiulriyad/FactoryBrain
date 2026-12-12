@@ -162,6 +162,9 @@ function startFakeLlm(mailbox) {
           model: FAKE_QC_MODEL,
           modelVersion: "e2e-1",
           localization: true,
+          // Used only when the inspection's product type is "auto" (live camera).
+          garmentType: "Polo shirt",
+          garmentConfidence: 0.88,
           defects: [
             { label: "skipped_stitch", confidence: 0.91, box: { x: 0.1, y: 0.15, width: 0.35, height: 0.2 }, severity: "major", description: "gap in the seam line" },
             { label: "stain", confidence: 0.72, box: { x: 0.55, y: 0.5, width: 0.2, height: 0.25 } },

@@ -204,3 +204,19 @@ export function buildReviewRequest(d: DetailForReview, draft: ReviewDraft): QcRe
     followUpNote: draft.requestFollowUp ? clean(draft.followUpNote) : undefined
   };
 }
+
+/** Product type of an inspection whose garment the vision model identifies (live camera). Mirrors QcGarment.Auto. */
+export const AUTO_PRODUCT = "auto";
+
+/** The garment names the model chooses from (mirrors QcGarment.Types on the API). */
+export const GARMENT_TYPES = [
+  "T-shirt", "Polo shirt", "Shirt", "Blouse", "Tank top", "Sweater", "Hoodie", "Sweatshirt", "Jacket", "Blazer",
+  "Trousers", "Jeans", "Shorts", "Skirt", "Leggings", "Joggers", "Dress", "Jumpsuit", "Underwear", "Socks",
+  "Knit fabric", "Woven fabric", "Other garment"
+];
+
+/** How to show an inspection's product type: "auto" means the model names it during the analysis. */
+export function productLabel(productType: string, status: QcStatus): string {
+  if (productType.trim().toLowerCase() !== AUTO_PRODUCT) return productType;
+  return status === "pending" || status === "processing" ? "Identifying garment…" : "Garment not identified";
+}

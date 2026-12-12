@@ -76,7 +76,9 @@ test("the upload form refuses files that are not images before sending them", as
   await page.getByTestId("qc-file").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
   await expect(page.getByText("Only JPEG, PNG and WebP images are accepted.")).toBeVisible();
   await page.getByTestId("qc-submit").click();
-  await expect(page.getByText("Enter the product type.")).toBeVisible();
+  // No image picked: refused before sending. The product type may stay empty (the AI identifies the garment).
+  await expect(page.getByText("Choose an image to inspect.")).toBeVisible();
+  await expect(page.getByText("Enter the product type.")).toHaveCount(0);
 });
 
 test("an Operator submits a garment photo, sees the model's located predictions and records a corrected review", async ({ page }) => {

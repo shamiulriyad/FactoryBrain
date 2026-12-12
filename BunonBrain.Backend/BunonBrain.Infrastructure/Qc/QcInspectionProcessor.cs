@@ -176,10 +176,22 @@ public sealed class QcInspectionProcessor : IQcInspectionProcessor
         inspection.FailureCode = null;
         inspection.FailureMessage = null;
         inspection.UpdatedAt = now;
+        // Live camera: nobody named the garment, so the model's answer becomes the product type.
+        var identified = "";
+        if (QcGarment.IsAuto(inspection.ProductType))
+        {
+            var garment = QcGarment.Normalize(result.GarmentType);
+            if (garment is not null && (result.GarmentConfidence is null || result.GarmentConfidence >= MinGarmentConfidence))
+            {
+                inspection.ProductType = garment;
+                identified = $"; garment identified as {garment}" + (result.GarmentConfidence is { } gc ? $" ({gc:0.##})" : "");
+            }
+            else identified = "; garment not identified";
+        }
         _db.AuditLog.Add(QcInspectionService.Audit(SystemActor, null, "qc_inspection.analyzed", id,
             QcWire.Status(QcInspectionStatus.Processing), QcWire.Status(QcInspectionStatus.Completed),
             $"{result.Provider}/{result.Model}: {mapped.Count} prediction(s) at threshold {_options.MinConfidence:0.##} " +
-            $"({result.Defects.Count - mapped.Count} below threshold or invalid)", inspection.FactoryId));
+            $"({result.Defects.Count - mapped.Count} below threshold or invalid){identified}", inspection.FactoryId));
 
         try
         {
@@ -193,6 +205,9 @@ public sealed class QcInspectionProcessor : IQcInspectionProcessor
             _db.ChangeTracker.Clear();
         }
     }
+
+    /// <summary>Below this the model's garment name is not used (the product type stays "auto").</summary>
+    public const double MinGarmentConfidence = 0.3;
 
     /// <summary>Processing → Failed, only while the row is still under the given lease.</summary>
     private async Task FailAsync(Guid id, DateTime? leaseStartedAt, string code, string message, CancellationToken ct)

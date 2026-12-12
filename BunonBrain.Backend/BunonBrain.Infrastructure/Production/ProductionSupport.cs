@@ -215,36 +215,75 @@ internal sealed class ProductionReadModel
     /// <summary>End of the due date in plant-local time, as UTC.</summary>
     public DateTime DueUtc(ProductionCalendar cal, DateOnly due) => cal.ToUtc(due.AddDays(1), TimeOnly.MinValue);
 
+    /// <summary>One sewing-output record of an order within the observed-rate lookback.</summary>
+    private sealed record RecentOutput(Guid OrderId, DateOnly ProductionDate, int Quantity, string LineId, double? DowntimeMinutes, string? DowntimeReason,
+        int? OperatorsPresent, DateTime IntervalStartUtc, DateTime IntervalEndUtc);
+
     /// <summary>
-    /// Delay risk for one order from its persisted output, its active plans
-    /// and the calendar (see <see cref="DelayRiskEstimator"/>), with
-    /// recommendations.
+    /// Everything the delay risk of a set of orders reads, loaded in four queries
+    /// whatever the number of orders (one query per order was one database round
+    /// trip each, for every order in a summary or order list).
     /// </summary>
-    public async Task<RiskAssessmentDto> RiskAsync(ProductionOrder order, DateTime now, CancellationToken ct, bool withRecommendations = true)
+    private sealed record RiskInputs(Dictionary<Guid, (double? Smv, SmvBasis Basis)> Smv, ILookup<Guid, ProductionPlan> Worked,
+        Dictionary<Guid, int> Produced, ILookup<Guid, RecentOutput> Recent, DateOnly FromDate, DateOnly Today, DateTime LookbackStart);
+
+    private async Task<RiskInputs> RiskInputsAsync(IReadOnlyCollection<ProductionOrder> orders, DateTime now, CancellationToken ct)
     {
         var cal = await CalendarAsync(ct);
-        var smv = (await StyleSmvAsync(new[] { order.StyleId }, ct)).GetValueOrDefault(order.StyleId);
+        var ids = orders.Select(o => o.Id).Distinct().ToList();
+        var smv = await StyleSmvAsync(orders.Select(o => o.StyleId), ct);
         // Active plans give the remaining schedule; completed ones still count as scheduled time in the observed window.
-        var worked = await _db.ProductionPlans.AsNoTracking()
-            .Where(p => p.OrderId == order.Id && (p.Status == ProductionPlanStatus.Active || p.Status == ProductionPlanStatus.Completed)).ToListAsync(ct);
-        var plans = worked.Where(p => p.Status == ProductionPlanStatus.Active).ToList();
-        var schedules = plans.Select(p => (Plan: p, Schedule: ProductionReadModel.Schedule(p, cal, smv.Smv))).ToList();
-        var windows = schedules.SelectMany(s => s.Schedule.Windows).ToList();
-        var pastWindows = worked.SelectMany(p => ScheduledUntilClosed(p, cal)).ToList();
-
+        var worked = (await _db.ProductionPlans.AsNoTracking()
+            .Where(p => ids.Contains(p.OrderId) && (p.Status == ProductionPlanStatus.Active || p.Status == ProductionPlanStatus.Completed)).ToListAsync(ct))
+            .ToLookup(p => p.OrderId);
         var produced = await _db.ProductionOutputEvents.AsNoTracking()
-            .Where(e => e.OrderId == order.Id && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput)
-            .SumAsync(e => (int?)e.Quantity, ct) ?? 0;
+            .Where(e => ids.Contains(e.OrderId) && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput)
+            .GroupBy(e => e.OrderId).Select(g => new { g.Key, N = g.Sum(e => e.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
 
         // Observed rate: output and scheduled plan time on each of the last N production dates up to now.
         var today = cal.LocalDate(now);
         var fromDate = today.AddDays(-(_options.RateLookbackDays - 1));
         var lookbackStart = cal.ToUtc(fromDate.AddDays(-1), TimeOnly.MinValue);
-        var recentEvents = await _db.ProductionOutputEvents.AsNoTracking()
-            .Where(e => e.OrderId == order.Id && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput
+        var recent = (await _db.ProductionOutputEvents.AsNoTracking()
+            .Where(e => ids.Contains(e.OrderId) && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput
                         && e.ProductionDate >= fromDate && e.ProductionDate <= today)
-            .Select(e => new { e.ProductionDate, e.Quantity, e.LineId, e.DowntimeMinutes, e.DowntimeReason, e.OperatorsPresent, e.IntervalStartUtc, e.IntervalEndUtc })
-            .ToListAsync(ct);
+            .Select(e => new { e.OrderId, e.ProductionDate, e.Quantity, e.LineId, e.DowntimeMinutes, e.DowntimeReason, e.OperatorsPresent, e.IntervalStartUtc, e.IntervalEndUtc })
+            .ToListAsync(ct))
+            .Select(e => new RecentOutput(e.OrderId, e.ProductionDate, e.Quantity, e.LineId, e.DowntimeMinutes, e.DowntimeReason, e.OperatorsPresent, e.IntervalStartUtc, e.IntervalEndUtc))
+            .ToLookup(e => e.OrderId);
+        return new RiskInputs(smv, worked, produced, recent, fromDate, today, lookbackStart);
+    }
+
+    /// <summary>
+    /// Delay risk for one order from its persisted output, its active plans
+    /// and the calendar (see <see cref="DelayRiskEstimator"/>), with
+    /// recommendations.
+    /// </summary>
+    public async Task<RiskAssessmentDto> RiskAsync(ProductionOrder order, DateTime now, CancellationToken ct, bool withRecommendations = true) =>
+        await RiskAsync(order, now, await RiskInputsAsync(new[] { order }, now, ct), withRecommendations, ct);
+
+    /// <summary>Delay risk without recommendations for many orders, from one load of their inputs; same result per order as the single-order RiskAsync.</summary>
+    public async Task<Dictionary<Guid, RiskAssessmentDto>> RisksAsync(IReadOnlyCollection<ProductionOrder> orders, DateTime now, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, RiskAssessmentDto>();
+        if (orders.Count == 0) return result;
+        var inputs = await RiskInputsAsync(orders, now, ct);
+        foreach (var o in orders) result[o.Id] = await RiskAsync(o, now, inputs, withRecommendations: false, ct);
+        return result;
+    }
+
+    private async Task<RiskAssessmentDto> RiskAsync(ProductionOrder order, DateTime now, RiskInputs inputs, bool withRecommendations, CancellationToken ct)
+    {
+        var cal = await CalendarAsync(ct);
+        var smv = inputs.Smv.GetValueOrDefault(order.StyleId);
+        var worked = inputs.Worked[order.Id].ToList();
+        var plans = worked.Where(p => p.Status == ProductionPlanStatus.Active).ToList();
+        var schedules = plans.Select(p => (Plan: p, Schedule: ProductionReadModel.Schedule(p, cal, smv.Smv))).ToList();
+        var windows = schedules.SelectMany(s => s.Schedule.Windows).ToList();
+        var pastWindows = worked.SelectMany(p => ScheduledUntilClosed(p, cal)).ToList();
+        var produced = inputs.Produced.GetValueOrDefault(order.Id);
+        var (today, fromDate, lookbackStart) = (inputs.Today, inputs.FromDate, inputs.LookbackStart);
+        var recentEvents = inputs.Recent[order.Id].ToList();
         var samples = new List<DailyRateSample>();
         for (var d = fromDate; d <= today; d = d.AddDays(1))
         {
@@ -307,35 +346,61 @@ internal sealed class ProductionReadModel
     }
 
     /// <summary>Bottleneck analysis for one line and style from recent time studies and the current layout.</summary>
-    public async Task<BottleneckResult> BottleneckAsync(string lineId, Guid styleId, DateTime now, CancellationToken ct)
+    public async Task<BottleneckResult> BottleneckAsync(string lineId, Guid styleId, DateTime now, CancellationToken ct) =>
+        (await BottlenecksAsync(new[] { (lineId, styleId) }, now, ct))[(lineId, styleId)];
+
+    /// <summary>
+    /// Bottleneck analysis for many line + style pairs, loaded in five queries whatever
+    /// the number of pairs; each result is the same as <see cref="BottleneckAsync"/> for that pair.
+    /// </summary>
+    public async Task<Dictionary<(string LineId, Guid StyleId), BottleneckResult>> BottlenecksAsync(IReadOnlyCollection<(string LineId, Guid StyleId)> pairs,
+        DateTime now, CancellationToken ct)
     {
-        var ops = await _db.StyleOperations.AsNoTracking().Where(o => o.StyleId == styleId).OrderBy(o => o.Sequence).ToListAsync(ct);
+        var result = new Dictionary<(string LineId, Guid StyleId), BottleneckResult>();
+        if (pairs.Count == 0) return result;
+        var lineIds = pairs.Select(p => p.LineId).Distinct().ToList();
+        var styleIds = pairs.Select(p => p.StyleId).Distinct().ToList();
         var cutoff = now.AddDays(-_options.ObservationMaxAgeDays);
-        var all = await _db.OperationObservations.AsNoTracking().Where(o => o.LineId == lineId && o.StyleId == styleId).ToListAsync(ct);
-        var latestPerOp = all.GroupBy(o => o.OperationId).Select(g => g.OrderByDescending(o => o.ObservedAtUtc).First()).ToList();
-        var fresh = latestPerOp.Where(o => o.ObservedAtUtc >= cutoff).ToList();
-        var stale = latestPerOp.Count - fresh.Count;
-        var layout = await _db.LineLayouts.AsNoTracking().Include(l => l.Stations)
-            .FirstOrDefaultAsync(l => l.LineId == lineId && l.StyleId == styleId && l.IsCurrent, ct);
 
-        // Recorded line output per hour for this style over the observation window (sewing output with operators).
-        var orderIds = await _db.ProductionOrders.AsNoTracking().Where(o => o.StyleId == styleId).Select(o => o.Id).ToListAsync(ct);
-        var recent = await _db.ProductionOutputEvents.AsNoTracking()
-            .Where(e => e.LineId == lineId && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput && orderIds.Contains(e.OrderId)
-                        && e.IntervalStartUtc >= cutoff)
-            .Select(e => new { e.Quantity, e.IntervalStartUtc, e.IntervalEndUtc }).ToListAsync(ct);
-        double? lineRate = null;
-        if (recent.Count > 0)
+        var opsByStyle = (await _db.StyleOperations.AsNoTracking().Where(o => styleIds.Contains(o.StyleId)).OrderBy(o => o.Sequence).ToListAsync(ct))
+            .ToLookup(o => o.StyleId);
+        // Lines x styles may fetch observations / layouts of pairs not asked for; they are picked per pair below.
+        var observations = (await _db.OperationObservations.AsNoTracking().Where(o => lineIds.Contains(o.LineId) && styleIds.Contains(o.StyleId)).ToListAsync(ct))
+            .ToLookup(o => (o.LineId, o.StyleId));
+        var layouts = (await _db.LineLayouts.AsNoTracking().Include(l => l.Stations)
+                .Where(l => lineIds.Contains(l.LineId) && styleIds.Contains(l.StyleId) && l.IsCurrent).ToListAsync(ct))
+            .GroupBy(l => (l.LineId, l.StyleId)).ToDictionary(g => g.Key, g => g.First());
+
+        // Recorded line output per hour for the style over the observation window (sewing output with operators).
+        var orderStyles = await _db.ProductionOrders.AsNoTracking().Where(o => styleIds.Contains(o.StyleId)).Select(o => new { o.Id, o.StyleId }).ToListAsync(ct);
+        var styleOfOrder = orderStyles.ToDictionary(o => o.Id, o => o.StyleId);
+        var orderIds = orderStyles.Select(o => o.Id).ToList();
+        var recentAll = (await _db.ProductionOutputEvents.AsNoTracking()
+                .Where(e => lineIds.Contains(e.LineId) && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput && orderIds.Contains(e.OrderId)
+                            && e.IntervalStartUtc >= cutoff)
+                .Select(e => new { e.LineId, e.OrderId, e.Quantity, e.IntervalStartUtc, e.IntervalEndUtc }).ToListAsync(ct))
+            .ToLookup(e => (e.LineId, styleOfOrder[e.OrderId]));
+
+        foreach (var (lineId, styleId) in pairs.Distinct())
         {
-            var cal = await CalendarAsync(ct);
-            var minutes = recent.Sum(e => (e.IntervalEndUtc - e.IntervalStartUtc).TotalMinutes - cal.BreakMinutesWithin(e.IntervalStartUtc, e.IntervalEndUtc));
-            if (minutes > 0) lineRate = ProductionMetrics.Round1(recent.Sum(e => e.Quantity) / (minutes / 60));
+            var latestPerOp = observations[(lineId, styleId)].GroupBy(o => o.OperationId).Select(g => g.OrderByDescending(o => o.ObservedAtUtc).First()).ToList();
+            var fresh = latestPerOp.Where(o => o.ObservedAtUtc >= cutoff).ToList();
+            var stale = latestPerOp.Count - fresh.Count;
+            var layout = layouts.GetValueOrDefault((lineId, styleId));
+            var recent = recentAll[(lineId, styleId)].ToList();
+            double? lineRate = null;
+            if (recent.Count > 0)
+            {
+                var cal = await CalendarAsync(ct);
+                var minutes = recent.Sum(e => (e.IntervalEndUtc - e.IntervalStartUtc).TotalMinutes - cal.BreakMinutesWithin(e.IntervalStartUtc, e.IntervalEndUtc));
+                if (minutes > 0) lineRate = ProductionMetrics.Round1(recent.Sum(e => e.Quantity) / (minutes / 60));
+            }
+            result[(lineId, styleId)] = BottleneckAnalyzer.Analyze(
+                opsByStyle[styleId].Select(ProductionSupport.ToBalance).ToList(),
+                fresh.Select(o => new CycleObservation(o.OperationId, o.CycleSeconds, o.OperatorsAssigned, o.QueueBefore, o.ObservedAtUtc, o.SampleCount)).ToList(),
+                layout?.Stations.Select(s => new StationAssignment(s.StationNo, s.OperationIds)).ToList(),
+                lineRate, stale);
         }
-
-        return BottleneckAnalyzer.Analyze(
-            ops.Select(ProductionSupport.ToBalance).ToList(),
-            fresh.Select(o => new CycleObservation(o.OperationId, o.CycleSeconds, o.OperatorsAssigned, o.QueueBefore, o.ObservedAtUtc, o.SampleCount)).ToList(),
-            layout?.Stations.Select(s => new StationAssignment(s.StationNo, s.OperationIds)).ToList(),
-            lineRate, stale);
+        return result;
     }
 }

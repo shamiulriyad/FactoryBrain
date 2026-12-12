@@ -1,58 +1,343 @@
 <div align="center">
 
-# 🧵 BunonBrain
+<img src="frontend/public/brand/icon-512.png" alt="BunonBrain logo" width="104" />
 
-**AI operations platform for Bangladeshi garment (RMG) factories**
+# BunonBrain
 
-Live line throughput · machine health and energy · QC defects · floor alerts ·
-AI agents over a factory knowledge graph. Branded **BunonBrain** in the UI, in
-English.
+### One operating system for the whole garment floor.
 
-![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white)
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+**Smart Workforce. Stronger RMG.** · Built for Bangladesh's garment (RMG) factories
+
+Production, quality, merchandising, LC and bank documents, compliance, purchasing, attendance,
+the medical centre and approvals in one system, with the factory inbox and AI working alongside
+the people who decide.
+
+<br />
+
+<a href="https://bunonbrain.vercel.app/explore-demo"><img src="https://img.shields.io/badge/%E2%96%B6%20Try%20the%20live%20demo-no%20sign--up-059669?style=for-the-badge" alt="Try the live demo" /></a>
+<a href="https://bunonbrain.vercel.app"><img src="https://img.shields.io/badge/Website-bunonbrain.vercel.app-10263D?style=for-the-badge" alt="Website" /></a>
+<a href="#-demo-video"><img src="https://img.shields.io/badge/Demo%20video-watch-E8A33D?style=for-the-badge" alt="Demo video" /></a>
+
+<br />
+
+![Next.js](https://img.shields.io/badge/Next.js-15.5-000000?logo=nextdotjs&logoColor=white)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![SignalR](https://img.shields.io/badge/Real--time-SignalR-5C2D91)
+![MQTT](https://img.shields.io/badge/IoT-MQTT-660066?logo=mqtt&logoColor=white)
+![API](https://img.shields.io/website?url=https%3A%2F%2Fbunonbrain-api-8792.onrender.com%2Fhealth&label=API&up_message=online&down_message=offline)
 ![License](https://img.shields.io/badge/license-MIT-green)
-
-[Features](#-features) ·
-[Architecture](#-architecture) ·
-[Quick start](#-quick-start) ·
-[Configuration](#-configuration) ·
-[API](#-api-overview) ·
-[Live deployment](#-live-deployment) ·
-[Project structure](#-project-structure)
 
 </div>
 
 ---
 
-## ✨ Features
+<div align="center">
 
-| | Feature | What it does |
-|---|---|---|
-| 📊 | **Overview** | Morning brief, line board (throughput and bottlenecks), QC summary, live sensor readings |
-| 💬 | **Ask BunonBrain** | Answers questions from manuals and policies with hybrid RAG (vector + BM25) and cites its sources |
-| 🤖 | **Agents** | Agent runs with a risk tier, and an approval queue for risky actions |
-| 🏭 | **Production planning** | Orders, approval-gated production plans, recorded / imported output, planned vs actual, line efficiency from SMV, WIP, delivery risk, time-study bottlenecks and line-balancing proposals, all from the plant's own records |
-| 🧾 | **Merchandising** | Buyer orders and milestones; upload POs, tech packs and spec sheets (PDF, DOCX, CSV, text) in versions; values extracted with their quoted source and checked; merchandisers correct and confirm them; conflicts between documents flagged and resolved; deadlines and missing information from the stored records |
-| 🔍 | **Quality inspection** | Upload garment photos, AI defect detection with boxes (configurable vision provider), inspector review and corrections, inspection history, defect rates and DHU from reviewed records |
-| 👷 | **Workforce (demo)** | Worker directory and profiles, manual roll-call attendance, leave and overtime, neutral performance, machine skills and training, grievances and confidential wellbeing on browser-only demo data |
-| 🚨 | **Floor alerts** | Alerts stored by the backend and broadcast over SignalR (`/hubs/factory`) |
-| 🔐 | **Access control** | Twenty roles, permission-based, scoped to factories and production lines; each factory's data (merchandising, QC, production, styles, approvals, alerts, documents, mail) is kept apart, and a record outside the caller's factories answers 404 ([ACCESS_CONTROL.md](ACCESS_CONTROL.md)) |
-| 🧵 | **Workers & workstations** | Worker register, RFID cards, workstation assignments and transfers |
-| 🕒 | **Attendance & shifts** | Shifts, attendance, breaks and overtime with approvals |
-| 📷 | **Cameras & devices** | Camera registration, coverage, video sources (encrypted credentials), polygon zones; IoT devices with heartbeat health and a device simulator |
-| 🖥 | **Central monitoring** | Monitoring room, camera grid, event timeline, alerts (acknowledge / escalate / resolve / dismiss) and a simulator, live over SignalR (`/hubs/monitoring`), scoped per factory and line ([MONITORING_EVENTS.md](MONITORING_EVENTS.md)) |
-| 🪪 | **Verified worker identity** | Links a camera track to a worker only when an active RFID card is read at a reader mapped to the worker's assigned workstation and exactly one track is in that workstation's camera zone; ambiguous cases go to a manual review queue with an audit trail. RFID simulator included. Never by face or appearance; raw card UIDs never exposed ([IDENTITY_ASSOCIATION.md](IDENTITY_ASSOCIATION.md)) |
-| 📊 | **Factory analytics & reports** | Factory overview, production (line / shift / machine, hourly / daily, planned vs actual), machine uptime and downtime (missing data is never downtime), workforce (attendance, overtime, assignments), AI activity observations (estimates, aggregate only) and rule-based operational insights with evidence; daily / weekly / monthly and topic reports as CSV / PDF, scoped and audited ([ANALYTICS.md](ANALYTICS.md)) |
-| 🎯 | **Production planning & targets** | Orders with a lifecycle and history, garment styles and operation sequences, allocation of orders over lines (with a recorded override beyond the order quantity), versioned targets, capacity estimates that say what is missing instead of guessing, daily plans (review, approval, publication, revisions), planned vs actual from the IoT counters (verified output counters only), delay and capacity exceptions with their evidence, and plan-vs-actual reports ([PLANNING.md](PLANNING.md)) |
-| 📧 | **Email inbox** | Factory mailboxes read over IMAP (read-only, nothing is sent): mail from buyers, suppliers and banks with its document attachments, the document type each one points to, a draft document from an attachment in one step, an AI reply draft for a person to edit and send from their own mail (facts it lacks left as [needs input]), dismiss; per factory, audited |
-| 📄 | **Factory documentation automation** | 71 document types across production, HR, store, quality, merchandising, compliance, commercial, devices, procurement, accounts, maintenance and security: reports generated from records, forms with server-side calculations (AQL, 4-point fabric scoring, costing, wages, totals, stock), uploads read by rules first and the configured AI only for missing fields, AI drafts of free-text fields, versions, approval by type and risk, PDF / Excel / Word downloads, missing-document and overdue notifications, and a store stock ledger. Cross-checks catch errors before they cost money: invoice ↔ packing list ↔ LC (with accepted LC amendments), supplier bill ↔ supplier PO ↔ GRN (three-way match), salary sheet ↔ payroll input, goods at the gate ↔ approved gate pass, suppliers against the approved supplier list. Reminders: licenses and certificates 30 / 15 / 7 days before expiry, preventive maintenance a week before it is due ([DOCUMENTS.md](DOCUMENTS.md)) |
-| 🏭 | **Machine monitoring & IoT** | Machine states from sensor telemetry (RUNNING / IDLE / STOPPED / ERROR, OFFLINE or UNKNOWN when sensors can't be trusted, maintenance), production counts from piece counters with configurable counting rules, shifts and audited corrections, machine alerts through the existing alert workflow, device health; MQTT (preferred), HTTP device keys and an IoT simulator through one pipeline. Simulated and real data never mix ([IOT_INTEGRATION.md](IOT_INTEGRATION.md)) |
-| 👁 | **Computer vision (Python)** | Separate FastAPI service in [`computer-vision/`](computer-vision/): YOLO person detection + ByteTrack tracking + zone association, plus optional activity recognition (YOLO pose + temporal classification of basic posture / movement: standing, sitting, walking, bending, reaching, or unknown) and a garment-activity pipeline (dataset tools, training, evaluation and live inference of a CNN + GRU model for sewing, cutting, packing…; no model trained yet, accuracy pending), sending REAL events to the monitoring room. No face recognition, no worker identities, no productivity scoring |
-| 🎭 | **Demo mode** | With no LLM key, Ask and agent runs return deterministic canned answers |
-| 📄 | **PDF RAG (Python)** | Standalone LangChain + Qdrant + Gemini pipeline in [`rag/`](rag/) |
+### 🖥 The homepage, scrolling
+
+<a href="https://bunonbrain.vercel.app">
+  <img src=".github/readme/homepage-scroll.webp" alt="The BunonBrain homepage scrolling from top to bottom" width="820" />
+</a>
+
+<sub>The live homepage at <a href="https://bunonbrain.vercel.app">bunonbrain.vercel.app</a>, playing top to bottom.</sub>
+
+</div>
+
+<details>
+<summary><b>📜 Scroll through the full homepage yourself</b></summary>
+<br />
+<p align="center"><img src=".github/readme/homepage-full.jpg" alt="The full BunonBrain homepage" width="760" /></p>
+</details>
+
+---
+
+## 📑 Contents
+
+[At a glance](#-at-a-glance) ·
+[The problem](#-the-problem) ·
+[The solution](#-the-solution) ·
+[Product tour](#-product-tour) ·
+[Live demo](#-try-the-live-demo) ·
+[Features](#-everything-it-does) ·
+[Responsible AI](#-designed-to-be-trusted) ·
+[Architecture](#-architecture) ·
+[Tech stack](#-tech-stack) ·
+[Quality](#-engineering-quality) ·
+[Run it locally](#-run-it-locally) ·
+[Deployment](#-deployment) ·
+[Docs](#-documentation)
+
+---
+
+## 📊 At a glance
+
+<div align="center">
+
+| 🧩 **22** | 👥 **28** | 📄 **71** | 🏢 **12** | 🧪 **2,800+** |
+|:---:|:---:|:---:|:---:|:---:|
+| modules in production | roles, one for every desk | factory document types | departments covered | automated backend tests |
+
+</div>
+
+**Why it matters:** garments earn about **81%** of Bangladesh's exports (**$39.3B** of $48.3B in
+FY2024-25), across **2,100+** active BGMEA factories, yet the sector's Industry 4.0 maturity scores
+only **1.91 / 5**. Every factory moves tens of millions of dollars a year through documents where
+one small mistake is costly. *Sources are listed on the website's [about page](https://bunonbrain.vercel.app/about#market).*
+
+---
+
+## 🔥 The problem
+
+> **Garment factories run on information that arrives late, and is typed twice.**
+
+| | Problem | What it costs |
+|:---:|---|---|
+| ⏱ | **Information arrives after the hour is lost** | A stopped machine or a pile of bundles is noticed on a floor walk and reported at the end of the shift. |
+| 📉 | **Plans drift from the floor** | Plans live in spreadsheets and are compared with actual output days later, too late to rebalance. |
+| ⌨️ | **The same data typed ten times** | Style, PO, quantity and colour breakdown are retyped into the BOM, booking, plan, invoice and packing list. |
+| 📥 | **Hours lost in the inbox** | Buyer, supplier and bank mail is read and its attachments copied into spreadsheets by hand, every day. |
+| 🏦 | **Small mismatches stop payments** | An invoice that disagrees with the LC, or late documents, and the bank raises a discrepancy. |
+| 🗂 | **Decisions and deadlines leave no record** | Approvals happen verbally, licenses lapse unnoticed, and nobody can say later who decided and why. |
+
+---
+
+## 💡 The solution
+
+**One platform, seven outcomes.** Each solution combines the modules one part of the plant needs.
+
+| | Solution | What it gives the factory |
+|:---:|---|---|
+| 👷 | **Workforce Management** | Worker register, assignments, attendance, shifts, leave and overtime with approvals |
+| 🏭 | **Factory Operations** | Live floor map, line board, floor alerts, machines over MQTT and the monitoring room |
+| 🧵 | **Production Management** | Orders, styles, plans, hourly output, line efficiency from SMV, WIP, delivery risk and line balancing |
+| 🔍 | **Quality Management** | Photo inspection with AI defect detection, inspector review, DHU and defect rates |
+| 🏦 | **Commercial & Compliance** | 71 document types, LC and bank checks, three-way matching, license and audit reminders |
+| 🩺 | **Worker Health & Safety** | The factory medical centre: emergencies, visits, medicines, checkups, referrals, private by design |
+| 📈 | **Analytics & Intelligence** | Reports, AI agents, a factory knowledge assistant and the Factory Brain graph |
+
+**How it works:** **Connect** your records (mail, documents, output, photos; sensors and cameras when
+ready) → **See** status calculated from them, shared by role → **Decide**: checks, agents and AI drafts
+propose, authorised people approve → **Record**: every decision goes to an audit log that can't be edited.
+
+---
+
+## 🎬 Product tour
+
+Real screens from the running application, on sample factory data.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="frontend/public/site/screens/overview.jpg" alt="Factory overview" /><br />
+      <b>Factory overview</b><br /><sub>Floor status, key measures and the line status board for the day.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="frontend/public/site/screens/floor-map.jpg" alt="Live floor map" /><br />
+      <b>Live floor map</b><br /><sub>Every floor with its people, machines, open alerts and an OK / Watch / Act status.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="frontend/public/site/screens/monitoring.jpg" alt="Monitoring room" /><br />
+      <b>Monitoring room & camera AI</b><br /><sub>Cameras, devices and alerts as they happen; simulated events are labelled.</sub>
+    </td>
+    <td valign="top">
+      <img src="frontend/public/site/screens/brain.jpg" alt="Factory Brain graph" /><br />
+      <b>Factory Brain</b><br /><sub>Floors, lines, machines, orders, buyers and risks drawn as one connected map.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="frontend/public/site/screens/qc.jpg" alt="Quality inspections" /><br />
+      <b>Quality inspections</b><br /><sub>Model predictions next to inspectors' verified outcomes.</sub>
+    </td>
+    <td valign="top">
+      <img src="frontend/public/site/screens/approvals.jpg" alt="Approvals queue" /><br />
+      <b>Approvals</b><br /><sub>Recommendations with their reasoning and a decision by an accountable person.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="frontend/public/site/screens/workforce.jpg" alt="Workforce overview" /><br />
+      <b>Workforce</b><br /><sub>Headcount, attendance, leave, overtime and performance from the factory's records.</sub>
+    </td>
+    <td valign="top">
+      <img src="frontend/public/site/screens/integrations.jpg" alt="Integrations" /><br />
+      <b>Data sources</b><br /><sub>RFID and attendance readers, machine sensors and counters, with when each last reported.</sub>
+    </td>
+  </tr>
+</table>
+
+### 🎥 Demo video
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=g3HMfyzeR7I"><img src=".github/readme/demo-video.jpg" alt="Watch the BunonBrain demo video" width="720" /></a>
+</p>
+
+---
+
+## 🚀 Try the live demo
+
+<p align="center">
+  <a href="https://bunonbrain.vercel.app/explore-demo"><b>bunonbrain.vercel.app/explore-demo</b></a> · no sign-up, no password
+</p>
+
+The demo opens a session by itself. **Choose a team, then a role**, and you land on that role's real
+dashboard with exactly the access that role has. Come back any time to switch role. It runs on a
+separate demo database with sample data, restored every day.
+
+<p align="center">
+  <img src=".github/readme/explore-demo-teams.jpg" alt="The demo's team picker: six teams with a photo each" width="820" />
+</p>
+
+| Team | Roles you can try |
+|---|---|
+| 🏢 **Management & administration** | Super Admin · Factory Admin · Factory Manager · Management Viewer |
+| 🧵 **Production & quality** | Production Supervisor · IE / Planning Officer · QC / QA Officer · Maintenance Officer |
+| 👷 **People & compliance** | HR / Attendance Officer · Compliance Officer · Worker |
+| 📦 **Orders, stores & finance** | Merchandiser · Commercial / Shipping · Procurement / Purchase · Store / Inventory · Accounts / Finance · Document Controller |
+| 📹 **Security & monitoring** | Monitoring Operator · Security / Gate Officer · IT / Device Administrator |
+| 🩺 **Healthcare** | Medical Admin · Doctor · Nurse · Medical Officer · Medical Store Officer · Welfare Officer · Health & Safety Officer · External Referral Coordinator |
+
+<details>
+<summary><b>🩺 See the Healthcare team in the demo</b></summary>
+<br />
+<p align="center"><img src=".github/readme/explore-demo-healthcare.jpg" alt="The Healthcare team's eight roles in the demo" width="820" /></p>
+</details>
+
+More about the demo: [DEMO.md](DEMO.md)
+
+---
+
+## 🧭 Everything it does
+
+All **22 modules** are in production. Open an area for the details.
+
+<details open>
+<summary><b>🧵 Production & quality</b></summary>
+
+- **Production planning:** orders with a lifecycle and history, garment styles and operation
+  bulletins (SMV), allocation of orders over lines, versioned targets, capacity estimates that say
+  what is missing instead of guessing, and daily plans with review, approval and publication.
+- **Output and efficiency:** hourly output recorded or imported, planned vs actual, line efficiency
+  from SMV, WIP between stages, delivery risk per order, time-study bottlenecks and line-balancing
+  proposals that need an approval before they change the layout ([PLANNING.md](PLANNING.md)).
+- **Line board & floor alerts:** line status for the day, alerts stored by the backend and pushed
+  live over SignalR.
+- **Quality inspection:** garment photos analysed for defects with boxes (configurable vision
+  provider), inspector review and corrections, inspection history, DHU and defect rates from
+  reviewed records.
+- **Machine monitoring (IoT):** machines running, idle, stopped or in error from sensor telemetry,
+  production counts from piece counters, device health; MQTT, HTTP device keys and a simulator
+  through one pipeline. Simulated and real data never mix ([IOT_INTEGRATION.md](IOT_INTEGRATION.md)).
+- **Maintenance:** breakdown and maintenance records with the cause of each stoppage, preventive
+  plans with reminders and spare-part requisitions checked against store stock.
+
+</details>
+
+<details>
+<summary><b>🏦 Documents, commercial & compliance</b></summary>
+
+- **Document automation:** 71 document types across 12 departments: reports generated from records,
+  forms with server-side calculations (AQL, 4-point fabric scoring, costing, wages, stock), uploads
+  read by rules first and AI only for missing fields, versions, approval by type and risk, and
+  PDF / Excel / Word downloads ([DOCUMENTS.md](DOCUMENTS.md)).
+- **Catch the mistake in the factory, not at the bank:** invoice ↔ packing list ↔ LC (with accepted
+  amendments), supplier bill ↔ PO ↔ goods received (three-way match), salary sheet ↔ payroll input,
+  goods at the gate ↔ approved gate pass, suppliers against the approved list.
+- **Commercial, LC & banking:** export and BTB LCs with the 75% limit, UD / UP, EXP, bills of
+  exchange and shipment documents, checked before the bank sees them.
+- **Merchandising:** buyer orders and milestones; POs, tech packs and spec sheets uploaded in
+  versions, values extracted with their quoted source, conflicts between documents flagged.
+- **Email inbox & AI replies:** factory mailboxes read over IMAP (nothing is sent automatically);
+  an attachment becomes a draft document in one click; replies drafted for a person to send.
+- **Compliance & licenses:** reminders 30, 15 and 7 days before a license expires; fire drills,
+  audits and training on record.
+- **Procurement, store & accounts:** approved suppliers, supplier POs, goods received notes, a stock
+  ledger and supplier bills matched three ways before payment.
+
+</details>
+
+<details>
+<summary><b>📹 Live floor: monitoring, cameras & the Factory Brain</b></summary>
+
+- **Live floor map:** every production floor with its people, machines, open alerts and an
+  OK / Watch / Act status.
+- **Monitoring room:** camera grid, event timeline and alerts (acknowledge, escalate, resolve,
+  dismiss), live over SignalR and scoped per factory and line ([MONITORING_EVENTS.md](MONITORING_EVENTS.md)).
+- **Camera AI:** a browser webcam sends frames to the server, which asks a vision model about
+  people, helmets, safety vests and possible incidents; confirmed changes become events and
+  alerts. Nothing to install ([CAMERA_AI.md](CAMERA_AI.md)).
+- **Computer vision service (Python):** YOLO person detection, ByteTrack tracking and zone
+  association, with optional pose-based activity recognition ([computer-vision/](computer-vision/)).
+  No face recognition and no productivity scoring.
+- **Verified worker identity:** a camera track is linked to a worker only when an active RFID card
+  is read at that worker's workstation and exactly one person is in its camera zone; anything
+  unclear goes to a manual review queue ([IDENTITY_ASSOCIATION.md](IDENTITY_ASSOCIATION.md)).
+- **Factory Brain:** floors, lines, machines, orders, buyers, styles, targets and risks as one
+  connected graph.
+
+</details>
+
+<details>
+<summary><b>👷 People: workforce, attendance & the medical centre</b></summary>
+
+- **Workforce management:** worker profiles, workstation assignments and transfers, RFID cards,
+  appointment letters with minimum-wage and house-rent checks, adolescent workers flagged.
+- **Attendance & shifts:** shifts, attendance, breaks, corrections, leave and overtime with
+  approvals, in each factory's own time zone (Dhaka by default).
+- **Medical centre & worker health:** emergencies raised from the floor and answered live; visits
+  with vital signs and triage; prescriptions with allergy warnings; a medicine store dispensed
+  first-expiry-first-out; checkup campaigns, hospital referrals, occupational injuries and
+  Bangla-first health awareness. **8 medical roles**, and clinical records open only to the medical
+  team ([MEDICAL.md](MEDICAL.md)).
+
+</details>
+
+<details>
+<summary><b>🤖 AI, analytics & approvals</b></summary>
+
+- **Ask BunonBrain:** answers questions from the factory's manuals and policies with hybrid
+  retrieval (vector + keyword) and cites its sources.
+- **Agents & insights:** agent runs with a risk tier; risky actions wait in an approval queue.
+  Rule-based operational insights come with their evidence.
+- **Reports & analytics:** factory, production, machine, workforce and activity analytics; daily,
+  weekly and monthly reports as CSV and PDF, scoped and audited ([ANALYTICS.md](ANALYTICS.md)).
+- **Approvals & workflow:** approvals by risk; high-risk decisions need a higher permission and a
+  rejection needs a reason. Every decision goes to an append-only audit log.
+- **Works without AI keys:** with no provider configured, the assistant and agents switch to a
+  clearly labelled demo mode instead of failing.
+
+</details>
+
+<details>
+<summary><b>🔐 Access control</b></summary>
+
+- **28 roles** (20 plant roles and 8 medical roles), each with its own menu and home page.
+- Permission-based and scoped by **factory and production line**, enforced by the server on every
+  request. Each factory's data is kept apart: a record outside the caller's factories answers 404.
+- Full matrix, rules and user / role / factory APIs: [ACCESS_CONTROL.md](ACCESS_CONTROL.md).
+
+</details>
+
+---
+
+## 🛡 Designed to be trusted
+
+| | Principle | In practice |
+|:---:|---|---|
+| 🧑‍⚖️ | **People decide, software proposes** | Agents, vision models and AI drafts recommend. An authorised person approves, and the decision is recorded. |
+| 🔐 | **Access that matches the org chart** | 28 roles; factory and line scope enforced by the server on every request; each factory's data kept apart. |
+| 🩺 | **Health records stay with the medical team** | Clinical records open only to medical roles, administrators included, and every opening is logged. Management sees anonymised counts. |
+| 🔢 | **Numbers you can trace** | Efficiency, WIP, DHU, stock and LC positions are calculated from records, with nothing estimated or filled in. |
+| 🏷 | **Simulated data is labelled** | Simulator and demo data are marked as such and never mixed with real records. |
+| 👁 | **No face recognition** | Identity comes from RFID cards at assigned workstations, never from a face or appearance. |
+
+**Built for Bangladesh:** export and BTB LCs with the 75% limit, UD / UP, EXP, GRN, AQL and packing
+lists as plants file them; Dhaka time by default; local wage rules; and the roles of an RMG plant
+from merchandiser to the medical centre.
 
 ---
 
@@ -60,68 +345,107 @@ English.
 
 ```mermaid
 flowchart LR
-    user(["👷 Browser"])
+    user(["👷 Browser<br/>office · floor · phone"])
 
-    subgraph FE["Frontend · Next.js 15 · :3000"]
-        ui["React pages + Zustand"]
-        proxy["/api/* rewrite<br/>+ admin proxy"]
-        ui --> proxy
+    subgraph V["Vercel"]
+        web["Next.js 15 website + app<br/>/api and /hubs forwarded"]
     end
 
-    subgraph BE["Backend · ASP.NET Core 10 · :5000"]
-        ctrl["Controllers<br/>auth · validation · rate limit"]
-        svc["Services<br/>Ask · RAG · Agents · Sensors · QC"]
-        sim["Simulator<br/>hosted service"]
-        hub["SignalR hub"]
-        ctrl --> svc
-        sim --> svc
-        svc --> hub
+    subgraph R["Render · Singapore"]
+        api["ASP.NET Core 10 API<br/>auth · permissions · audit<br/>planning · documents · QC · medical"]
+        hubs["SignalR hubs<br/>factory · monitoring · medical"]
+        rag["Python RAG service<br/>LangChain + Qdrant"]
+        api --- hubs
     end
 
-    db[("PostgreSQL<br/>+ pgvector")]
-    ai["LLM and embeddings<br/>OpenAI · Anthropic · Gemini"]
-
-    subgraph PY["rag/ · standalone"]
-        py["Python PDF RAG"] --> qd[("Qdrant")]
+    subgraph S["Supabase"]
+        db[("PostgreSQL + pgvector<br/>production database")]
+        demo[("Demo database<br/>reset every day")]
     end
 
-    user --> ui
-    proxy --> ctrl
-    svc --> db
-    svc -.->|"optional"| ai
-    py -.-> ai
+    ai["AI providers<br/>OpenAI · Gemini · Anthropic"]
+    iot["Machines & sensors<br/>MQTT · HTTP"]
+    cv["Computer vision<br/>YOLO + ByteTrack"]
+    mail["Factory mailboxes<br/>IMAP"]
+
+    user --> web --> api
+    api --> db
+    api --> demo
+    api --> rag
+    api -.->|optional| ai
+    rag -.-> ai
+    iot --> api
+    cv --> api
+    mail --> api
 ```
 
-- The browser talks only to Next.js, which rewrites `/api/*` to the .NET backend.
-- The backend owns all data and every AI call. With no keys it still runs: demo
-  answers and a local hash vectorizer.
-- `rag/` is a separate tool. The backend does not call it.
+- The browser talks only to the website, which forwards `/api/*` and `/hubs/*` to the API.
+- The API owns all data and every AI call. Without AI keys it still runs, with labelled demo answers.
+- A demo session is routed to its own database; real users and background jobs never touch it.
 
-📐 **Full diagrams** (backend layers, Ask request flow, live data, RAG, security):
-[ARCHITECTURE.md](ARCHITECTURE.md)
+📐 Full diagrams (backend layers, request flows, live data, RAG, security): [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ---
 
-## 🚀 Quick start
+## 🧰 Tech stack
 
-### Prerequisites
+| Layer | Technology |
+|---|---|
+| **Frontend** | Next.js 15.5 (App Router), TypeScript, Tailwind CSS, Zustand, React Hook Form + Zod, Recharts, React Flow, Three.js (React Three Fiber), Framer Motion, SignalR client |
+| **Backend** | ASP.NET Core 10, EF Core + Npgsql, FluentValidation, JWT + BCrypt, SignalR, MQTTnet, MailKit (IMAP), PdfPig, SkiaSharp, Swagger |
+| **Data** | PostgreSQL with pgvector (Supabase), separate demo database |
+| **AI** | OpenAI, Google Gemini or Anthropic (chosen in Settings), embeddings for retrieval, vision models for QC and camera AI |
+| **Python services** | RAG: LangChain, Qdrant, PyMuPDF · Computer vision: FastAPI, Ultralytics YOLO, ByteTrack, OpenCV, PyTorch |
+| **Hosting** | Vercel (website), Render (API with a persistent disk, RAG), Supabase (databases) |
+| **Testing** | xUnit + Testcontainers (real PostgreSQL), Playwright end-to-end, pytest |
+
+---
+
+## ✅ Engineering quality
+
+- **2,800+ automated backend tests** (xUnit), including database tests on a real PostgreSQL +
+  pgvector container and an endpoint access matrix that checks every role against every route.
+- **Browser end-to-end tests** (Playwright) on a disposable stack, plus a RAG golden-set evaluation.
+- **No test can reach a paid AI provider:** every outbound call is intercepted or faked.
+- **Security by default:** security headers and a Content Security Policy on the website,
+  permission checks on every request, rate limiting, encrypted AI keys and mailbox passwords, and
+  an append-only audit log.
+
+---
+
+## 💻 Run it locally
+
+<details>
+<summary><b>Prerequisites</b></summary>
 
 - Node.js 20+
 - .NET 10 SDK
-- PostgreSQL with the pgvector extension (local, Docker or Supabase)
+- PostgreSQL with the pgvector extension (Supabase, Docker or local)
 - Python 3.11 (only for `rag/` and `computer-vision/`)
 
-### 1. Environment
+</details>
 
-One `.env` at the repo root configures everything (frontend, API and `rag/`):
+<details>
+<summary><b>1 · Environment</b></summary>
+
+One `.env` at the repo root configures everything (website, API and `rag/`):
 
 ```bash
 cp .env.example .env        # then fill in BUNONBRAIN_DB, keys, etc.
 ```
 
-### 2. Database
+Every option is explained in [`.env.example`](.env.example). The file is git-ignored: never commit
+real values. Real shell or Docker environment variables always win over the file.
 
-Local Docker (matches the default `BUNONBRAIN_DB`):
+</details>
+
+<details>
+<summary><b>2 · Database</b></summary>
+
+Use **Supabase**: take the *Session pooler* connection string from Dashboard → Connect and put it in
+`BUNONBRAIN_DB`.
+
+Or run PostgreSQL with pgvector in Docker:
 
 ```bash
 docker run -d --name fb-pg -p 5432:5432 \
@@ -129,23 +453,27 @@ docker run -d --name fb-pg -p 5432:5432 \
   pgvector/pgvector:pg16
 ```
 
-Or use **Supabase**: take the *Session pooler* string from Dashboard → Connect
-and use the Supabase `BUNONBRAIN_DB` line in `.env`.
+</details>
 
-### 3. Backend API
+<details>
+<summary><b>3 · Backend API</b></summary>
 
 ```bash
 cd BunonBrain.Backend/BunonBrain.Api
 dotnet run                  # reads the repo-root .env
 ```
 
-The API listens on `http://localhost:5000`. On startup it creates the `vector`
-extension, applies EF Core migrations and seeds demo data.
+The API listens on `http://localhost:5000`. On startup it creates the `vector` extension, applies
+EF Core migrations and seeds the base data.
 
 - Health check: `GET /health`
 - Swagger UI (Development only): `/swagger`
+- Create the first **Super Admin** with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`, then sign in at `/login`.
 
-### 4. Frontend
+</details>
+
+<details>
+<summary><b>4 · Website</b></summary>
 
 ```bash
 cd frontend
@@ -153,10 +481,13 @@ npm install
 npm run dev                 # reads the repo-root .env
 ```
 
-Open **http://localhost:3000**. Requests to `/api/*` are proxied to the backend
-URL in `NEXT_PUBLIC_API_URL` / `DOTNET_API_URL` (default `http://localhost:5000`).
+Open **http://localhost:3000**. Requests to `/api/*` go to the API URL in `NEXT_PUBLIC_API_URL` /
+`DOTNET_API_URL` (default `http://localhost:5000`).
 
-### 5. PDF RAG (optional)
+</details>
+
+<details>
+<summary><b>5 · PDF RAG service (optional)</b></summary>
 
 ```bash
 cd rag
@@ -169,7 +500,10 @@ python ask.py "your question"
 
 Details: [rag/README.md](rag/README.md)
 
-### 6. Computer vision (optional)
+</details>
+
+<details>
+<summary><b>6 · Computer vision service (optional)</b></summary>
 
 ```bash
 cd computer-vision
@@ -181,19 +515,15 @@ copy .env.example .env                               # set CV_API_KEY and CV_BAC
 python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8100
 ```
 
-The backend needs the same key in the repo-root `.env` (`CV_SERVICE_KEY`, at
-least 32 characters) and the factories it may serve (`CV_SERVICE_FACTORIES`,
-e.g. `MAIN`). Then start a camera with `POST /cameras/{id}/start` (header
-`X-API-Key`) and watch its events in **Monitoring room**. Details, webcam / RTSP
-setup and the event contract: [computer-vision/README.md](computer-vision/README.md).
+The API needs the same key in the repo-root `.env` (`CV_SERVICE_KEY`, at least 32 characters) and
+the factories it may serve (`CV_SERVICE_FACTORIES`, e.g. `MAIN`). Start a camera with
+`POST /cameras/{id}/start` (header `X-API-Key`) and watch its events in the **Monitoring room**.
+Details: [computer-vision/README.md](computer-vision/README.md).
 
----
+</details>
 
-## ⚙ Configuration
-
-**One file for everything:** `.env` at the repo root (template:
-[`.env.example`](.env.example), every option explained there). It is git-ignored.
-Never commit real values. Real shell or Docker env vars always win over the file.
+<details>
+<summary><b>⚙ Configuration reference</b></summary>
 
 | App | How it finds the root `.env` | Main keys |
 |---|---|---|
@@ -201,144 +531,73 @@ Never commit real values. Real shell or Docker env vars always win over the file
 | .NET API | `Program.cs` walks up from its working directory | `BUNONBRAIN_DB`, `JWT_SIGNING_KEY`, `SEED_ADMIN_*`, `LLM_*`, `RAG_EMBEDDING_*`, `CORS_ORIGINS`, `SIMULATOR_ENABLED` |
 | Python RAG | `rag/config.py` loads `../.env` | `GOOGLE_API_KEY`, `PYRAG_*` |
 
-The Python keys carry a `PYRAG_` prefix so they never clash with the API's
-(for example, both have an LLM model setting).
-
-- Every API route except `/health` and `/api/auth/{login,refresh,logout}`
-  needs a signed-in user. Create the first **Super Admin** with `SEED_ADMIN_EMAIL` /
-  `SEED_ADMIN_PASSWORD`, then sign in at `/login`. Access is role-based with
-  factory and production-line scope: twenty system roles (Super Admin, Factory
-  Admin, Factory Manager, Production Supervisor, Monitoring Operator, HR /
-  Attendance Officer, IT / Device Administrator, Worker, and the documentation
-  roles Document Controller, Merchandiser, Store / Inventory Officer, QC / QA
-  Officer, Compliance Officer, Commercial / Shipping Officer, and Management
-  Viewer, IE / Planning Officer, Procurement / Purchase Officer, Accounts /
-  Finance Officer, Maintenance Officer and Security / Gate Officer) grant module
-  permissions, and the API checks a permission on every request. See
-  [ACCESS_CONTROL.md](ACCESS_CONTROL.md) for the matrix, the rules and the
-  user / role / factory APIs. `ADMIN_API_TOKEN` is retired and no longer read.
-
+- Every API route except `/health` and `/api/auth/{login,refresh,logout}` needs a signed-in user.
 - `JWT_SIGNING_KEY` (32+ bytes) is required in Production.
-- `LLM_PROVIDER` can be `openai`, `gemini` or `anthropic`. An Admin can also
-  set the provider, model and key in **Settings → Advanced**; saved settings
-  are stored in the database (the key encrypted with
-  `AI_SETTINGS_ENCRYPTION_KEY`), survive restarts, take effect from the next
-  question, and from then on win over the `LLM_*` variables (which are read
-  only at startup). Clearing them really switches Ask to demo mode.
-- Embeddings are configured separately (`RAG_EMBEDDING_*`, or Settings →
-  Advanced): an LLM key never changes them. With no embedding key, RAG uses a
-  local hash vectorizer. Changing the embedding provider or dimensions, or
-  reindexing, shows a plan (documents, vector size, cost) and runs only after an
-  Admin confirms it; the API never re-embeds on its own at startup.
-- Quality inspection: `QC_VISION_PROVIDER` = `llm` (the configured LLM provider's vision model)
-  or `http` (your own detection model, contract in ARCHITECTURE.md §9). Unset, inspections
-  are stored and marked "AI analysis not configured" and can be reviewed manually; nothing
-  is predicted. Images are stored under `QC_IMAGE_STORAGE_PATH` (mount a volume in Docker).
-- Production planning: set `PRODUCTION_TIME_ZONE` to the plant's zone (default UTC); lines, shifts and
-  styles are added by an Admin on Production → Setup, nothing is seeded. Formulas and the approval
-  workflow: ARCHITECTURE.md §10; other `PRODUCTION_*` settings: `.env.example`.
-- Merchandising: `MERCH_EXTRACTION_PROVIDER` is `rules` by default (a label / table parser, not AI);
-  `llm` uses the language model from Settings → AI; `none` turns extraction off. Originals are stored
-  under `MERCH_DOCUMENT_STORAGE_PATH` (mount a volume in Docker). There is no OCR; mail reaches the
-  documents through the Email inbox below. Details: ARCHITECTURE.md §11.
-- Documents and inbox: `DOCUMENT_AUTOMATION_ENABLED=true` runs the document automation every 30
-  minutes (scheduled report drafts, missing and overdue notifications, license and preventive
-  maintenance reminders); `INBOX_POLLING_ENABLED=true` reads the connected mailboxes every
-  `INBOX_POLL_MINUTES` (default 5). Mailbox passwords are stored encrypted with
-  `AI_SETTINGS_ENCRYPTION_KEY`: without it no mailbox can be connected. Mailboxes are connected on
-  the Inbox page (Factory / Super Admin); Gmail needs an app password.
-- `SIMULATOR_ENABLED=true` makes the API generate a live sensor event stream.
-  The Overview page only reads it (`GET /api/sensors/snapshot`); without the
-  simulator the data moves only when an Operator presses *Simulate tick*.
+- **AI:** `LLM_PROVIDER` is `openai`, `gemini` or `anthropic`. An Admin can also set the provider,
+  model and key in **Settings → Advanced**; saved settings are stored encrypted with
+  `AI_SETTINGS_ENCRYPTION_KEY` and win over the `LLM_*` variables. Clearing them switches to demo mode.
+- **Embeddings** are configured separately (`RAG_EMBEDDING_*`); with no key a local hash vectorizer
+  is used. Re-embedding only runs after an Admin confirms the plan.
+- **Quality inspection:** `QC_VISION_PROVIDER` = `llm` or `http` (your own model). Unset,
+  inspections are stored for manual review and nothing is predicted. Images go to `QC_IMAGE_STORAGE_PATH`.
+- **Production:** set `PRODUCTION_TIME_ZONE` to the plant's zone; lines, shifts and styles are added
+  on Production → Setup.
+- **Merchandising:** `MERCH_EXTRACTION_PROVIDER` is `rules` (default), `llm` or `none`; originals go
+  to `MERCH_DOCUMENT_STORAGE_PATH`.
+- **Documents and inbox:** `DOCUMENT_AUTOMATION_ENABLED=true` runs the document automation every 30
+  minutes; `INBOX_POLLING_ENABLED=true` reads mailboxes every `INBOX_POLL_MINUTES` (default 5).
+  Mailbox passwords are encrypted with `AI_SETTINGS_ENCRYPTION_KEY`.
+- **Simulator:** `SIMULATOR_ENABLED=true` generates a live sensor stream for the Overview page.
 
----
+</details>
 
-## 🔌 API overview
+<details>
+<summary><b>🔌 API overview</b></summary>
 
 | Route | Purpose |
 |---|---|
-| `/api/auth/{login,refresh,logout,me}` | Cookie/JWT authentication |
+| `/api/auth/{login,refresh,logout,me}` | Cookie / JWT authentication |
+| `/api/auth/demo/*` | The interactive demo: open a session, switch role |
 | `/api/ask` | Ask a question (RAG + LLM) |
 | `/api/agents`, `/api/agents/{id}/run` | List and run agents |
-| `/api/approvals`, `/api/approvals/{id}/{approve,reject}` | Server-side approval queue (`approvals.decide`; High risk needs `approvals.decide_high`; reject needs a reason) |
-| `/api/users`, `/api/roles`, `/api/permissions`, `/api/factories`, `/api/workers`, `/api/account` | User, role, factory and worker-profile management, scoped by factory and line ([ACCESS_CONTROL.md](ACCESS_CONTROL.md)) |
-| `/api/identity/{rfid-reads,reads,readers,overview,tracks,associations,simulator}` | RFID read ingestion, reader location mappings, track-to-worker identity associations, manual review, RFID simulator ([IDENTITY_ASSOCIATION.md](IDENTITY_ASSOCIATION.md)) |
-| `/api/iot/{ingest,device,overview,machines,state-history,production,devices,bridge,contract,simulator}` | Machine telemetry and counter ingestion, machine states and history, production reports and corrections, IoT device configuration and keys, MQTT bridge status, IoT simulator ([IOT_INTEGRATION.md](IOT_INTEGRATION.md)) |
-| `/api/analytics/{metrics,overview,production,machines,workforce,activity,insights,reports}` | Factory analytics, metric definitions, operational insights, reports and CSV / PDF exports ([ANALYTICS.md](ANALYTICS.md)) |
-| `/api/planning/*` and the order fields of `/api/production/orders` | Production planning: context, allocations, targets, capacity, daily plans, monitoring, exceptions, reports ([PLANNING.md](PLANNING.md)) |
-| `/api/inbox/{mailboxes,messages,attachments}` | Factory mailboxes (connect, test, read now), the mail read from them, a draft document from an attachment, an AI reply draft (`messages/{id}/reply-draft`; never sent), dismiss / reopen |
-| `/api/documents/*`, `/api/inventory/*`, `/api/notifications` | Factory documents (catalog, create / generate, save, submit, review, approve, files and AI, exports, status board), store items and stock ledger, the caller's notifications ([DOCUMENTS.md](DOCUMENTS.md)) |
-| `/api/audit` | Append-only audit log of decisions (Admin) |
-| `/api/brief/morning` | Morning brief |
-| `/api/line-board` | Line metrics, `POST /refresh` |
-| `/api/sensors/{ingest,live,latest}` | Sensor readings |
-| `/api/qc/inspections`, `/{id}`, `/{id}/image`, `/{id}/review`, `/{id}/retry` | Garment inspections: upload (multipart, `Idempotency-Key`), results, review |
-| `/api/qc/summary`, `/api/qc/categories`, `/api/qc/vision/status` | Quality metrics, defect taxonomy (Admin edits), vision provider status |
-| `/api/qc/{defects,flag}` | Seeded weekly QC grid (API only, not shown in the UI) |
-| `/api/vision/analyze` | Retired simulated demo: `410 Gone` |
-| `/api/floor-alerts` | Floor alerts, `PATCH /{id}` |
-| `/api/rag/{ingest,reindex,documents,status}` | RAG index management |
-| `/api/settings/llm` | LLM settings (admin) |
-| `/hubs/factory` | SignalR: `sensorReading`, `lineBoardUpdated`, `floorAlert` |
+| `/api/approvals`, `/api/approvals/{id}/{approve,reject}` | Approval queue by risk |
+| `/api/users`, `/api/roles`, `/api/permissions`, `/api/factories`, `/api/workers`, `/api/account` | Users, roles, factories and workers, scoped by factory and line |
+| `/api/production/*`, `/api/planning/*` | Orders, styles, plans, output, summary, risk, bottlenecks, balancing, targets, capacity |
+| `/api/qc/*` | Garment inspections, review, quality metrics and defect taxonomy |
+| `/api/merchandising/*` | Buyer orders, milestones and versioned order documents |
+| `/api/attendance/*`, `/api/overtime/*`, `/api/workstations/*` | Attendance, shifts, overtime and workstation assignments |
+| `/api/documents/*`, `/api/inventory/*`, `/api/notifications` | Factory documents, store and stock ledger, notifications |
+| `/api/inbox/*` | Factory mailboxes, messages, attachments and AI reply drafts |
+| `/api/medical/*` | The medical centre |
+| `/api/monitoring/*`, `/api/identity/*` | Monitoring events and alerts, camera sessions, RFID identity |
+| `/api/iot/*` | Machine telemetry, states, production counters, devices, simulator |
+| `/api/analytics/*` | Analytics, insights, reports and CSV / PDF exports |
+| `/api/rag/*`, `/api/settings/llm` | Knowledge index and AI settings (admin) |
+| `/api/audit` | Append-only audit log |
+| `/hubs/factory`, `/hubs/monitoring`, `/hubs/medical` | SignalR real-time updates |
 
----
+</details>
 
-## 🧪 Scripts
+<details>
+<summary><b>🧪 Tests and scripts</b></summary>
 
-Dev and test scripts live in `frontend/scripts/`. Run them from `frontend/`:
-
-```bash
-npm run smoke         # static contract checks, Ask-mode logic, admin-proxy runtime check
-npm run e2e           # browser E2E + authenticated RAG eval on a disposable stack (needs Docker)
-npm run test:rag      # RAG golden-set eval (needs RAG_EVAL_BASE_URL + test credentials)
-npm run probe         # hit every page on a running Next.js server (BASE, default :3000)
-npm run sensor:live -- --entity M-101 --vibration 6.4 --temp 82   # push one sensor reading
-npm run lint
-```
-
-Backend integration tests, from `BunonBrain.Backend/`:
+Backend tests, from `BunonBrain.Backend/` (start Docker Desktop for the database tests):
 
 ```bash
 dotnet test BunonBrain.Backend.sln
 ```
 
-- They never read the repo-root `.env` and never touch your configured
-  database. Hosts run in the `Testing` (no database) or `IntegrationTesting`
-  environment, and `IntegrationTesting` refuses to start against a
-  non-local database.
-- With **Docker Desktop running**, the database tests start a disposable
-  `pgvector/pgvector:pg16` container (random test-only credentials, removed
-  afterwards). They then run migrations and seeding and cover login, refresh,
-  logout, roles, and RAG ingest and retrieval on real pgvector. Without
-  Docker those tests are reported as skipped.
-- Every outbound HTTP call is intercepted, so no test can reach a paid LLM
-  or embedding provider. The OpenAI paths run against local fakes.
+They never read the repo-root `.env` and never touch your database: database tests start a
+disposable `pgvector/pgvector:pg16` container, and every outbound HTTP call is intercepted.
 
-Browser end-to-end tests (Playwright), from `frontend/`, with Docker Desktop running:
+Website scripts, from `frontend/`:
 
 ```bash
-npx playwright install chromium   # once
-npm run e2e
+npm run lint
+npm run smoke         # static contract checks and the admin-proxy runtime check
+npm run e2e           # Playwright end-to-end + RAG eval on a disposable stack (needs Docker)
+npm run probe         # open every page of a running site (BASE, default :3000)
 ```
-
-`npm run e2e` (`e2e/run-e2e.mjs`):
-
-1. Starts a disposable `pgvector/pgvector:pg16` container (random credentials,
-   removed afterwards).
-2. Starts the built API on it in `IntegrationTesting` mode, which ignores
-   `.env` and accepts only a local database.
-3. Starts a local fake OpenAI-compatible model (`LLM_BASE_URL`), with every
-   other outbound call blocked by a dead proxy.
-4. Builds and starts Next.js without the root `.env`.
-5. Runs the authenticated RAG golden-set eval (`scripts/test-rag.mjs`) and the
-   Playwright suite in `e2e/tests`: login and protected routes, approvals and
-   audit, and Ask's Live / Demo / No source labels.
-
-It leaves `.next` as a test build, so run `npm run build` again afterwards.
-
-`npm run test:rag` alone needs `RAG_EVAL_BASE_URL` (a local test API) and
-`RAG_EVAL_EMAIL` / `RAG_EVAL_PASSWORD`. It refuses non-local targets and APIs
-wired to a hosted LLM or hosted embeddings.
 
 Python RAG tests, from `rag/`:
 
@@ -347,78 +606,96 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
----
+</details>
 
-## 🐳 Docker
-
-Build the API image from the repo root:
+<details>
+<summary><b>🐳 Docker</b></summary>
 
 ```bash
 docker build -f BunonBrain.Backend/BunonBrain.Api/Dockerfile -t bunonbrain-api:dev .
 docker run -p 8080:8080 -e BUNONBRAIN_DB="..." -e JWT_SIGNING_KEY="..." bunonbrain-api:dev
 ```
 
-The container listens on port 8080 and runs in Production mode. No secrets are
-baked into the image.
+The container listens on port 8080 in Production mode. No secrets are baked into the image.
+
+</details>
 
 ---
 
-## 🌐 Live deployment
+## 🌐 Deployment
 
-| | URL |
+| Service | URL | Hosting |
+|---|---|---|
+| 🌐 Website & app | https://bunonbrain.vercel.app | Vercel |
+| 🚀 Interactive demo | https://bunonbrain.vercel.app/explore-demo | Vercel + demo database |
+| ⚙ API | https://bunonbrain-api-8792.onrender.com (`GET /health`) | Render Starter, Singapore, always on |
+| 📚 RAG service | https://bunonbrain-rag.onrender.com (`GET /health`) | Render free plan (sleeps when idle) |
+| 🗄 Databases | Production and demo PostgreSQL | Supabase |
+
+- Merging to `main` deploys automatically; the API applies pending database migrations on startup.
+- The website's `NEXT_PUBLIC_API_URL` and `DOTNET_API_URL` are built in, so after changing them
+  redeploy without the build cache.
+- The API keeps uploaded files on a 1 GB disk at `/app/App_Data`. Keep `AI_SETTINGS_ENCRYPTION_KEY`
+  unchanged: stored AI keys and mailbox passwords are encrypted with it.
+- Render services are described in [`render.yaml`](render.yaml).
+
+---
+
+## 📚 Documentation
+
+| Document | What it covers |
 |---|---|
-| Website | https://bunonbrain.vercel.app |
-| API | https://bunonbrain-api-8792.onrender.com (`GET /health`) |
-| PDF RAG | https://bunonbrain-rag.onrender.com (`GET /health`) |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | System diagrams, layers and request flows |
+| [ACCESS_CONTROL.md](ACCESS_CONTROL.md) | Roles, permissions, scope rules, API and page access |
+| [PLANNING.md](PLANNING.md) | Production planning: lifecycle, allocation, targets, capacity, plans |
+| [DOCUMENTS.md](DOCUMENTS.md) | Document automation: types, workflow, AI, store |
+| [MEDICAL.md](MEDICAL.md) | The medical centre and worker health |
+| [ANALYTICS.md](ANALYTICS.md) | KPI definitions, insights and reports |
+| [MONITORING_EVENTS.md](MONITORING_EVENTS.md) | The monitoring event contract |
+| [CAMERA_AI.md](CAMERA_AI.md) | Browser webcam and vision-model analysis |
+| [IDENTITY_ASSOCIATION.md](IDENTITY_ASSOCIATION.md) | Verified worker identity with RFID |
+| [IOT_INTEGRATION.md](IOT_INTEGRATION.md) | Machines, counters, MQTT, HTTP and ESP32 |
+| [DEMO.md](DEMO.md) | How the interactive demo works |
 
-- The **website** runs on **Vercel** (root directory `frontend/`) and forwards `/api/*` and
-  `/hubs/*` to the API. Its `NEXT_PUBLIC_API_URL` and `DOTNET_API_URL` are built in, so after
-  changing them redeploy without the build cache.
-- The **API** and the **RAG service** run on **Render** in Singapore, with the database on
-  **Supabase**; they are described in [`render.yaml`](render.yaml). The API is on the Starter plan
-  (always on) with a 1 GB disk at `/app/App_Data` for uploaded files. The RAG service is on the
-  free plan: it sleeps after 15 idle minutes and wakes on the next question (about a minute).
-- Both build `main` automatically: a merged pull request goes live a few minutes later, and the
-  API applies pending database migrations when it starts. Keep `AI_SETTINGS_ENCRYPTION_KEY` the
-  same: AI keys and mailbox passwords stored in the database are encrypted with it.
+<details>
+<summary><b>📁 Project structure</b></summary>
+
+```
+FactoryBrain/
+├── frontend/                       Next.js website and app
+│   ├── src/app/                    pages: the website, /app and /explore-demo
+│   ├── src/components/             UI components
+│   ├── src/content/site/           website content (modules, solutions, facts)
+│   ├── src/store/                  Zustand stores
+│   ├── public/                     brand, screenshots and photos
+│   ├── e2e/                        Playwright end-to-end tests
+│   └── scripts/                    smoke, probe, RAG eval, sensor push
+├── BunonBrain.Backend/             .NET 10 solution
+│   ├── BunonBrain.Api/             controllers, SignalR hubs, middleware, Program.cs
+│   ├── BunonBrain.Application/     interfaces, DTOs, validation, domain rules
+│   ├── BunonBrain.Infrastructure/  EF Core, migrations, seed and services
+│   ├── BunonBrain.Domain/          entities and enums
+│   └── BunonBrain.Api.Tests/       xUnit tests
+├── rag/                            Python RAG service (LangChain + Qdrant)
+├── computer-vision/                Python CV service (YOLO + ByteTrack)
+├── deploy/                         local MQTT broker and example ESP32 firmware
+├── .github/readme/                 the README images
+├── render.yaml                     Render services
+└── *.md                            the documentation above
+```
+
+</details>
 
 ---
 
-## 📁 Project structure
+<div align="center">
 
-```
-BunonBrain/
-├── frontend/                  Next.js app
-│   ├── src/app/               pages (/app, /app/ask, /app/qc, ...) and admin proxy routes
-│   ├── src/components/        UI components
-│   ├── src/store/             Zustand stores
-│   ├── src/services/          client services and demo datasets
-│   ├── src/i18n/              English strings
-│   └── scripts/               smoke, probe, RAG eval, sensor push
-├── BunonBrain.Backend/      .NET 10 solution
-│   ├── BunonBrain.Api/             controllers, SignalR hub, middleware, Program.cs
-│   ├── BunonBrain.Application/     interfaces, DTOs, validation, RAG scoring
-│   ├── BunonBrain.Infrastructure/  EF Core, migrations, seed, services, embeddings
-│   └── BunonBrain.Domain/          entities and enums
-├── database/                  where the schema, migrations and seed data live
-├── rag/                       standalone Python PDF RAG (LangChain + Qdrant + Gemini)
-├── computer-vision/           standalone Python CV service: YOLO person detection + ByteTrack,
-│                              zone association, pose-based activity recognition, events to the
-│                              monitoring API (see its README and docs/ACTIVITY_RECOGNITION.md)
-├── ARCHITECTURE.md            system diagrams
-├── ACCESS_CONTROL.md          roles, permissions, scope rules, API and page access
-├── MONITORING_EVENTS.md       the monitoring event contract (producers, alerts, real time)
-├── IDENTITY_ASSOCIATION.md    verified worker identity: RFID + reader mapping + assignment + camera zone
-├── IOT_INTEGRATION.md         machine monitoring, production counters, MQTT / HTTP / ESP32 / gateway integration
-├── ANALYTICS.md               factory analytics: KPI definitions, insights, reports, permissions
-├── DOCUMENTS.md               factory documentation automation: types, workflow, AI, store, permissions
-├── PLANNING.md                production planning: lifecycle, allocation, targets, capacity, plans, exceptions, permissions
-├── deploy/                    local MQTT broker (Mosquitto, per-device ACL) and example ESP32 firmware
-└── README.md
-```
+### Built by [shamiulriyad](https://github.com/shamiulriyad)
 
----
+**BunonBrain** · *Smart Workforce. Stronger RMG.*
 
-## 📄 License
+[Website](https://bunonbrain.vercel.app) · [Live demo](https://bunonbrain.vercel.app/explore-demo) · [MIT License](LICENSE)
 
-[MIT](LICENSE)
+<sub>Team photos in the demo are from Pexels. Everything in the demo is sample data.</sub>
+
+</div>

@@ -7,11 +7,13 @@
 // role has a demo account behind it); choosing one signs the browser in as that
 // role's account and opens its normal dashboard. Coming back here switches role
 // without signing in again. Only works on a demo deployment (DEMO_MODE=true).
+// The roles are shown by team (DemoTeamPicker); the open team is kept in the
+// address (?team=…) so the browser's back button returns to the list of teams.
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, LogIn, LogOut, RefreshCw } from "lucide-react";
+import { LogIn, LogOut, RefreshCw } from "lucide-react";
 import {
   demoLogin,
   demoSwitchRole,
@@ -29,19 +31,13 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Callout } from "@/components/ui/Callout";
 import { AuthCard, AuthPage, EMAIL_SHAPE } from "@/components/auth/AuthCard";
 import { BrandMark } from "@/components/brand/BrandMark";
+import { DemoTeamPicker } from "@/components/demo/DemoTeamPicker";
 
 /** Only same-app paths are accepted as a destination (no open redirect). */
 function safeNext(raw: string | null): string {
   if (!raw || !raw.startsWith("/app") || raw.startsWith("//")) return "/app";
   return raw;
 }
-
-const SCOPE_LABEL: Record<string, string> = {
-  Platform: "Every factory",
-  Factory: "Whole factory",
-  Line: "Assigned lines",
-  Self: "Own records"
-};
 
 function formatTime(iso?: string | null): string {
   if (!iso) return "";
@@ -169,6 +165,8 @@ function OpenEntry({ info, onSignedIn, onRetry }: { info: DemoInfo; onSignedIn: 
 
 function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSession; next: string; openAccess: boolean; onEnded: () => void }) {
   const router = useRouter();
+  const search = useSearchParams();
+  const teamId = search?.get("team") ?? null;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -184,6 +182,15 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
     setBusy(null);
     if (r.reason === "ended") onEnded();
     else setError("That role couldn't be opened. Try again.");
+  }
+
+  function openTeam(id: string | null) {
+    const params = new URLSearchParams(search?.toString() ?? "");
+    if (id) params.set("team", id);
+    else params.delete("team");
+    const qs = params.toString();
+    router.push(qs ? `/explore-demo?${qs}` : "/explore-demo", { scroll: false });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function signOut() {
@@ -204,10 +211,12 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
-        <h1 className="text-[26px] leading-[32px] font-semibold tracking-tight text-fg-primary">Choose a role</h1>
+        <h1 className="text-[26px] leading-[32px] font-semibold tracking-tight text-fg-primary sm:text-[30px] sm:leading-[36px]">
+          {teamId ? "Choose a role" : "Choose a team, then a role"}
+        </h1>
         <p className="mt-2 max-w-3xl text-body text-fg-secondary">
-          Each role opens its own dashboard with exactly the access that role has. Come back here any time to switch role. You
-          won&apos;t need to sign in again.
+          The sample factory is split into teams. Open a team to see its roles and what each one does, then open a role&apos;s
+          dashboard. Come back here any time to switch role. You won&apos;t need to sign in again.
         </p>
         <p className="mt-1 text-caption text-fg-tertiary">
           {`Session ends ${formatTime(session.expiresAt)}`}
@@ -218,34 +227,9 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
             <Callout tone="warning" role="alert">{error}</Callout>
           </div>
         )}
-        <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="demo-roles">
-          {session.roles.map((role) => (
-            <li key={role.roleId}>
-              <button
-                type="button"
-                onClick={() => choose(role.roleId)}
-                disabled={busy !== null}
-                data-testid={`demo-role-${role.roleId}`}
-                aria-current={role.current ? "true" : undefined}
-                className={`group flex h-full w-full flex-col gap-2 rounded-[var(--radius-card,12px)] border p-4 text-left transition-colors disabled:opacity-60 ${
-                  role.current ? "border-[var(--accent)] bg-surface-2" : "border-border-subtle bg-[var(--bg-surface)] hover:border-border-strong hover:bg-surface-2"
-                }`}
-              >
-                <span className="flex items-start justify-between gap-2">
-                  <span className="text-body font-semibold text-fg-primary">{role.name}</span>
-                  <span className="shrink-0 rounded-full border border-border-subtle px-2 py-0.5 text-[11px] text-fg-secondary">
-                    {role.current ? "Current" : SCOPE_LABEL[role.scope] ?? role.scope}
-                  </span>
-                </span>
-                <span className="text-caption text-fg-secondary line-clamp-3">{role.description}</span>
-                <span className="mt-auto flex items-center justify-between gap-2 pt-1 text-caption text-fg-tertiary">
-                  <span className="truncate">{`As ${role.identityName}`}</span>
-                  {busy === role.roleId ? <RefreshCw size={14} className="animate-spin" aria-hidden /> : <ArrowRight size={14} aria-hidden className="transition-transform group-hover:translate-x-0.5" />}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="mt-6">
+          <DemoTeamPicker roles={session.roles} teamId={teamId} onTeamChange={openTeam} busyRoleId={busy} onChoose={choose} />
+        </div>
       </main>
     </div>
   );

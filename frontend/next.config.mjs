@@ -15,9 +15,39 @@ if (process.env.BUNONBRAIN_SKIP_ROOT_ENV !== '1') {
   nextEnv.loadEnvConfig(repoRoot, process.env.NODE_ENV !== 'production', undefined, true);
 }
 
+// ── Security headers (every response) ──────────────────────────────────────
+// - No other site may frame these pages (clickjacking on login and the app).
+//   YouTube embeds INSIDE our pages are unaffected (frame-src is not limited).
+// - Scripts only from this origin. 'unsafe-inline' stays: Next.js writes its
+//   bootstrap and page data as inline scripts. 'unsafe-eval' only in `next dev`.
+// - Images, styles, fonts and API calls (/api, /hubs, same origin) are not
+//   limited here, so nothing that loads today is blocked.
+// - Camera only for this origin (Camera AI uses the viewer's webcam); no
+//   microphone, location, payment or USB. Sensors stay allowed for the YouTube
+//   player's own permission list.
+const isDev = process.env.NODE_ENV !== 'production';
+const contentSecurityPolicy = [
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "form-action 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+].join('; ');
+
+const securityHeaders = [
+  { key: 'Content-Security-Policy', value: contentSecurityPolicy },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()' },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  async headers() {
+    return [{ source: '/:path*', headers: securityHeaders }];
+  },
   // NEXT_DIST_DIR lets the e2e harness build into its own (git-ignored)
   // folder instead of overwriting the .next a running `next start` serves.
   distDir: process.env.NEXT_DIST_DIR || ".next",

@@ -131,7 +131,7 @@ export const DEMO_TEAMS: DemoTeam[] = [
     tagline: "The factory's medical centre",
     description: "Run the medical centre: doctor and nurse visits, medicines, check-ups, worker welfare, workplace safety and hospital referrals.",
     photo: "/site/demo-teams/healthcare.jpg",
-    focus: "50% 25%",
+    focus: "50% 20%",
     icon: Stethoscope,
     color: "#be123c",
     colorDark: "#fda4af",
@@ -460,20 +460,25 @@ export function DemoTeamPicker({
           </button>
           {search}
         </div>
-        <div className="relative overflow-hidden rounded-2xl border border-border-subtle">
-          <div className="relative h-52 sm:h-64">
-            <TeamPhoto team={open} sizes="(min-width: 1152px) 1120px, 100vw" priority />
-            <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/10" />
-            <div className="absolute inset-0 flex flex-col justify-end gap-2 p-5 sm:max-w-2xl sm:p-7">
-              <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[12px] font-semibold text-slate-900">
-                <TeamIcon size={14} aria-hidden style={{ color: open.color }} />
-                {`${open.roles.length} ${open.roles.length === 1 ? "role" : "roles"}`}
-              </span>
-              <h2 id="demo-team-title" className="text-[26px] font-semibold leading-tight tracking-tight text-white sm:text-[30px]">
-                {open.title}
-              </h2>
-              <p className="text-[14px] leading-relaxed text-white/90">{open.description}</p>
-            </div>
+        {/* On a phone the photo fills the banner behind the text. From tablet width the text has a dark panel
+            on the left and the photo the rest, so a wide banner doesn't crop the photo to a thin strip. */}
+        <div className="relative h-52 overflow-hidden rounded-2xl border border-border-subtle bg-[#0b1324] sm:h-64 md:h-72">
+          <div className="absolute inset-0 md:left-[42%]">
+            <TeamPhoto team={open} sizes="(min-width: 1152px) 660px, (min-width: 768px) 58vw, 100vw" priority />
+            <div
+              aria-hidden
+              className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/10 md:from-[#0b1324] md:via-[#0b1324]/25 md:via-35% md:to-transparent"
+            />
+          </div>
+          <div className="absolute inset-0 flex flex-col justify-end gap-2 p-5 sm:p-7 md:w-[48%] md:justify-center">
+            <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[12px] font-semibold text-slate-900">
+              <TeamIcon size={14} aria-hidden style={{ color: open.color }} />
+              {`${open.roles.length} ${open.roles.length === 1 ? "role" : "roles"}`}
+            </span>
+            <h2 id="demo-team-title" className="text-[26px] font-semibold leading-tight tracking-tight text-white sm:text-[30px]">
+              {open.title}
+            </h2>
+            <p className="text-[14px] leading-relaxed text-white/90">{open.description}</p>
           </div>
         </div>
         <p className="text-caption text-fg-tertiary">Pick a role to open its dashboard, with exactly the access that role has.</p>

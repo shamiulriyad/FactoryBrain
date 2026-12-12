@@ -91,6 +91,8 @@ public sealed class ProductionOrderService : IProductionOrderService
             .GroupBy(p => p.OrderId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
 
         var now = DateTime.UtcNow;
+        // Delay risk of the live orders on this page, from one load of their inputs.
+        var risks = q.IncludeRisk ? await _read.RisksAsync(rows.Where(o => OrderLifecycle.IsLive(o.Status)).ToList(), now, ct) : new();
         var items = new List<OrderListItem>();
         foreach (var o in rows)
         {
@@ -100,7 +102,7 @@ public sealed class ProductionOrderService : IProductionOrderService
             if (!OrderLifecycle.IsLive(o.Status) || !q.IncludeRisk) level = "not_applicable";
             else
             {
-                var risk = await _read.RiskAsync(o, now, ct, withRecommendations: false);
+                var risk = risks[o.Id];
                 level = risk.Level;
                 projected = risk.ProjectedCompletion;
             }

@@ -46,7 +46,7 @@ public interface IProductionSetupService
     Task<ProductionResult<StyleDto>> UpdateStyleAsync(AccessContext caller, Guid id, StyleWrite body, string? traceId, CancellationToken ct);
 }
 
-/// <param name="IncludeRisk">Compute each row's delivery risk (several queries per order); off for pickers.</param>
+/// <param name="IncludeRisk">Compute each row's delivery risk (loaded for the whole page at once); off for pickers.</param>
 public sealed record OrderQuery(string? Q, string? Status, Guid? StyleId, int Page, int PageSize, string? Sort, bool IncludeRisk = true, Guid? FactoryId = null, string? Priority = null);
 
 /// <summary>

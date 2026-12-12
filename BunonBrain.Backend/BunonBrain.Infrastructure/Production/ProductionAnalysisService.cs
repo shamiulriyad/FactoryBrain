@@ -70,7 +70,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         var planned = Planned(plans, cal, from, to, q.Shift, cutoffs, Smv);
         var comparedThrough = cutoffs.Count == 0 ? Min(now, cal.ToUtc(to.AddDays(1), TimeOnly.MinValue)) : cutoffs.Values.Max();
 
-        var lines = await _db.ProductionLines.AsNoTracking().ToDictionaryAsync(l => l.Id, ct);
+        var lines = await _db.ProductionLines.AsNoTracking().Where(l => scope.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
         var totals = await TotalsAsync(scope, events, planned, plans, cal, from, to, q.LineId, Smv, ct);
 
         SummaryRow Row(string key, string label, IEnumerable<EventRow> ev, double plannedPieces)
@@ -255,10 +255,11 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
             && _db.ProductionPlans.Any(p => p.OrderId == o.Id && p.Status == ProductionPlanStatus.Active && lines.Contains(p.LineId) && (lineId == null || p.LineId == lineId)));
         if (orderId is { } oid) q = q.Where(o => o.Id == oid);
         var orders = await q.OrderBy(o => o.DueDate).Take(MaxRiskOrders).ToListAsync(ct);
+        var assessed = await _read.RisksAsync(orders, now, ct);   // one load for all orders
         var list = new List<DelayedOrderDto>();
         foreach (var o in orders)
         {
-            var r = await _read.RiskAsync(o, now, ct, withRecommendations: false);
+            var r = assessed[o.Id];
             list.Add(new DelayedOrderDto(o.Id, o.OrderNumber, ProductionWire.Date(o.DueDate), r.Level, r.RemainingQuantity,
                 r.RequiredRatePerLineHour, r.ObservedRatePerLineHour, r.ProjectedCompletion));
         }
@@ -273,10 +274,11 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
                            join s in _db.ProductionStyles.AsNoTracking() on o.StyleId equals s.Id
                            where p.Status == ProductionPlanStatus.Active && lines.Contains(p.LineId) && (lineId == null || p.LineId == lineId) && (orderId == null || p.OrderId == orderId)
                            select new { p.LineId, StyleId = s.Id, s.Code }).Distinct().ToListAsync(ct);
+        var analysed = await _read.BottlenecksAsync(pairs.Select(p => (p.LineId, p.StyleId)).ToList(), now, ct);   // one load for all pairs
         var list = new List<LineBottleneckDto>();
         foreach (var pair in pairs.OrderBy(p => p.LineId, StringComparer.Ordinal))
         {
-            var b = await _read.BottleneckAsync(pair.LineId, pair.StyleId, now, ct);
+            var b = analysed[(pair.LineId, pair.StyleId)];
             list.Add(new LineBottleneckDto(pair.LineId, pair.StyleId, pair.Code, b.Status,
                 b.Constraint is { } c ? $"{c.Sequence}. {c.Name}" + (b.ConstraintStationNo is { } st ? $" (workstation {st})" : "") : null,
                 b.ConstraintCapacityPerHour, b.Evidence.FirstOrDefault() ?? b.MissingInputs.FirstOrDefault()));

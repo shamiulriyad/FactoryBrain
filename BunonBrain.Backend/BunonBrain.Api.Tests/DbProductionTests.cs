@@ -560,6 +560,64 @@ public sealed class DbProductionTests
         Assert.Equal(180, detail.GetProperty("stages").EnumerateArray().Single(s => s.GetProperty("stage").GetString() == "sewing_output").GetProperty("good").GetInt32());
     }
 
+    [DockerFact]
+    public async Task The_summary_shows_the_same_risks_and_bottlenecks_as_each_order_and_line_on_its_own()
+    {
+        var (admin, op, viewer) = Clients();
+        await EnsureCalendar(admin);
+        var line = await NewLine(admin, workstations: 4);
+        var style = await NewStyle(admin, approvedSmv: 2.6, operations: Bulletin);
+        var styleId = style.GetProperty("id").GetString()!;
+        var firstOp = style.GetProperty("operations").EnumerateArray().First().GetProperty("id").GetString()!;
+        var plainStyle = (await NewStyle(admin)).GetProperty("id").GetString()!;
+
+        // Three live orders planned one after another on one line: one with output, one without, one of another style.
+        var busy = await NewOrder(op, styleId, 3000, Today.AddDays(2));
+        await MakeLive(op, admin, Id(await NewPlan(op, busy, line, Yesterday, Today.AddDays(4), quantity: 3000)));
+        foreach (var h in new[] { 8, 9, 10 })
+            await Expect(HttpStatusCode.Created, op, HttpMethod.Post, "/api/production/output", Output(line, busy, At(Yesterday, h), At(Yesterday, h + 1), 50));
+        var idle = await NewOrder(op, styleId, 800, Today.AddDays(9));
+        await MakeLive(op, admin, Id(await NewPlan(op, idle, line, Today.AddDays(5), Today.AddDays(8), quantity: 800)));
+        var other = await NewOrder(op, plainStyle, 500, Today.AddDays(13));
+        await MakeLive(op, admin, Id(await NewPlan(op, other, line, Today.AddDays(9), Today.AddDays(12), quantity: 500)));
+        await Expect(HttpStatusCode.Created, op, HttpMethod.Post, "/api/production/observations",
+            new { lineId = line, styleId, operationId = firstOp, cycleSeconds = 50.0, sampleCount = 10, operatorsAssigned = 1, queueBefore = 20 });
+
+        var summary = await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, $"/api/production/summary?lineId={line}");
+        var risks = summary.GetProperty("orderRisks").EnumerateArray().ToList();
+        Assert.Equal(3, risks.Count);
+        foreach (var row in risks)
+        {
+            var single = await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, $"/api/production/orders/{row.GetProperty("orderId").GetString()}/risk");
+            foreach (var field in new[] { "level", "remainingQuantity", "requiredRatePerLineHour", "observedRatePerLineHour", "projectedCompletion" })
+                Assert.Equal(Field(single, field), Field(row, field));
+        }
+
+        var styles = new List<JsonElement>();
+        foreach (var day in new[] { Today, Today.AddDays(10) })   // line detail lists the styles planned on that day
+            styles.AddRange((await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, $"/api/production/lines/{line}/detail?date={D(day)}")).GetProperty("styles").EnumerateArray());
+        var bottlenecks = summary.GetProperty("bottlenecks").EnumerateArray().ToList();
+        Assert.Equal(2, bottlenecks.Count);
+        foreach (var row in bottlenecks)
+        {
+            var single = styles.First(s => s.GetProperty("styleId").GetString() == row.GetProperty("styleId").GetString()).GetProperty("bottleneck");
+            Assert.Equal(single.GetProperty("status").GetString(), row.GetProperty("status").GetString());
+            Assert.Equal(Field(single, "constraintCapacityPerHour"), Field(row, "capacityPerHour"));
+        }
+        Assert.Equal("observed", bottlenecks.Single(b => b.GetProperty("styleId").GetString() == styleId).GetProperty("status").GetString());
+
+        static string? Field(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
+
+        // The order list reports the same levels.
+        var listed = new List<JsonElement>();
+        foreach (var s in new[] { styleId, plainStyle })
+            listed.AddRange((await Expect(HttpStatusCode.OK, viewer, HttpMethod.Get, $"/api/production/orders?styleId={s}&pageSize=100")).GetProperty("items").EnumerateArray());
+        foreach (var row in risks)
+            Assert.Equal(row.GetProperty("level").GetString(),
+                listed.Single(o => o.GetProperty("id").GetString() == row.GetProperty("orderId").GetString()).GetProperty("riskLevel").GetString());
+    }
+
     // ── Time studies, layouts, balancing ────────────────────────────────────
 
     [DockerFact]

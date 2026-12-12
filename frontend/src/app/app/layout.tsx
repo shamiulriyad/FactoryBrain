@@ -115,7 +115,8 @@ function Inner({ children }: { children: React.ReactNode }) {
       <MobileNav open={navOpen} onClose={closeNav} />
       <div className="flex-1 flex flex-col min-w-0">
         <Topbar onOpenNav={() => setNavOpen(true)} />
-        <main id="main" tabIndex={-1} className="flex-1 overflow-y-auto focus:outline-none" data-app-route-key={search?.get("focus") ?? undefined}>
+        {/* relative: absolutely placed children (e.g. sr-only text) stay inside the scroll area instead of stretching the window. */}
+        <main id="main" tabIndex={-1} className="relative flex-1 overflow-y-auto focus:outline-none" data-app-route-key={search?.get("focus") ?? undefined}>
           <PageGate user={user} pathname={pathname}>{children}</PageGate>
         </main>
       </div>

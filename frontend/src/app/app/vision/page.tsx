@@ -1,6 +1,9 @@
 "use client";
 
-// /app/vision — submit a garment image for inspection. The API stores it,
+// /app/vision — inspect garments. "Live camera" (default) watches the
+// inspection table and sends a picture by itself whenever a new garment is
+// placed (or on a timer); "Upload a photo" sends one picked image. Either way
+// it is a normal QC inspection. The API stores it,
 // queues it for the configured computer-vision provider and returns the
 // inspection; the detail page follows the analysis. With no provider
 // configured the page says so: the image can still be stored and inspected
@@ -9,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, ImagePlus, ScanLine } from "lucide-react";
+import { Camera, ImagePlus, ScanLine, Upload, Webcam } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -17,6 +20,8 @@ import { Callout } from "@/components/ui/Callout";
 import { Field, Select, TextArea } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Tabs } from "@/components/ui/Tabs";
+import { LiveQcCamera } from "@/components/qc/LiveQcCamera";
 import { useToast } from "@/components/ui/Toast";
 import { useResource, announceDataChanged } from "@/lib/useResource";
 import { errorMessage, isApiError } from "@/lib/api";
@@ -39,6 +44,7 @@ export default function VisionInspectPage() {
   const categories = useResource<QcCategory[]>("/api/qc/categories");
   const lines = useResource<LineBoard>("/api/line-board");
 
+  const [source, setSource] = useState<"live" | "upload">("live");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [productType, setProductType] = useState("");
@@ -90,9 +96,15 @@ export default function VisionInspectPage() {
   }
 
   function validate(): Errors {
-    const e: Errors = {};
+    const e = validateContext();
     const img = validateImageFile(file, maxBytes);
     if (img) e.image = img;
+    return e;
+  }
+
+  /** The production context checks shared by the upload and the live camera. */
+  function validateContext(): Errors {
+    const e: Errors = {};
     if (!productType.trim()) e.productType = "Enter the product type.";
     else if (productType.trim().length > 64 || !SAFE_TOKEN.test(productType.trim())) e.productType = "Use up to 64 letters, digits, spaces and - _ . / #.";
     if (lineId.trim() && (lineId.trim().length > 32 || !SAFE_TOKEN.test(lineId.trim()))) e.lineId = "Use up to 32 letters, digits and - _ . / #.";
@@ -103,9 +115,18 @@ export default function VisionInspectPage() {
     return e;
   }
 
+  /** For the live camera: the context of its pictures, or null (errors shown on the form). */
+  function liveContext() {
+    const e = validateContext();
+    setErrors(e);
+    if (Object.keys(e).length) return null;
+    return { productType, stage, lineId, productionOrder, notes, categoryCodes: selected === null ? [] : chosen, factoryId: factoryId || undefined };
+  }
+
   async function submit(ev: React.FormEvent) {
     ev.preventDefault();
-    if (busy) return;
+    // The live camera sends its own pictures; Enter in a field must not submit an upload.
+    if (busy || source === "live") return;
     const e = validate();
     setErrors(e);
     if (Object.keys(e).length) return;
@@ -142,7 +163,7 @@ export default function VisionInspectPage() {
       <PageHeader
         eyebrow="Quality control"
         title="Inspect a garment"
-        description="Upload a photo of a garment or fabric. It is stored with its production context, analysed by the configured vision model, and then reviewed by an inspector."
+        description="Point a camera at the inspection table: each new garment is photographed and checked automatically. You can still upload a single photo. Every picture is stored with its production context, analysed by the vision model and reviewed by an inspector."
         actions={<Link href="/app/qc" className="text-caption text-accent hover:underline">Inspection history →</Link>}
       />
 
@@ -171,7 +192,22 @@ export default function VisionInspectPage() {
       )}
 
       <form onSubmit={(e) => void submit(e)} noValidate className="mt-4 space-y-4" aria-label="New inspection">
-        <Panel title="Image" icon={<Camera size={14} />} subtitle={`JPEG, PNG or WebP, up to ${formatBytes(maxBytes)}.`}>
+        <Panel title="Garment picture" icon={<Camera size={14} />}
+          subtitle={source === "live" ? "A webcam or the phone / tablet camera at the inspection table. Nothing to install; the browser asks for camera permission once." : `JPEG, PNG or WebP, up to ${formatBytes(maxBytes)}.`}>
+          <Tabs
+            label="Picture source"
+            className="mb-4"
+            value={source}
+            onChange={setSource}
+            items={[
+              { id: "live", label: <span className="inline-flex items-center gap-1.5"><Webcam size={13} /> Live camera</span>, testId: "qc-source-live" },
+              { id: "upload", label: <span className="inline-flex items-center gap-1.5"><Upload size={13} /> Upload a photo</span>, testId: "qc-source-upload" }
+            ]}
+          />
+          {source === "live" ? (
+            <LiveQcCamera getContext={liveContext} canSubmit={operator && active.length > 0} aiConfigured={!!s?.configured} />
+          ) : (
+          <>
           <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_200px] gap-4 items-start">
             <Field label="Garment photo" error={errors.image} hint="On a phone this opens the camera.">
               {(p) => (
@@ -200,6 +236,8 @@ export default function VisionInspectPage() {
             </div>
           </div>
           {file && <p className="mt-2 text-caption text-fg-tertiary" data-testid="qc-file-info">{file.name} · {formatBytes(file.size)}</p>}
+          </>
+          )}
         </Panel>
 
         <Panel title="Production context">
@@ -304,12 +342,12 @@ export default function VisionInspectPage() {
 
         {errors.form && <Callout tone="danger" title="The inspection was not submitted">{errors.form}</Callout>}
 
-        <div className="flex flex-wrap items-center gap-3">
+        {source === "upload" && <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" variant="primary" disabled={!operator || busy || active.length === 0} data-testid="qc-submit">
             <ScanLine size={14} /> {busy ? "Uploading…" : s?.configured ? "Submit for analysis" : "Submit without AI analysis"}
           </Button>
           <span className="text-caption text-fg-tertiary">The image is stored on the server and only signed-in users can view it.</span>
-        </div>
+        </div>}
       </form>
     </div>
   );

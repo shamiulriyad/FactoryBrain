@@ -30,6 +30,7 @@ import hmac
 import os
 import re
 import tempfile
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional
@@ -255,8 +256,53 @@ def query(collection: str, body: QueryIn) -> AnswerOut:
         )
     except KnowledgeBaseNotIndexedError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - an AI provider or Qdrant call failed
+        traceback.print_exc()
+        raise HTTPException(status_code=503, detail=provider_failure_detail(exc)) from exc
 
     return AnswerOut(**result)
+
+
+def _provider_status(exc: BaseException) -> Optional[int]:
+    """The HTTP status an AI provider answered with, looking through wrapped exceptions
+    (langchain re-raises the OpenAI SDK's error, Google's client uses `.code`)."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        for attr in ("status_code", "code"):
+            value = getattr(exc, attr, None)
+            if isinstance(value, int) and 100 <= value <= 599:
+                return value
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
+def _provider_name(exc: BaseException) -> str:
+    module = type(exc).__module__ or ""
+    if "openai" in module:
+        return "OpenAI"
+    if "google" in module:
+        return "Google Gemini"
+    return "The AI provider"
+
+
+def provider_failure_detail(exc: BaseException) -> str:
+    """A message for the caller saying why no answer came back. Built from the status
+    code and a few keywords only: never the provider's own text, which can echo
+    part of an API key."""
+    status = _provider_status(exc)
+    name = _provider_name(exc)
+    text = str(exc).lower()
+    if status == 429 and any(w in text for w in ("credit", "quota", "billing", "insufficient")):
+        return (f"{name} is out of credits or quota, so no answer can be written. "
+                "Add credits to that account (or switch PYRAG_LLM_PROVIDER) and try again.")
+    if status == 429:
+        return f"{name} is rate-limiting requests. Try again in a minute."
+    if status in (401, 403):
+        return f"{name} rejected this service's API key. Check the key set on the RAG service."
+    if status is not None:
+        return f"{name} failed to answer (HTTP {status}). Try again shortly."
+    return f"Answering failed ({type(exc).__name__}). See the RAG service log."
 
 
 @app.delete("/api/kb/{collection}/documents/{document_id}", status_code=204)

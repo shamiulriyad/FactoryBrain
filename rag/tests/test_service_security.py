@@ -87,6 +87,59 @@ def test_key_is_not_accepted_in_the_query_string(client):
     assert r.status_code == 401
 
 
+# ---------------------------------------------------------------- AI provider failures
+
+def _openai_error(cls_name: str, status: int, message: str):
+    openai = pytest.importorskip("openai")
+    httpx = pytest.importorskip("httpx")
+    response = httpx.Response(status, request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"))
+    return getattr(openai, cls_name)(message, response=response, body=None)
+
+
+def _ask_with_failure(client, monkeypatch, exc):
+    monkeypatch.setattr(main, "_ensure_ready", lambda: None)
+    monkeypatch.setitem(main._state, "embeddings", None)
+    monkeypatch.setitem(main._state, "llm", None)
+
+    def boom(**_kwargs):
+        raise exc
+
+    monkeypatch.setattr(main, "answer_question", boom)
+    return client.post("/api/kb/kb_x/query", json={"question": "hi"}, headers={"X-Rag-Api-Key": KEY})
+
+
+def test_out_of_credits_is_a_clear_503_not_a_bare_500(client, monkeypatch):
+    exc = _openai_error("RateLimitError", 429, "Error code: 429 - You have no credits remaining.")
+    r = _ask_with_failure(client, monkeypatch, exc)
+    assert r.status_code == 503
+    assert "OpenAI is out of credits" in r.json()["detail"]
+
+
+def test_a_wrapped_provider_error_is_still_recognised(client, monkeypatch):
+    # langchain re-raises the SDK error; the status lives on the cause.
+    inner = _openai_error("RateLimitError", 429, "Rate limit reached, slow down")
+    try:
+        raise RuntimeError("chain failed") from inner
+    except RuntimeError as outer:
+        r = _ask_with_failure(client, monkeypatch, outer)
+    assert r.status_code == 503
+    assert "rate-limiting" in r.json()["detail"]
+
+
+def test_a_rejected_provider_key_is_never_echoed(client, monkeypatch):
+    exc = _openai_error("AuthenticationError", 401, "Incorrect API key provided: sk-proj-abc123SECRETxyz")
+    r = _ask_with_failure(client, monkeypatch, exc)
+    assert r.status_code == 503
+    assert "rejected" in r.json()["detail"]
+    assert "SECRET" not in r.text and "sk-proj" not in r.text
+
+
+def test_an_unknown_failure_names_only_its_type(client, monkeypatch):
+    r = _ask_with_failure(client, monkeypatch, ValueError("internal detail sk-secret"))
+    assert r.status_code == 503
+    assert r.json()["detail"] == "Answering failed (ValueError). See the RAG service log."
+
+
 # ---------------------------------------------------------------- PDF error classification
 
 def _ingest(path: Path):

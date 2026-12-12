@@ -554,7 +554,7 @@ Details: [computer-vision/README.md](computer-vision/README.md).
 | `/api/auth/{login,refresh,logout,me}` | Cookie / JWT authentication |
 | `/api/auth/demo/*` | The interactive demo: open a session, switch role |
 | `/api/ask` | Ask a question (RAG + LLM) |
-| `/api/agents`, `/api/agents/{id}/run` | List and run agents |
+| `/api/agents`, `/api/agents/{id}/working`, `/api/agents/{id}/run` | Agents per company: list, how each works (live readings + question + history), run |
 | `/api/approvals`, `/api/approvals/{id}/{approve,reject}` | Approval queue by risk |
 | `/api/users`, `/api/roles`, `/api/permissions`, `/api/factories`, `/api/workers`, `/api/account` | Users, roles, factories and workers, scoped by factory and line |
 | `/api/production/*`, `/api/planning/*` | Orders, styles, plans, output, summary, risk, bottlenecks, balancing, targets, capacity |

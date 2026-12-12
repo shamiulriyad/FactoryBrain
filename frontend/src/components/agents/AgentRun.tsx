@@ -1,7 +1,8 @@
 "use client";
 
-// Running an agent: POST /api/agents/{agentId}/run (Operator). The API asks
-// the Python RAG service about the agent's current readings, stores the
+// Running an agent: POST /api/agents/{agentId}/run?factoryId= (Operator). Each
+// agent works per company: the API reads only that company's data, asks
+// the Python RAG service about those readings, stores the
 // answer as an insight, queues an approval when the risk tier isn't low and
 // raises a floor alert. 422 = no document covered the question (nothing
 // stored); 503 = the RAG service is down.
@@ -22,6 +23,11 @@ import type { AgentDefinition, AgentRunResponse } from "@/services/contracts";
 
 export type RunRecord = { at: string; result: AgentRunResponse };
 
+/** An agent works separately for each company; runs are kept per agent and company. */
+export function agentKey(agent: Pick<AgentDefinition, "id" | "factoryId">): string {
+  return `${agent.factoryId ?? "platform"}:${agent.id}`;
+}
+
 export function useAgentRun() {
   const toast = useToast();
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -29,12 +35,14 @@ export function useAgentRun() {
 
   async function run(agent: AgentDefinition) {
     if (runningId) return;
-    setRunningId(agent.id);
+    const key = agentKey(agent);
+    setRunningId(key);
+    const company = agent.factoryId ? `?factoryId=${encodeURIComponent(agent.factoryId)}` : "";
     try {
-      const result = await apiJson<AgentRunResponse>(`/api/agents/${encodeURIComponent(agent.id)}/run`, { method: "POST", body: {} });
-      setRuns((cur) => ({ ...cur, [agent.id]: [{ at: new Date().toISOString(), result }, ...(cur[agent.id] ?? [])].slice(0, 5) }));
+      const result = await apiJson<AgentRunResponse>(`/api/agents/${encodeURIComponent(agent.id)}/run${company}`, { method: "POST", body: {} });
+      setRuns((cur) => ({ ...cur, [key]: [{ at: new Date().toISOString(), result }, ...(cur[key] ?? [])].slice(0, 5) }));
       toast.push({
-        title: `${agent.name} finished`,
+        title: `${agent.name} finished${agent.factoryName ? ` for ${agent.factoryName}` : ""}`,
         description: result.approvalPending ? "An approval is waiting in the queue." : "Insight stored; no approval needed."
       });
       announceDataChanged();

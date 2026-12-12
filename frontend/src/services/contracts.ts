@@ -10,7 +10,10 @@ export type Role = "Admin" | "Operator" | "Viewer";
 
 // ── Agents ──────────────────────────────────────────────────────────────────
 
-/** GET /api/agents — AgentDefinition rows. */
+/**
+ * GET /api/agents — one row per agent per company. A platform administrator
+ * gets every company's agents; everyone else only their own company's.
+ */
 export type AgentDefinition = {
   id: string;
   name: string;
@@ -25,6 +28,49 @@ export type AgentDefinition = {
   tasksToday: number;
   recentCount: number;
   glyph?: string | null;
+  factoryId?: string | null;
+  factoryCode?: string | null;
+  factoryName?: string | null;
+  lastRunAt?: string | null;
+};
+
+/** One reading an agent puts in its question, and where it came from. */
+export type AgentReading = { slice: string; label: string; value: string; source: string };
+
+/** An earlier run of the agent for one company. */
+export type AgentRunHistoryItem = {
+  insightId: string;
+  title: string;
+  finding: string;
+  stage: string;
+  confidence: number;
+  createdAt: string;
+  factors: { label: string; value: string }[];
+  sources: string[];
+  approvalId?: string | null;
+  approvalStage?: string | null;
+};
+
+/** GET /api/agents/{id}/working?factoryId= — how the agent works for one company (nothing is run). */
+export type AgentWorkingView = {
+  agent: AgentDefinition;
+  readingWindow: string;
+  readings: AgentReading[];
+  question: string;
+  approvalRequired: boolean;
+  approvalReason?: string | null;
+  alertSeverity: string;
+  rag: {
+    reachable: boolean;
+    ready: boolean;
+    qdrant: string;
+    llmProvider?: string | null;
+    llmModel?: string | null;
+    embeddingModel: string;
+    collection: string;
+    error?: string | null;
+  };
+  history: AgentRunHistoryItem[];
 };
 
 export type InsightLite = {

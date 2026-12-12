@@ -75,7 +75,8 @@ export default function InsightsPage() {
           <div className="flex flex-wrap items-end gap-2">
             <FilterSelect label="Agent" value={agentFilter} onChange={setAgentFilter}>
               <option value="">All agents</option>
-              {(agents.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              {/* The roster lists each agent once per company; the filter needs each agent once. */}
+              {[...new Map((agents.data ?? []).map((a) => [a.id, a] as const)).values()].map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </FilterSelect>
             <FilterSelect label="Risk" value={riskFilter} onChange={setRiskFilter}>
               <option value="">All risk</option>

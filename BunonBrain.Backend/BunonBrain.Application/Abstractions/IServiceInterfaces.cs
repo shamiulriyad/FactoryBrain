@@ -103,8 +103,12 @@ public interface ILlmSettingsService
 
 public interface IAgentRunService
 {
-    Task<AgentRunResponse> RunAsync(AccessContext caller, string agentId, CancellationToken ct);
-    Task<IReadOnlyList<AgentDefinition>> RosterAsync(AccessContext caller, CancellationToken ct = default);
+    /// <param name="factoryId">The company the run is for; null = the caller's only company.</param>
+    Task<AgentRunResponse> RunAsync(AccessContext caller, string agentId, Guid? factoryId, CancellationToken ct);
+    /// <summary>One entry per agent per company the caller reaches (every active company for a platform administrator).</summary>
+    Task<IReadOnlyList<AgentRosterItem>> RosterAsync(AccessContext caller, Guid? factoryId = null, CancellationToken ct = default);
+    /// <summary>How the agent works for one company: its readings, the question it would ask, and its run history. Null when the agent does not exist.</summary>
+    Task<AgentWorkingView?> WorkingAsync(AccessContext caller, string agentId, Guid? factoryId, CancellationToken ct);
 }
 
 public interface IRagService

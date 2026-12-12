@@ -87,20 +87,20 @@ function Body({ m, ctx, onDrill }: { m: Monitor; ctx: PlanningScope["ctx"]; onDr
       <div className="mb-4"><Legend /></div>
 
       <div className="grid gap-4 xl:grid-cols-2 mb-4">
-        <Panel title="Line-wise targets and actual" subtitle="Click a department, floor or line to drill down" icon={<Layers size={15} />} testId="monitor-lines" flush>
+        <Panel className="xl:col-span-2" title="Line-wise targets and actual" subtitle="Click a department, floor or line to drill down" icon={<Layers size={15} />} testId="monitor-lines" flush>
           {m.lines.length === 0
             ? <EmptyState title="Nothing planned" body={m.planStatus ? "The published plan has no items for these filters." : "Publish a daily plan to see line targets here."} />
             : (
               <DataTable testId="monitor-lines-table" columns={["Line", "Floor", "Department", "Target", "Actual", "Achievement", "Basis", "State"]}
                 rows={m.lines.map((l) => [
-                  <button key="l" type="button" className="text-accent hover:underline" onClick={() => onDrill("line", l.lineId)}>{l.lineName}</button>,
-                  l.floorId ? <button key="f" type="button" className="hover:underline" onClick={() => onDrill("floor", l.floorId!)}>{l.floorName}</button> : "—",
-                  l.departmentId ? <button key="d" type="button" className="hover:underline" onClick={() => onDrill("department", l.departmentId!)}>{l.departmentName}</button> : "—",
+                  <button key="l" type="button" className="text-accent hover:underline whitespace-nowrap" onClick={() => onDrill("line", l.lineId)}>{l.lineName}</button>,
+                  l.floorId ? <button key="f" type="button" className="hover:underline text-left" onClick={() => onDrill("floor", l.floorId!)}>{l.floorName}</button> : "—",
+                  l.departmentId ? <button key="d" type="button" className="hover:underline whitespace-nowrap" onClick={() => onDrill("department", l.departmentId!)}>{l.departmentName}</button> : "—",
                   num(l.target),
                   l.actual == null ? <span key="a" className="text-fg-tertiary">No data</span> : num(l.actual),
                   pct(l.achievementPct),
                   <BasisBadge key="b" basis={l.basis} />,
-                  <StateBadge key="s" state={l.state} />
+                  <span key="s" className="whitespace-nowrap"><StateBadge state={l.state} /></span>
                 ])} />
             )}
         </Panel>
@@ -108,9 +108,6 @@ function Body({ m, ctx, onDrill }: { m: Monitor; ctx: PlanningScope["ctx"]; onDr
           {m.shifts.length === 0 ? <p className="p-4 text-caption text-fg-tertiary">No shift is planned for these filters.</p>
             : <DataTable columns={["Shift", "Items", "Target", "Actual", "Achievement", "State"]}
               rows={m.shifts.map((x) => [x.shiftName, x.items, num(x.target), x.actual == null ? "No data" : num(x.actual), pct(x.achievementPct), <StateBadge key="s" state={x.state} />])} />}
-        </Panel>
-        <Panel title="Hourly output" subtitle="Verified counter pieces at the output counters (factory time)" icon={<Activity size={15} />} testId="monitor-hourly">
-          <div className="p-4"><TrendChart testId="monitor-hourly-chart" points={m.hourly.map((h) => ({ key: h.hour, label: h.label, start: h.hour, value: h.pieces }))} /></div>
         </Panel>
         <Panel title="Capacity warnings and exceptions" icon={<AlertTriangle size={15} />} testId="monitor-exceptions" flush
           right={<Link href={`${PL}/exceptions?factory=${m.factoryId}`} className="text-caption text-accent hover:underline">All exceptions</Link>}>
@@ -125,6 +122,9 @@ function Body({ m, ctx, onDrill }: { m: Monitor; ctx: PlanningScope["ctx"]; onDr
                 ))}
               </ul>
             )}
+        </Panel>
+        <Panel className="xl:col-span-2" title="Hourly output" subtitle="Verified counter pieces at the output counters (factory time)" icon={<Activity size={15} />} testId="monitor-hourly">
+          <div className="p-4"><TrendChart testId="monitor-hourly-chart" points={m.hourly.map((h) => ({ key: h.hour, label: h.label, start: h.hour, value: h.pieces }))} /></div>
         </Panel>
       </div>
 

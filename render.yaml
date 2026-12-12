@@ -1,6 +1,6 @@
 # Render Blueprint for BunonBrain. Step-by-step guide: DEPLOY_RENDER.md
 #
-#   bunonbrain-api  .NET 10 API (Docker)     starter + 1 GB disk, always on   https://bunonbrain-api.onrender.com
+#   bunonbrain-api  .NET 10 API (Docker)     starter + 1 GB disk, always on   https://bunonbrain-api-8792.onrender.com
 #   bunonbrain-rag  Python PDF RAG (Docker)  free, sleeps when idle           https://bunonbrain-rag.onrender.com
 #                   (every route but /health needs PYRAG_API_KEY)
 #   The website is NOT on Render: it runs on Vercel (https://bunonbrain.vercel.app,

@@ -11,11 +11,9 @@ import { can, useAuthStore } from "@/lib/auth";
 import { P, SCOPE_LABEL } from "@/lib/access";
 import { useT } from "@/lib/useT";
 import { useAppStore } from "@/store/app.store";
-import { FOOTER_ITEMS, menuFor, isActivePath, navTestId, type NavItem, type FactoryOption, withFloors } from "@/lib/navigation";
+import { menuFor, isActivePath, navTestId, type NavItem, type FactoryOption, withFloors } from "@/lib/navigation";
 import { useFloorStatus, usePendingCount } from "@/lib/useFloorStatus";
-import { AccountMenu } from "./AccountMenu";
 import { FactorySwitcher } from "./FactorySwitcher";
-import { FooterActions } from "./FooterActions";
 import { SidebarItem, type HintHandler } from "./SidebarItem";
 
 /* ------------------------------------------------------------------ */
@@ -475,19 +473,6 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
           <ChevronDown size={14} aria-hidden="true" />
         </button>
       )}
-      </div>
-
-      {/* Footer, pinned to the bottom: Settings, Help and Sign out in one row, then the account. */}
-      <div className={cn("shrink-0 space-y-1 border-t border-sb-divider", compact ? "py-1.5" : "py-2", collapsed ? "px-0" : "px-3")}>
-        <FooterActions
-          items={FOOTER_ITEMS.filter((it) => can(user, ...it.perms))}
-          pathname={pathname}
-          collapsed={collapsed}
-          compact={compact}
-          onNavigate={onClose}
-          onHint={onHint}
-        />
-        <AccountMenu collapsed={collapsed} compact={compact} factoryName={factory.name} onHint={onHint} />
       </div>
 
       {/* One shared tooltip for the collapsed rail (fixed, so the scroll area can't clip it). */}

@@ -21,6 +21,7 @@ export function FactorySwitcher({
   current,
   onChange,
   collapsed,
+  compact = false,
   label,
   menuLabel,
   onHint,
@@ -31,6 +32,8 @@ export function FactorySwitcher({
   factories: FactoryOption[];
   onChange: (f: FactoryOption) => void;
   collapsed: boolean;
+  /** Smaller button for the desktop rail. */
+  compact?: boolean;
   /** "Switch factory" */
   label: string;
   /** "Your factories" */
@@ -57,17 +60,19 @@ export function FactorySwitcher({
         onFocus={(e) => collapsed && !pop.open && onHint?.(name, e.currentTarget)}
         onBlur={() => collapsed && onHint?.(null)}
         className={cn(
-          "flex min-h-11 items-center rounded-lg border border-sb-border bg-sb-input text-left transition-colors hover:bg-sb-hover",
+          "flex items-center rounded-lg border border-sb-border bg-sb-input text-left transition-colors hover:bg-sb-hover",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent",
-          collapsed ? "mx-auto size-11 justify-center border-transparent bg-transparent" : "w-full gap-2.5 px-2 py-1.5",
+          collapsed
+            ? cn("mx-auto justify-center border-transparent bg-transparent", compact ? "size-10" : "size-11")
+            : cn("w-full gap-2.5 px-2", compact ? "min-h-10 py-1" : "min-h-11 py-1.5"),
         )}
       >
         <FactoryBadge code={current.code} />
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-semibold leading-5 text-sb-text">{current.name}</span>
-              <span className="block truncate text-[12px] leading-4 text-sb-muted">{current.detail}</span>
+              <span className={cn("block truncate font-semibold leading-5 text-sb-text", compact ? "text-[13.5px]" : "text-[14px]")}>{current.name}</span>
+              <span className="block truncate text-[11.5px] leading-4 text-sb-muted">{current.detail}</span>
             </span>
             <ChevronsUpDown size={16} aria-hidden="true" className="shrink-0 text-sb-muted" />
           </>

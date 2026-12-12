@@ -38,7 +38,7 @@ the people who decide.
 ### 🖥 The homepage, scrolling
 
 <a href="https://bunonbrain.vercel.app">
-  <img src="docs/readme/homepage-scroll.webp" alt="The BunonBrain homepage scrolling from top to bottom" width="820" />
+  <img src=".github/readme/homepage-scroll.webp" alt="The BunonBrain homepage scrolling from top to bottom" width="820" />
 </a>
 
 <sub>The live homepage at <a href="https://bunonbrain.vercel.app">bunonbrain.vercel.app</a>, playing top to bottom.</sub>
@@ -48,7 +48,7 @@ the people who decide.
 <details>
 <summary><b>📜 Scroll through the full homepage yourself</b></summary>
 <br />
-<p align="center"><img src="docs/readme/homepage-full.jpg" alt="The full BunonBrain homepage" width="760" /></p>
+<p align="center"><img src=".github/readme/homepage-full.jpg" alt="The full BunonBrain homepage" width="760" /></p>
 </details>
 
 ---
@@ -173,7 +173,7 @@ Real screens from the running application, on sample factory data.
 ### 🎥 Demo video
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=g3HMfyzeR7I"><img src="docs/readme/demo-video.jpg" alt="Watch the BunonBrain demo video" width="720" /></a>
+  <a href="https://www.youtube.com/watch?v=g3HMfyzeR7I"><img src=".github/readme/demo-video.jpg" alt="Watch the BunonBrain demo video" width="720" /></a>
 </p>
 
 ---
@@ -189,7 +189,7 @@ dashboard with exactly the access that role has. Come back any time to switch ro
 separate demo database with sample data, restored every day.
 
 <p align="center">
-  <img src="docs/readme/explore-demo-teams.jpg" alt="The demo's team picker: six teams with a photo each" width="820" />
+  <img src=".github/readme/explore-demo-teams.jpg" alt="The demo's team picker: six teams with a photo each" width="820" />
 </p>
 
 | Team | Roles you can try |
@@ -204,7 +204,7 @@ separate demo database with sample data, restored every day.
 <details>
 <summary><b>🩺 See the Healthcare team in the demo</b></summary>
 <br />
-<p align="center"><img src="docs/readme/explore-demo-healthcare.jpg" alt="The Healthcare team's eight roles in the demo" width="820" /></p>
+<p align="center"><img src=".github/readme/explore-demo-healthcare.jpg" alt="The Healthcare team's eight roles in the demo" width="820" /></p>
 </details>
 
 More about the demo: [DEMO.md](DEMO.md)
@@ -679,7 +679,7 @@ FactoryBrain/
 ├── rag/                            Python RAG service (LangChain + Qdrant)
 ├── computer-vision/                Python CV service (YOLO + ByteTrack)
 ├── deploy/                         local MQTT broker and example ESP32 firmware
-├── docs/                           more notes and the README images
+├── .github/readme/                 the README images
 ├── render.yaml                     Render services
 └── *.md                            the documentation above
 ```

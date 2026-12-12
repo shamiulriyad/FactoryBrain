@@ -15,6 +15,7 @@ import { FOOTER_ITEMS, menuFor, isActivePath, navTestId, type NavItem, type Fact
 import { useFloorStatus, usePendingCount } from "@/lib/useFloorStatus";
 import { AccountMenu } from "./AccountMenu";
 import { FactorySwitcher } from "./FactorySwitcher";
+import { FooterActions } from "./FooterActions";
 import { SidebarItem, type HintHandler } from "./SidebarItem";
 
 /* ------------------------------------------------------------------ */
@@ -119,6 +120,9 @@ const iconButton =
 export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: () => void }) {
   const [railCollapsed, toggleCollapsed] = useCollapsed();
   const collapsed = mode === "rail" && railCollapsed;
+  // The desktop rail uses compact rows so the whole menu fits a laptop screen;
+  // the phone drawer keeps full-size touch targets.
+  const compact = mode === "rail";
   const pathname = usePathname();
   const { t } = useT();
   const user = useAuthStore((s) => s.user);
@@ -174,6 +178,9 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
   // so on, so the menu bounced up and down and its last items couldn't be
   // reached. Only the menu itself scrolls (scrollIntoView would also move the
   // page and the app shell).
+  // The menu's shape: it changes when the role's menu or the floors arrive after
+  // the first render, and then the current page has to be brought into view again.
+  const menuShape = menu.map((g) => `${g.id}:${g.items.length}`).join(",");
   useEffect(() => {
     const nav = navRef.current;
     if (!nav) return;
@@ -182,11 +189,14 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
       const box = nav.getBoundingClientRect();
       const r = item.getBoundingClientRect();
       const margin = 8;
+      // Leave room at the bottom for the "N more" row, which appears under the
+      // list after this and would otherwise cover the item it just scrolled to.
+      const bottomMargin = margin + 36;
       if (r.top < box.top + margin) nav.scrollTop -= box.top + margin - r.top;
-      else if (r.bottom > box.bottom - margin) nav.scrollTop += r.bottom - (box.bottom - margin);
+      else if (r.bottom > box.bottom - bottomMargin) nav.scrollTop += r.bottom - (box.bottom - bottomMargin);
     }
     measureOverflow();
-  }, [pathname, collapsed, measureOverflow]);
+  }, [pathname, collapsed, menuShape, measureOverflow]);
 
   // Re-count the items below the fold whenever the list changes size or
   // content (permissions arriving, a group opened). Measuring never scrolls.
@@ -251,6 +261,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
         label={label}
         active={active}
         collapsed={collapsed}
+        compact={compact}
         ariaLabel={ariaLabel}
         badgeCount={badgeCount}
         status={status}
@@ -274,7 +285,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
       aria-label={mode === "drawer" ? undefined : "Sidebar"}
     >
       {/* Header: logo + wordmark, collapse (rail) or close (drawer). */}
-      <div className={cn("flex h-14 shrink-0 items-center", collapsed ? "justify-center px-0" : "gap-2 pl-4 pr-2.5")}>
+      <div className={cn("flex shrink-0 items-center", compact ? "h-12" : "h-14", collapsed ? "justify-center px-0" : "gap-2 pl-4 pr-2.5")}>
         {collapsed ? (
           <button
             type="button"
@@ -296,7 +307,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
               onClick={onClose}
               className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent"
             >
-              <span className="text-sb-text"><Logo height={30} tone="mono" label="BunonBrain" /></span>
+              <span className="text-sb-text"><Logo height={compact ? 26 : 30} tone="mono" label="BunonBrain" /></span>
             </Link>
             {mode === "drawer" ? (
               <button type="button" onClick={onClose} aria-label={t("sidebar.close")} className={iconButton} data-drawer-close>
@@ -319,12 +330,13 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
       </div>
 
       {/* Factory switcher and search. */}
-      <div className="shrink-0 space-y-2 pb-3">
+      <div className={cn("shrink-0", compact ? "space-y-1.5 pb-2" : "space-y-2 pb-3")}>
         <FactorySwitcher
           current={factory}
           factories={factories}
           onChange={(f) => setFactoryId(f.id)}
           collapsed={collapsed}
+          compact={compact}
           label={t("sidebar.switchFactory")}
           menuLabel={t("sidebar.factories")}
           onHint={onHint}
@@ -372,7 +384,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
                     else e.currentTarget.blur();
                   }
                 }}
-                className="h-11 w-full rounded-lg border border-sb-border bg-sb-input pl-8 pr-[3.25rem] text-[13px] text-sb-text placeholder:text-sb-label focus:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent [&::-webkit-search-cancel-button]:hidden"
+                className={cn(compact ? "h-9" : "h-11", "w-full rounded-lg border border-sb-border bg-sb-input pl-8 pr-[3.25rem] text-[13px] text-sb-text placeholder:text-sb-label focus:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent [&::-webkit-search-cancel-button]:hidden")}
               />
               <kbd
                 id={`sidebar-search-${mode}-hint`}
@@ -418,7 +430,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
           const holdsActive = items.some((it) => isActivePath(pathname, it.href));
           const open = collapsed || holdsActive || !closedGroups[group.id];
           return (
-            <div key={group.id} className={cn("pt-2", collapsed ? "px-0" : "px-3")}>
+            <div key={group.id} className={cn(compact ? "pt-1.5" : "pt-2", collapsed ? "px-0" : "px-3")}>
               {collapsed ? (
                 <div aria-hidden="true" className="mx-auto mb-2 h-px w-6 bg-sb-divider" />
               ) : (
@@ -429,7 +441,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
                   disabled={holdsActive}
                   aria-expanded={open}
                   aria-controls={`${headingId}-list`}
-                  className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2.5 py-0.5 text-left text-[12px] font-semibold leading-5 tracking-[0.02em] text-sb-label transition-colors hover:text-sb-text disabled:cursor-default disabled:hover:text-sb-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent"
+                  className="mb-0.5 flex w-full items-center gap-1.5 rounded-md px-2.5 py-0.5 text-left text-[11.5px] font-semibold leading-5 tracking-[0.02em] text-sb-label transition-colors hover:text-sb-text disabled:cursor-default disabled:hover:text-sb-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent"
                   data-testid={`nav-group-${group.id}`}
                 >
                   <span className="flex-1">{t(group.labelKey)}</span>
@@ -438,7 +450,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
                 </button>
               )}
               {open && (
-                <ul id={`${headingId}-list`} className="space-y-0.5" aria-labelledby={collapsed ? undefined : headingId} aria-label={collapsed ? t(group.labelKey) : undefined}>
+                <ul id={`${headingId}-list`} className={compact ? "space-y-px" : "space-y-0.5"} aria-labelledby={collapsed ? undefined : headingId} aria-label={collapsed ? t(group.labelKey) : undefined}>
                   {items.map(renderItem)}
                 </ul>
               )}
@@ -456,7 +468,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
           aria-hidden="true"
           onClick={scrollMenu}
           className={cn(
-            "flex h-9 shrink-0 items-center justify-center gap-1.5 border-t border-sb-divider bg-sb-bg font-plexmono text-[11px] uppercase tracking-[0.08em] text-sb-label transition-colors hover:text-sb-text",
+            "flex h-8 shrink-0 items-center justify-center gap-1.5 border-t border-sb-divider bg-sb-bg font-plexmono text-[11px] uppercase tracking-[0.08em] text-sb-label transition-colors hover:text-sb-text",
           )}
         >
           {!collapsed && t("sidebar.moreBelow", { n: hiddenBelow })}
@@ -465,10 +477,17 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
       )}
       </div>
 
-      {/* Footer, pinned to the bottom. */}
-      <div className={cn("shrink-0 space-y-0.5 border-t border-sb-divider py-2", collapsed ? "px-0" : "px-3")}>
-        <ul className="space-y-0.5">{FOOTER_ITEMS.filter((it) => can(user, ...it.perms)).map(renderItem)}</ul>
-        <AccountMenu collapsed={collapsed} factoryName={factory.name} onHint={onHint} />
+      {/* Footer, pinned to the bottom: Settings, Help and Sign out in one row, then the account. */}
+      <div className={cn("shrink-0 space-y-1 border-t border-sb-divider", compact ? "py-1.5" : "py-2", collapsed ? "px-0" : "px-3")}>
+        <FooterActions
+          items={FOOTER_ITEMS.filter((it) => can(user, ...it.perms))}
+          pathname={pathname}
+          collapsed={collapsed}
+          compact={compact}
+          onNavigate={onClose}
+          onHint={onHint}
+        />
+        <AccountMenu collapsed={collapsed} compact={compact} factoryName={factory.name} onHint={onHint} />
       </div>
 
       {/* One shared tooltip for the collapsed rail (fixed, so the scroll area can't clip it). */}

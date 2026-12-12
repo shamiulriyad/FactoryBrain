@@ -11,17 +11,22 @@ import { StatusMark } from "./StatusMark";
 export type HintHandler = (text: string | null, anchor?: HTMLElement) => void;
 
 export const rowBase =
-  "group relative flex min-h-11 w-full items-center rounded-lg text-[14px] leading-5 transition-colors " +
+  "group relative flex w-full items-center rounded-lg leading-5 transition-colors " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent";
+
+/** Desktop rows are compact so the whole menu fits a laptop screen; the phone drawer keeps 44px touch targets. */
+export function rowSize(compact: boolean) {
+  return compact ? "min-h-9 text-[13.5px]" : "min-h-11 text-[14px]";
+}
 
 export function rowState(active: boolean) {
   return active
-    ? "bg-sb-active font-semibold text-sb-text before:absolute before:left-0 before:top-2.5 before:bottom-2.5 before:w-[3px] before:rounded-full before:bg-sb-text"
+    ? "bg-sb-active font-semibold text-sb-text before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-full before:bg-sb-text"
     : "text-sb-dim hover:bg-sb-hover hover:text-sb-text";
 }
 
-export function rowLayout(collapsed: boolean) {
-  return collapsed ? "mx-auto w-11 justify-center px-0" : "gap-3 px-2.5";
+export function rowLayout(collapsed: boolean, compact = false) {
+  return collapsed ? cn("mx-auto justify-center px-0", compact ? "w-10" : "w-11") : "gap-3 px-2.5";
 }
 
 /** Badge colours: alerts are urgent (red), approvals are a to-do (accent). */
@@ -35,6 +40,8 @@ interface Props {
   label: string;
   active: boolean;
   collapsed: boolean;
+  /** Smaller rows for the desktop rail. */
+  compact?: boolean;
   /** Accessible name when it should say more than the label ("Floor 2, Sewing, Act"). */
   ariaLabel?: string;
   badgeCount?: number;
@@ -51,6 +58,7 @@ export function SidebarItem({
   label,
   active,
   collapsed,
+  compact = false,
   ariaLabel,
   badgeCount = 0,
   status,
@@ -78,13 +86,13 @@ export function SidebarItem({
         onMouseLeave={hideHint}
         onFocus={showHint}
         onBlur={hideHint}
-        className={cn(rowBase, rowState(active), rowLayout(collapsed))}
+        className={cn(rowBase, rowSize(compact), rowState(active), rowLayout(collapsed, compact))}
       >
         {item.floorCode ? (
           <FloorKey code={item.floorCode} active={active} status={status} showDot={collapsed} />
         ) : Icon ? (
           <Icon
-            size={18}
+            size={compact ? 17 : 18}
             strokeWidth={1.8}
             aria-hidden="true"
             className={cn("shrink-0", active ? "text-sb-accent" : "text-sb-muted group-hover:text-sb-dim")}

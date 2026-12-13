@@ -27,6 +27,8 @@ public static class AccessClaims
     public const string ServiceAllFactories = "svc_all";
     /// <summary>Interactive demo only: the reviewer's demo session id. Tokens without it are refused in demo mode.</summary>
     public const string DemoSession = "dsid";
+    /// <summary>"1" on a competition judge's token: a real account of the judge-demo factory, signed in without a password.</summary>
+    public const string JudgeDemo = "jdg";
 }
 
 /// <summary>

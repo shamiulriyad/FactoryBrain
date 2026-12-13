@@ -19,6 +19,8 @@ public static class RateLimitPolicies
     public const string IotDevice        = "iot-device";
     /// <summary>Per-user budget on camera AI sessions and frames (/api/monitoring/sessions); the session service also enforces its own frame interval.</summary>
     public const string CameraAi         = "camera-ai";
+    /// <summary>Per-IP budget on judge demo sign-ins (POST /api/auth/judge): roomy, since a judging panel may share one network.</summary>
+    public const string JudgeDemo        = "judge-demo";
 
     public const int DefaultLoginPerMinute     = 5;
     public const int SensorSimulationPerMinute = 20;
@@ -28,6 +30,7 @@ public static class RateLimitPolicies
     public const int IotDevicePerMinute        = 1200;
     /// <summary>1 frame per second plus starts, stops and status reads, with headroom for a second tab.</summary>
     public const int CameraAiPerMinute         = 180;
+    public const int JudgeDemoPerMinute        = 30;
 
     /// <summary>
     /// Login attempts per client IP per minute: <c>LOGIN_RATE_LIMIT_PER_MINUTE</c>

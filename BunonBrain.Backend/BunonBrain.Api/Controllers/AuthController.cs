@@ -41,6 +41,8 @@ public class AuthController : ControllerBase
     private readonly ILogger<AuthController> _log;
     private readonly DemoOptions _demoOptions;
     private readonly IDemoSessionService _demo;
+    private readonly JudgeDemoOptions _judgeOptions;
+    private readonly IJudgeDemoService _judge;
 
     public AuthController(
         IAuthService auth,
@@ -49,10 +51,12 @@ public class AuthController : ControllerBase
         IHostEnvironment env,
         ILogger<AuthController> log,
         DemoOptions demoOptions,
-        IDemoSessionService demo)
+        IDemoSessionService demo,
+        JudgeDemoOptions judgeOptions,
+        IJudgeDemoService judge)
     {
         _auth = auth; _accounts = accounts; _tokens = tokens; _env = env; _log = log;
-        _demoOptions = demoOptions; _demo = demo;
+        _demoOptions = demoOptions; _demo = demo; _judgeOptions = judgeOptions; _judge = judge;
     }
 
     /// <summary>GET /api/auth/options — what the sign-in page may offer (no secrets).</summary>
@@ -147,6 +151,7 @@ public class AuthController : ControllerBase
             return UnauthorizedProblem("Invalid email or password.");
 
         StampRefreshCookie(result.RefreshTokenRaw!);
+        AuthCookieSettings.Clear(Response, _env, AuthCookieSettings.JudgeCookieName);
         return Ok(new AuthResponse(
             result.AccessToken!,
             result.ExpiresInSeconds,
@@ -167,6 +172,20 @@ public class AuthController : ControllerBase
             || string.IsNullOrWhiteSpace(presented))
         {
             ClearRefreshCookie();
+            if (_judgeOptions.Enabled
+                && Request.Cookies.TryGetValue(AuthCookieSettings.JudgeCookieName, out var judgeCookie)
+                && !string.IsNullOrWhiteSpace(judgeCookie))
+            {
+                // Judge demo: the signed judge cookie, not an account's refresh token.
+                var judge = await _judge.RefreshAsync(judgeCookie, ct);
+                if (judge is null)
+                {
+                    AuthCookieSettings.Clear(Response, _env, AuthCookieSettings.JudgeCookieName);
+                    return UnauthorizedProblem("Open the judge demo again.");
+                }
+                AuthCookieSettings.Stamp(Response, judge.Cookie, _env, judge.ExpiresAt, AuthCookieSettings.JudgeCookieName);
+                return Ok(judge.Auth);
+            }
             return UnauthorizedProblem("Missing refresh token.");
         }
 
@@ -219,6 +238,7 @@ public class AuthController : ControllerBase
             else await _auth.LogoutAsync(presented, ct);
         }
         ClearRefreshCookie();
+        AuthCookieSettings.Clear(Response, _env, AuthCookieSettings.JudgeCookieName);
         return NoContent();
     }
 
@@ -238,6 +258,8 @@ public class AuthController : ControllerBase
         var info = await _auth.MeAsync(userId, ct);
         if (info is null)
             return UnauthorizedProblem("User no longer exists.");
+        if (User.HasClaim(BunonBrain.Application.Access.AccessClaims.JudgeDemo, "1"))
+            info = info with { MustChangePassword = false, JudgeDemo = true };
         return Ok(info);
     }
 

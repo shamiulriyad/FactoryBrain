@@ -17,6 +17,8 @@ public static class AuthCookieSettings
 {
     public const string CookieName = "fb_refresh";
     public const string CookiePath = "/api/auth";
+    /// <summary>The judge demo's signed sign-in cookie (same attributes as the refresh cookie).</summary>
+    public const string JudgeCookieName = "fb_judge";
 
     /// <summary>
     /// Parse and validate <c>AUTH_COOKIE_SAMESITE</c>. Throws with a
@@ -45,10 +47,10 @@ public static class AuthCookieSettings
         => sameSite == SameSiteMode.None || !env.IsDevelopment();
 
     /// <summary>Set the refresh cookie (HttpOnly, path <see cref="CookiePath"/>) until <paramref name="expires"/>.</summary>
-    public static void Stamp(HttpResponse response, string raw, IHostEnvironment env, DateTimeOffset expires)
+    public static void Stamp(HttpResponse response, string raw, IHostEnvironment env, DateTimeOffset expires, string name = CookieName)
     {
         var sameSite = ParseSameSite(Environment.GetEnvironmentVariable("AUTH_COOKIE_SAMESITE"));
-        response.Cookies.Append(CookieName, raw, new CookieOptions
+        response.Cookies.Append(name, raw, new CookieOptions
         {
             HttpOnly = true,
             Secure = ShouldBeSecure(sameSite, env),
@@ -60,10 +62,10 @@ public static class AuthCookieSettings
     }
 
     /// <summary>Delete the refresh cookie.</summary>
-    public static void Clear(HttpResponse response, IHostEnvironment env)
+    public static void Clear(HttpResponse response, IHostEnvironment env, string name = CookieName)
     {
         var sameSite = ParseSameSite(Environment.GetEnvironmentVariable("AUTH_COOKIE_SAMESITE"));
-        response.Cookies.Delete(CookieName, new CookieOptions
+        response.Cookies.Delete(name, new CookieOptions
         {
             HttpOnly = true,
             Secure = ShouldBeSecure(sameSite, env),

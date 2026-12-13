@@ -51,6 +51,7 @@ public sealed class DemoController : ControllerBase
             Request.Headers.UserAgent.ToString(), ct);
         if (r.Outcome != DemoOutcome.Ok) return Fail(r);
         AuthCookieSettings.Stamp(Response, r.RefreshTokenRaw!, _env, r.Value!.ExpiresAt);
+        AuthCookieSettings.Clear(Response, _env, AuthCookieSettings.JudgeCookieName);
         return Ok(r.Value);
     }
 

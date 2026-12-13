@@ -15,7 +15,7 @@ import { PLATFORM } from "@/content/site/facts";
  * of the hero <section> in app/(site)/page.tsx.
  */
 
-/** "Explore demo": the interactive demo on this same site. */
+/** "Explore Judge Demo": the judge demo on this same site. */
 const EXPLORE_DEMO_URL = "/explore-demo";
 
 /** A white card floating over the product screen. */
@@ -127,7 +127,7 @@ export function HeroModern() {
               Request a demo
             </ButtonLink>
             <ButtonLink href={EXPLORE_DEMO_URL} size="lg" variant="onDark">
-              Explore the live demo
+              Explore Judge Demo
             </ButtonLink>
             <Link href="#demo-video" className="inline-flex min-h-12 items-center gap-2 px-3 text-[1rem] font-medium text-white/80 transition-colors hover:text-white">
               <PlayCircle size={20} aria-hidden className="text-brand-marigold-on-dark" />

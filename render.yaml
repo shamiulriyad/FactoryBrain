@@ -183,6 +183,15 @@ services:
       - key: DEMO_ADMIN_KEY            # operator key for /api/demo/admin/*
         generateValue: true
 
+      # Judge demo ("Explore Judge Demo" at /explore-demo): competition judges open this
+      # company (its code) in the PRODUCTION database with no password, as its own account
+      # for the role they pick. When set, it takes the place of the interactive demo on
+      # that page. Remove (or empty) it to switch the judge demo off.
+      - key: JUDGE_DEMO_FACTORY
+        value: NEXTGEN
+      - key: JUDGE_DEMO_SESSION_HOURS  # how long a judge stays signed in while using it (1–72)
+        value: "12"
+
   # ───────────────────────────── Python PDF RAG ─────────────────────────────
   - type: web
     name: bunonbrain-rag

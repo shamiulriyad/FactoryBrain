@@ -281,6 +281,9 @@ public interface ITokenService
     /// <summary>Same as <see cref="IssueAccessToken"/>, plus the interactive demo's session id claim.</summary>
     string IssueDemoAccessToken(BunonBrain.Application.Access.AccessSnapshot access, Guid demoSessionId, out int expiresInSeconds);
 
+    /// <summary>Judge demo: a normal token for <paramref name="access"/>, marked with the judge claim and never asking for a password change.</summary>
+    string IssueJudgeAccessToken(BunonBrain.Application.Access.AccessSnapshot access, out int expiresInSeconds);
+
     /// <summary>
     /// Parse and validate <paramref name="jwt"/>. Returns null on any
     /// failure (bad signature, wrong issuer/audience, expired past the

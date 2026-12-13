@@ -55,6 +55,8 @@ public static class EndpointMatrix
         ("POST",  "/api/auth/demo/login",       Anon),
         ("GET",   "/api/auth/demo/session",     Anon),
         ("POST",  "/api/auth/demo/switch",      Anon),
+        ("GET",   "/api/auth/judge",            Anon),
+        ("POST",  "/api/auth/judge",            Anon),
         ("GET",   "/api/demo/admin/sessions",   Anon),
         ("POST",  "/api/demo/admin/sessions/{id}/revoke", Anon),
         ("POST",  "/api/demo/admin/sessions/revoke-all", Anon),

@@ -106,6 +106,13 @@ services:
         value: llm
       - key: QC_VISION_MODEL       # vision-capable model for QC images
         value: gpt-4o
+      # QC photos in Supabase Storage (private bucket "qc-images", created on first upload),
+      # so they survive deploys. Same Supabase project as BUNONBRAIN_DB. Without both, the
+      # photos stay on the local disk.
+      - key: SUPABASE_URL              # https://<project-ref>.supabase.co
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY # Project Settings → API keys → secret / service_role (server only)
+        sync: false
 
       # Backend pgvector RAG: keep 384 (local embedder) to match vectors already in the DB.
       - key: Rag__EmbeddingDimensions

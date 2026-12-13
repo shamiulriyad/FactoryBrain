@@ -792,7 +792,7 @@ builder.Services.AddScoped<IApprovalService,   ApprovalService>();
 builder.Services.AddScoped<IOperationsViewService, BunonBrain.Infrastructure.Operations.OperationsViewService>();
 
 // ─── Quality inspection (QC_* env vars, read once; see QcOptions) ──────────
-// Images go to the file store (QC_IMAGE_STORAGE_PATH), metadata and
+// Images go to Supabase Storage when configured, else the file store (QC_IMAGE_STORAGE_PATH); metadata and
 // predictions to PostgreSQL. The vision provider is chosen by
 // QC_VISION_PROVIDER (llm | http); unset means inference is reported as not
 // configured — no prediction is ever made up. A background worker claims
@@ -802,7 +802,24 @@ var qcOptions = BunonBrain.Infrastructure.Qc.QcOptions.FromEnvironment(
 if (qcOptions.ConfigurationError is not null)
     Console.WriteLine($"[startup] QC vision: {qcOptions.ConfigurationError}");
 builder.Services.AddSingleton(qcOptions);
-builder.Services.AddSingleton<IQcImageStore, BunonBrain.Infrastructure.Qc.LocalFileQcImageStore>();
+// Supabase Storage (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY) keeps QC photos across
+// deploys in a private bucket; without it they stay on the local disk.
+var supabaseStorage = BunonBrain.Infrastructure.Storage.SupabaseStorageOptions.FromEnvironment(Environment.GetEnvironmentVariable);
+if (supabaseStorage.Problem is not null)
+    Console.WriteLine($"[startup] Supabase Storage off: {supabaseStorage.Problem}.");
+builder.Services.AddSingleton(supabaseStorage);
+builder.Services.AddHttpClient(BunonBrain.Infrastructure.Storage.SupabaseBucket.HttpClientName,
+    c => c.Timeout = TimeSpan.FromSeconds(60));
+if (supabaseStorage.Enabled)
+{
+    Console.WriteLine($"[startup] QC photos: Supabase Storage, private bucket '{supabaseStorage.QcBucket}'.");
+    builder.Services.AddSingleton<IQcImageStore, BunonBrain.Infrastructure.Qc.SupabaseQcImageStore>();
+}
+else
+{
+    Console.WriteLine("[startup] QC photos: local disk (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to keep them across deploys).");
+    builder.Services.AddSingleton<IQcImageStore, BunonBrain.Infrastructure.Qc.LocalFileQcImageStore>();
+}
 builder.Services.AddSingleton<IDefectDetectionProvider, BunonBrain.Infrastructure.Qc.ConfiguredDefectDetectionProvider>();
 builder.Services.AddSingleton<IQcWorkSignal, BunonBrain.Infrastructure.Qc.QcWorkSignal>();
 builder.Services.AddScoped<IQcInspectionService, BunonBrain.Infrastructure.Qc.QcInspectionService>();

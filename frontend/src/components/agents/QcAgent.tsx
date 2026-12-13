@@ -23,17 +23,51 @@ import { apiJson, errorMessage } from "@/lib/api";
 import { ago } from "@/lib/agents";
 import { cn } from "@/lib/cn";
 import { AUTO_PRODUCT, OUTCOME_LABEL, OUTCOME_TONE, SEVERITY_TONE, STAGE_LABEL, findingLabel, formatConfidence } from "@/lib/qcInspection";
-import { companyInspectionsPath, companySummaryPath, fetchInspectionAlerts } from "@/services/qc.api";
+import { companyInspectionsPath, companySummaryPath, fetchInspectionAlerts, fetchInspectionImage } from "@/services/qc.api";
 import type { QcAlertList, QcInspectionDetail, QcInspectionListItem, QcInspectionPage, QcSeverity, QcSummary } from "@/services/contracts";
 
 export const QC_AGENT_ID = "qc-defect-agent";
 
 const ANALYSED = new Set(["completed", "reviewed"]);
 
-/** The inspection a replay shows: the newest analysed one that found something, else the newest analysed one. */
-function pickReplay(items: QcInspectionListItem[]): QcInspectionListItem | null {
+/** Replay candidates in order: analysed checks that found something (newest first), then the other analysed ones. */
+function replayCandidates(items: QcInspectionListItem[]): QcInspectionListItem[] {
   const analysed = items.filter((i) => ANALYSED.has(i.status));
-  return analysed.find((i) => i.predictionCount > 0) ?? analysed[0] ?? null;
+  return [...analysed.filter((i) => i.predictionCount > 0), ...analysed.filter((i) => i.predictionCount === 0)];
+}
+
+/** How many checks to try before giving up on finding one whose photo is still stored. */
+const MAX_PHOTO_TRIES = 8;
+
+/**
+ * The check a replay shows: the first candidate whose photo still opens, so a
+ * check whose photo was lost (saved before photos moved to lasting storage)
+ * is skipped instead of replayed with a broken picture. undefined while checking.
+ */
+function useReplayPick(items: QcInspectionListItem[] | undefined): QcInspectionListItem | null | undefined {
+  const [pick, setPick] = useState<QcInspectionListItem | null | undefined>(undefined);
+  const ids = items ? replayCandidates(items).slice(0, MAX_PHOTO_TRIES).map((i) => i.id).join(",") : null;
+  useEffect(() => {
+    if (ids === null || !items) return;
+    const candidates = replayCandidates(items).slice(0, MAX_PHOTO_TRIES);
+    const ctrl = new AbortController();
+    setPick(undefined);
+    (async () => {
+      for (const c of candidates) {
+        try {
+          URL.revokeObjectURL(await fetchInspectionImage(`/api/qc/inspections/${c.id}/image`, ctrl.signal));
+          if (!ctrl.signal.aborted) setPick(c);
+          return;
+        } catch {
+          if (ctrl.signal.aborted) return;
+        }
+      }
+      if (!ctrl.signal.aborted) setPick(null);
+    })();
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when the candidate ids change
+  }, [ids]);
+  return pick;
 }
 
 export function QcAgentCard({ factoryId, factoryName, onReplay }: { factoryId: string; factoryName: string; onReplay: (inspectionId: string) => void }) {
@@ -41,7 +75,8 @@ export function QcAgentCard({ factoryId, factoryName, onReplay }: { factoryId: s
   const summary = useResource<QcSummary>(companySummaryPath(factoryId));
   const items = list.data?.items ?? [];
   const latest = items[0];
-  const replay = pickReplay(items);
+  const replay = useReplayPick(list.data?.items);
+  const analysedCount = replayCandidates(items).length;
   // What the AI found in the last 7 days (reviewed or not), from the latest checks.
   const weekAgo = Date.now() - 7 * 86_400_000;
   const found = items.filter((i) => new Date(i.createdAt).getTime() >= weekAgo).reduce((n, i) => n + i.predictionCount, 0);
@@ -73,11 +108,17 @@ export function QcAgentCard({ factoryId, factoryName, onReplay }: { factoryId: s
           Open the camera <ArrowUpRight size={12} />
         </Link>
         <Button variant="primary" size="sm" disabled={!replay} onClick={() => replay && onReplay(replay.id)} data-testid="qc-agent-replay"
-          title={replay ? `Replays ${replay.reference}` : `No AI check yet for ${factoryName}`}>
-          <Play size={13} /> Replay latest check
+          title={replay ? `Replays ${replay.reference}` : replay === undefined ? "Finding the latest check with a photo…" : `No check with a photo yet for ${factoryName}`}>
+          {list.data && replay === undefined && analysedCount > 0 ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Replay latest check
         </Button>
       </div>
-      {list.data && !replay && <p className="text-caption text-fg-tertiary -mt-2">No AI check yet for {factoryName}. Start one from the camera page.</p>}
+      {list.data && replay === null && (
+        <p className="text-caption text-fg-tertiary -mt-2" data-testid="qc-agent-no-photo">
+          {analysedCount === 0
+            ? <>No AI check yet for {factoryName}. Start one from the camera page.</>
+            : <>The photos of the earlier checks are no longer stored. Take a new photo on the camera page; from now on photos are kept.</>}
+        </p>
+      )}
     </li>
   );
 }

@@ -168,10 +168,10 @@ export function RunStory({ story, onClose }: { story: RunStoryState | null; onCl
   );
 }
 
-type StepState = "working" | "done" | "failed";
+export type StepState = "working" | "done" | "failed";
 
-function StepRow({ step, state, last, reduce, children, testId }: {
-  step: (typeof STEPS)[number]; state: StepState; last: boolean; reduce: boolean; children: ReactNode; testId: string;
+export function StepRow({ step, state, last, reduce, children, testId }: {
+  step: { icon: ReactNode; title: string }; state: StepState; last: boolean; reduce: boolean; children: ReactNode; testId: string;
 }) {
   return (
     <motion.li

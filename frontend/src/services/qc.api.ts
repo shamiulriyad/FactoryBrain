@@ -5,6 +5,7 @@
 import { apiFetch } from "@/lib/auth";
 import { ApiError, apiJson, errorFromResponse } from "@/lib/api";
 import type {
+  QcAlertList,
   QcCategory,
   QcInspectionDetail,
   QcInspectionPage,
@@ -50,6 +51,14 @@ export const fetchInspection = (id: string, signal?: AbortSignal) =>
   apiJson<QcInspectionDetail>(`/api/qc/inspections/${encodeURIComponent(id)}`, { signal });
 
 export const fetchInspections = (f: InspectionFilters, signal?: AbortSignal) => apiJson<QcInspectionPage>(inspectionsPath(f), { signal });
+
+/** Who was alerted about the inspection's major / critical defects. */
+export const fetchInspectionAlerts = (id: string, signal?: AbortSignal) =>
+  apiJson<QcAlertList>(`/api/qc/inspections/${encodeURIComponent(id)}/alerts`, { signal });
+
+/** One company's latest inspections and 7-day summary (the QC agent card). */
+export const companyInspectionsPath = (factoryId: string) => `/api/qc/inspections${query({ factoryId, pageSize: 20 })}`;
+export const companySummaryPath = (factoryId: string) => `/api/qc/summary${query({ factoryId, days: 7 })}`;
 
 export const reviewInspection = (id: string, body: QcReviewRequest) =>
   apiJson<QcInspectionDetail>(`/api/qc/inspections/${encodeURIComponent(id)}/review`, { method: "POST", body });

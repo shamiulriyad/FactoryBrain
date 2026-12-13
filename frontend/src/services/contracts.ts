@@ -488,6 +488,9 @@ export type QcCategory = {
   updatedAt: string;
 };
 
+/** GET /api/qc/inspections/{id}/alerts — who got the bell alert for its major / critical defects. */
+export type QcAlertList = { sent: { name: string; role: string; sentAt: string; read: boolean }[] };
+
 export type QcSummary = {
   from: string;
   to: string;

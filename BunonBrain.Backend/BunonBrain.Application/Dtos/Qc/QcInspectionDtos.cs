@@ -267,3 +267,8 @@ public sealed record QcSummaryResponse(
     int RecurringThreshold,
     IReadOnlyDictionary<string, string> Definitions,
     DateTime GeneratedAt);
+
+/// <summary>One person told about an inspection's major / critical defects, and whether they opened it.</summary>
+public sealed record QcAlertRecipient(string Name, string Role, DateTimeOffset SentAt, bool Read);
+
+public sealed record QcAlertList(IReadOnlyList<QcAlertRecipient> Sent);

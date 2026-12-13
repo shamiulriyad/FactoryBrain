@@ -16,6 +16,8 @@ public interface IQcInspectionService
     Task<QcInspectionDetail?> GetAsync(AccessContext caller, Guid id, CancellationToken ct);
     /// <summary>The stored image; null when the inspection or its file is missing.</summary>
     Task<QcImageContent?> OpenImageAsync(AccessContext caller, Guid id, CancellationToken ct);
+    /// <summary>Who was told about the inspection's major / critical defects (the bell alert); null when the inspection isn't visible.</summary>
+    Task<QcAlertList?> AlertsAsync(AccessContext caller, Guid id, CancellationToken ct);
     Task<QcReviewResult> ReviewAsync(AccessContext caller, Guid id, QcReviewRequest request, string? traceId, CancellationToken ct);
     Task<QcRetryResult> RetryAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct);
     Task<QcSummaryResponse> SummaryAsync(AccessContext caller, QcSummaryQuery query, CancellationToken ct);

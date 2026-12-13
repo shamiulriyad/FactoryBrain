@@ -160,7 +160,7 @@ export type AgentPublic = {
   tasksToday: number;
   recentCount: number;
   /** Visual identity for the avatar (per-agent colour + glyph). */
-  glyph?: "line-throughput" | "maintenance" | "orchestrator";
+  glyph?: "line-throughput" | "maintenance" | "orchestrator" | "qc";
 };
 
 export type ActivityItemPublic = {

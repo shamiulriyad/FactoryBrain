@@ -104,6 +104,15 @@ public class QcInspectionsController : ControllerBase
         return detail is null ? NotFound(new { error = "inspection_not_found" }) : Ok(detail);
     }
 
+    [HttpGet("inspections/{id}/alerts")]
+    [RequirePermission(Permissions.QcView)]
+    public async Task<IActionResult> Alerts([FromRoute] string id, CancellationToken ct)
+    {
+        if (!Guid.TryParse(id, out var gid)) return NotFound(new { error = "inspection_not_found" });
+        var alerts = await _svc.AlertsAsync(this.Caller(), gid, ct);
+        return alerts is null ? NotFound(new { error = "inspection_not_found" }) : Ok(alerts);
+    }
+
     [HttpGet("inspections/{id}/image")]
     [RequirePermission(Permissions.QcView)]
     public async Task<IActionResult> Image([FromRoute] string id, CancellationToken ct)

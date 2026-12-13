@@ -266,6 +266,29 @@ public sealed class QcInspectionService : IQcInspectionService
         return ToDetail(i, names, approval);
     }
 
+    public async Task<QcAlertList?> AlertsAsync(AccessContext caller, Guid id, CancellationToken ct)
+    {
+        if (!await Visible(caller).AnyAsync(i => i.Id == id, ct)) return null;
+        var key = id.ToString();
+        var sent = await (from n in _db.UserNotifications.AsNoTracking()
+                          join u in _db.Users.AsNoTracking() on n.UserId equals u.Id
+                          where n.Kind == QcDefectAlert.Kind && n.EntityType == QcDefectAlert.EntityType && n.EntityId == key
+                          orderby n.CreatedAt
+                          select new { u.Id, u.FullName, u.Email, n.CreatedAt, n.ReadAt }).ToListAsync(ct);
+        if (sent.Count == 0) return new QcAlertList(Array.Empty<QcAlertRecipient>());
+        var ids = sent.Select(s => s.Id).ToList();
+        var roles = (await _db.UserRoles.AsNoTracking().Where(r => ids.Contains(r.UserId)).ToListAsync(ct))
+            .ToLookup(r => r.UserId, r => r.RoleId);
+        string RoleOf(Guid user)
+        {
+            var mine = roles[user].ToList();
+            var pick = mine.FirstOrDefault(r => r == SystemRoles.QcOfficer) ?? mine.FirstOrDefault(r => r == SystemRoles.ProductionSupervisor) ?? mine.FirstOrDefault();
+            return pick is null ? "" : AccessCatalog.Role(pick)?.Name ?? pick;
+        }
+        return new QcAlertList(sent.Select(s => new QcAlertRecipient(
+            string.IsNullOrWhiteSpace(s.FullName) ? s.Email.Split('@')[0] : s.FullName!, RoleOf(s.Id), s.CreatedAt, s.ReadAt is not null)).ToList());
+    }
+
     public async Task<QcImageContent?> OpenImageAsync(AccessContext caller, Guid id, CancellationToken ct)
     {
         var row = await Visible(caller).Where(i => i.Id == id)

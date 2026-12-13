@@ -5,7 +5,8 @@ import { cn } from "@/lib/cn";
 export type AgentGlyph =
   | "line-throughput"
   | "maintenance"
-  | "orchestrator";
+  | "orchestrator"
+  | "qc";
 
 export const AGENT_PALETTE: Record<AgentGlyph, { strong: string; soft: string; ring: string; label: string }> = {
   "line-throughput": {
@@ -25,6 +26,12 @@ export const AGENT_PALETTE: Record<AgentGlyph, { strong: string; soft: string; r
     soft: "rgba(124, 224, 184, 0.18)",
     ring: "rgba(124, 224, 184, 0.4)",
     label: "Orchestrator"
+  },
+  qc: {
+    strong: "#C59CF2",
+    soft: "rgba(197, 156, 242, 0.18)",
+    ring: "rgba(197, 156, 242, 0.4)",
+    label: "QC Defect"
   }
 };
 
@@ -32,7 +39,8 @@ export const AGENT_PALETTE: Record<AgentGlyph, { strong: string; soft: string; r
 export const AGENT_GLYPH: Record<string, AgentGlyph> = {
   "line-throughput-agent": "line-throughput",
   "maintenance-agent": "maintenance",
-  "manager-agent": "orchestrator"
+  "manager-agent": "orchestrator",
+  "qc-defect-agent": "qc"
 };
 
 type Props = {
@@ -114,6 +122,16 @@ function GlyphSvg({ kind, size, color }: { kind: AgentGlyph; size: number; color
           <circle cx="5" cy="18" r="2.2" fill={color} opacity="0.85" />
           <circle cx="12" cy="20" r="2.2" fill={color} opacity="0.85" />
           <circle cx="19" cy="18" r="2.2" fill={color} opacity="0.85" />
+        </svg>
+      );
+    case "qc":
+      // A shirt under a magnifier — garment inspection
+      return (
+        <svg {...props}>
+          <path d="M7 3 L3.5 5.5 L5 9 L6.5 8.2 V19 H15" stroke={color} strokeWidth="1.5" strokeLinejoin="round" fill="none" opacity="0.7" />
+          <path d="M7 3 Q9.5 5 12 3 L15.5 5.5 L14.6 7.6" stroke={color} strokeWidth="1.5" strokeLinejoin="round" fill="none" opacity="0.7" />
+          <circle cx="15.5" cy="13.5" r="3.6" stroke={color} strokeWidth="1.8" fill="none" />
+          <line x1="18.2" y1="16.2" x2="21" y2="19" stroke={color} strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
   }

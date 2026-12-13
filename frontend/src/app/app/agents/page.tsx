@@ -5,7 +5,7 @@
 // company. A platform administrator (Super Admin) sees one section per
 // company; everyone else sees only their own company's agents.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Bot, Building2, Database, FileSearch, RefreshCw, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -17,6 +17,7 @@ import { SkeletonRows } from "@/components/ui/Status";
 import { AgentAvatar } from "@/components/agents/AgentAvatar";
 import { RunButton, RunResult, agentKey, useAgentRun } from "@/components/agents/AgentRun";
 import { RunStory } from "@/components/agents/RunStory";
+import { QcAgentCard, QcReplay } from "@/components/agents/QcAgent";
 import { useResource } from "@/lib/useResource";
 import { errorMessage } from "@/lib/api";
 import { useCan } from "@/lib/auth";
@@ -40,6 +41,9 @@ export default function AgentsPage() {
   const operator = useCan(P.AgentsRun);
   const roster = useResource<AgentDefinition[]>("/api/agents");
   const { run, runningId, runs, story, closeStory } = useAgentRun();
+  // The QC Defect Agent (the garment camera's AI) is shown to people who can see quality inspections.
+  const qcViewer = useCan(P.QcView);
+  const [replay, setReplay] = useState<{ id: string; factoryName: string } | null>(null);
 
   const groups = useMemo<CompanyGroup[]>(() => {
     const map = new Map<string, CompanyGroup>();
@@ -82,6 +86,7 @@ export default function AgentsPage() {
           ))}
         </ol>
         <p className="mt-3 text-caption text-fg-tertiary">
+          Press <span className="font-medium">Run now</span> to watch every step live, and <span className="font-medium">Replay latest check</span> on the QC Defect Agent to see the latest camera check step by step.
           Open an agent&apos;s <span className="font-medium">How it works</span> page to see the exact readings and question it would send right now, and every past run.
           {!operator && " Running an agent needs the Operator or Admin role."}
         </p>
@@ -106,7 +111,7 @@ export default function AgentsPage() {
                 <h2 className="text-[16px] leading-[24px] font-semibold text-fg-primary">{g.name}</h2>
                 {g.code && <Badge tone="neutral">{g.code}</Badge>}
                 <span className="text-caption text-fg-tertiary">
-                  {g.agents.length} agents · {g.agents.reduce((n, a) => n + a.recentCount, 0)} findings stored
+                  {g.agents.length + (qcViewer && g.id ? 1 : 0)} agents · {g.agents.reduce((n, a) => n + a.recentCount, 0)} findings stored
                 </span>
               </header>
               <ul className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -151,12 +156,14 @@ export default function AgentsPage() {
                     </li>
                   );
                 })}
+                {qcViewer && g.id && <QcAgentCard factoryId={g.id} factoryName={g.name} onReplay={(id) => setReplay({ id, factoryName: g.name })} />}
               </ul>
             </section>
           ))}
         </div>
       )}
       <RunStory story={story} onClose={closeStory} />
+      <QcReplay inspectionId={replay?.id ?? null} factoryName={replay?.factoryName ?? ""} onClose={() => setReplay(null)} />
     </div>
   );
 }

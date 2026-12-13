@@ -373,6 +373,7 @@ public static class EndpointMatrix
         ("POST",  "/api/qc/inspections",        G(P.QcManage)),
         ("GET",   "/api/qc/inspections/{id}",   G(P.QcView)),
         ("GET",   "/api/qc/inspections/{id}/image", G(P.QcView)),
+        ("GET",   "/api/qc/inspections/{id}/alerts", G(P.QcView)),
         ("POST",  "/api/qc/inspections/{id}/review", G(P.QcManage)),
         ("POST",  "/api/qc/inspections/{id}/retry",  G(P.QcManage)),
         ("GET",   "/api/qc/summary",            G(P.QcView)),

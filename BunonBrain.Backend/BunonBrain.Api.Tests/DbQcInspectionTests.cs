@@ -131,6 +131,16 @@ public sealed class DbQcInspectionTests
             using var none = JsonDocument.Parse(await other.GetStringAsync("/api/notifications"));
             Assert.DoesNotContain(none.RootElement.GetProperty("items").EnumerateArray(), n => n.GetProperty("link").GetString() == $"/app/qc/{hit}");
         }
+
+        // Who was told is readable by anyone who can see the inspection; nobody for the clean one; 404 in another factory.
+        using var sent = JsonDocument.Parse(await manager.GetStringAsync($"/api/qc/inspections/{hit}/alerts"));
+        Assert.Equal(new[] { "Production Supervisor", "QC / QA Officer" },
+            sent.RootElement.GetProperty("sent").EnumerateArray().Select(r => r.GetProperty("role").GetString()).OrderBy(r => r));
+        using var quiet = JsonDocument.Parse(await manager.GetStringAsync($"/api/qc/inspections/{clean}/alerts"));
+        Assert.Equal(0, quiet.RootElement.GetProperty("sent").GetArrayLength());
+        var (f2, _) = await TestAccess.NewFactory(Api, "QA");
+        using var stranger = await TestAccess.ClientIn(Api, R.QcOfficer, f2);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/qc/inspections/{hit}/alerts")).StatusCode);
     }
 
     // ── Factory partition ──────────────────────────────────────────────────

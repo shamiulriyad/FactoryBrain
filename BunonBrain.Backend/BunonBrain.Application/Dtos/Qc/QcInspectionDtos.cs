@@ -174,7 +174,11 @@ public sealed record QcVisionStatus(
     double ConfidenceThreshold,
     long MaxImageBytes,
     IReadOnlyList<string> AcceptedContentTypes,
-    string ConfidenceNote);
+    string ConfidenceNote)
+{
+    /// <summary>Where inspection photos are kept: <c>supabase</c> (survives deploys) or <c>local</c> (the API's own disk).</summary>
+    public string ImageStorage { get; init; } = "local";
+}
 
 public sealed record QcCategoryDto(
     string Code,

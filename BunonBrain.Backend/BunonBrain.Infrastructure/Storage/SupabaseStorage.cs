@@ -6,9 +6,11 @@ namespace BunonBrain.Infrastructure.Storage;
 
 /// <summary>
 /// Settings for Supabase Storage, the file store that survives deploys. On when
-/// both the project URL (<c>SUPABASE_URL</c>, or <c>NEXT_PUBLIC_SUPABASE_URL</c>)
-/// and the server-only secret key (<c>SUPABASE_SERVICE_ROLE_KEY</c>, or
-/// <c>SUPABASE_SECRET_KEY</c>) are set. The key never leaves the API and is
+/// the server-only secret key (<c>SUPABASE_SERVICE_ROLE_KEY</c>, or
+/// <c>SUPABASE_SECRET_KEY</c>) is set and the project URL is known: from
+/// <c>SUPABASE_URL</c>, else <c>NEXT_PUBLIC_SUPABASE_URL</c>, else worked out
+/// from the Supabase database connection (<c>BUNONBRAIN_DB</c>), whose user
+/// name or host carries the project id. The key never leaves the API and is
 /// never logged. Buckets are private: files are only served through the API,
 /// after its own permission checks.
 /// </summary>
@@ -27,7 +29,7 @@ public sealed class SupabaseStorageOptions
     public static SupabaseStorageOptions FromEnvironment(Func<string, string?> env)
     {
         static string? Clean(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
-        var rawUrl = Clean(env("SUPABASE_URL")) ?? Clean(env("NEXT_PUBLIC_SUPABASE_URL"));
+        var rawUrl = Clean(env("SUPABASE_URL")) ?? Clean(env("NEXT_PUBLIC_SUPABASE_URL")) ?? UrlFromDatabase(env("BUNONBRAIN_DB"));
         var key = Clean(env("SUPABASE_SERVICE_ROLE_KEY")) ?? Clean(env("SUPABASE_SECRET_KEY"));
         var bucket = Clean(env("QC_IMAGE_BUCKET")) ?? DefaultQcBucket;
 
@@ -37,12 +39,26 @@ public sealed class SupabaseStorageOptions
             return new SupabaseStorageOptions
             {
                 QcBucket = bucket,
-                Problem = key is not null ? "the Supabase secret key is set but SUPABASE_URL is not" : null,
+                Problem = key is not null ? "the Supabase secret key is set but the project URL is unknown (set SUPABASE_URL)" : null,
             };
         if (!Uri.TryCreate(rawUrl.TrimEnd('/') + "/", UriKind.Absolute, out var url)
             || !(url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)))
             return new SupabaseStorageOptions { QcBucket = bucket, Problem = "SUPABASE_URL must be an https:// address" };
         return new SupabaseStorageOptions { Url = url, ServiceKey = key, QcBucket = bucket };
+    }
+
+    /// <summary>
+    /// <c>https://&lt;project id&gt;.supabase.co</c> from a Supabase connection string:
+    /// the pooler user name <c>postgres.&lt;id&gt;</c> or the direct host
+    /// <c>db.&lt;id&gt;.supabase.co</c>. Null for any other database.
+    /// </summary>
+    public static string? UrlFromDatabase(string? connection)
+    {
+        if (string.IsNullOrWhiteSpace(connection)) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(connection,
+            @"(?:\bpostgres\.(?<id>[a-z0-9]{15,40})\b)|(?:\bdb\.(?<id>[a-z0-9]{15,40})\.supabase\.co\b)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return m.Success ? $"https://{m.Groups["id"].Value}.supabase.co" : null;
     }
 }
 

@@ -585,7 +585,10 @@ public sealed class QcInspectionService : IQcInspectionService
             _options.MinConfidence, _options.MaxImageBytes, QcImageInspector.AcceptedContentTypes,
             s.Mode == QcOptions.ModeLlm
                 ? "Confidence is the vision-language model's own estimate, not a calibrated probability; boxes are approximate."
-                : "Confidence is the score reported by the detection model.");
+                : "Confidence is the score reported by the detection model.")
+        {
+            ImageStorage = _store is SupabaseQcImageStore ? "supabase" : "local",
+        };
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

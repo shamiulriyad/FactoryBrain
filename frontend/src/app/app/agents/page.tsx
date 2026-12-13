@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonRows } from "@/components/ui/Status";
 import { AgentAvatar } from "@/components/agents/AgentAvatar";
 import { RunButton, RunResult, agentKey, useAgentRun } from "@/components/agents/AgentRun";
+import { RunStory } from "@/components/agents/RunStory";
 import { useResource } from "@/lib/useResource";
 import { errorMessage } from "@/lib/api";
 import { useCan } from "@/lib/auth";
@@ -38,7 +39,7 @@ export default function AgentsPage() {
   const { t } = useT();
   const operator = useCan(P.AgentsRun);
   const roster = useResource<AgentDefinition[]>("/api/agents");
-  const { run, runningId, runs } = useAgentRun();
+  const { run, runningId, runs, story, closeStory } = useAgentRun();
 
   const groups = useMemo<CompanyGroup[]>(() => {
     const map = new Map<string, CompanyGroup>();
@@ -155,6 +156,7 @@ export default function AgentsPage() {
           ))}
         </div>
       )}
+      <RunStory story={story} onClose={closeStory} />
     </div>
   );
 }

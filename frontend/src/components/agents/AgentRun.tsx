@@ -7,7 +7,7 @@
 // raises a floor alert. 422 = no document covered the question (nothing
 // stored); 503 = the RAG service is down.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { Play } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -19,7 +19,8 @@ import { announceDataChanged } from "@/lib/useResource";
 import { refreshPendingApprovals } from "@/services/approvals.api";
 import { refreshUnreadAlerts } from "@/services/floorAlerts.api";
 import { useT } from "@/lib/useT";
-import type { AgentDefinition, AgentRunResponse } from "@/services/contracts";
+import type { AgentDefinition, AgentRunResponse, AgentWorkingView } from "@/services/contracts";
+import type { RunStoryState } from "@/components/agents/RunStory";
 
 export type RunRecord = { at: string; result: AgentRunResponse };
 
@@ -32,35 +33,59 @@ export function useAgentRun() {
   const toast = useToast();
   const [runningId, setRunningId] = useState<string | null>(null);
   const [runs, setRuns] = useState<Record<string, RunRecord[]>>({});
+  // The step-by-step view of the latest run (see RunStory). Closing it doesn't stop the run.
+  const [story, setStory] = useState<RunStoryState | null>(null);
+  const storyId = useRef(0);
+  const patch = (id: number, change: Partial<RunStoryState>) => setStory((s) => (s && s.id === id ? { ...s, ...change } : s));
 
   async function run(agent: AgentDefinition) {
     if (runningId) return;
     const key = agentKey(agent);
     setRunningId(key);
+    const id = ++storyId.current;
+    setStory({ id, agent, startedAt: Date.now() });
     const company = agent.factoryId ? `?factoryId=${encodeURIComponent(agent.factoryId)}` : "";
+    const workingPath = `/api/agents/${encodeURIComponent(agent.id)}/working${company}`;
+    // Read-only: the readings and the exact question this run is about to send.
+    apiJson<AgentWorkingView>(workingPath).then((working) => patch(id, { working }), () => patch(id, { workingFailed: true }));
     try {
       const result = await apiJson<AgentRunResponse>(`/api/agents/${encodeURIComponent(agent.id)}/run${company}`, { method: "POST", body: {} });
+      patch(id, { result, finishedAt: Date.now() });
       setRuns((cur) => ({ ...cur, [key]: [{ at: new Date().toISOString(), result }, ...(cur[key] ?? [])].slice(0, 5) }));
-      toast.push({
-        title: `${agent.name} finished${agent.factoryName ? ` for ${agent.factoryName}` : ""}`,
-        description: result.approvalPending ? "An approval is waiting in the queue." : "Insight stored; no approval needed."
-      });
+      if (storyId.current !== id || !storyOpen.current) {
+        toast.push({
+          title: `${agent.name} finished${agent.factoryName ? ` for ${agent.factoryName}` : ""}`,
+          description: result.approvalPending ? "An approval is waiting in the queue." : "Insight stored; no approval needed."
+        });
+      }
       announceDataChanged();
       void refreshPendingApprovals();
       void refreshUnreadAlerts();
+      // The documents the stored answer cited are in the run history.
+      apiJson<AgentWorkingView>(workingPath).then(
+        (after) => patch(id, { sources: after.history.find((h) => h.insightId === result.insight.id)?.sources ?? [] }),
+        () => patch(id, { sources: null })
+      );
     } catch (e) {
-      const noSource = isApiError(e) && e.status === 422;
-      toast.push({
-        tone: "error",
-        title: noSource ? `${agent.name}: no document covers this` : `${agent.name} did not run`,
-        description: noSource ? `Nothing was stored. RAG service: ${errorMessage(e)}` : errorMessage(e)
-      });
+      patch(id, { error: { status: isApiError(e) ? e.status : undefined, message: errorMessage(e) }, finishedAt: Date.now() });
+      if (!storyOpen.current) {
+        const noSource = isApiError(e) && e.status === 422;
+        toast.push({
+          tone: "error",
+          title: noSource ? `${agent.name}: no document covers this` : `${agent.name} did not run`,
+          description: noSource ? `Nothing was stored. RAG service: ${errorMessage(e)}` : errorMessage(e)
+        });
+      }
     } finally {
       setRunningId(null);
     }
   }
 
-  return { run, runningId, runs };
+  const storyOpen = useRef(false);
+  storyOpen.current = story !== null;
+  const closeStory = () => setStory(null);
+
+  return { run, runningId, runs, story, closeStory };
 }
 
 export function RunButton({ agent, running, disabled, onRun }: { agent: AgentDefinition; running: boolean; disabled: boolean; onRun: () => void }) {

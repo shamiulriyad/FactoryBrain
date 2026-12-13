@@ -109,7 +109,7 @@ services:
       # QC photos in Supabase Storage (private bucket "qc-images", created on first upload),
       # so they survive deploys. Same Supabase project as BUNONBRAIN_DB. Without both, the
       # photos stay on the local disk.
-      - key: SUPABASE_URL              # https://<project-ref>.supabase.co
+      - key: SUPABASE_URL              # optional: worked out from BUNONBRAIN_DB when empty
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY # Project Settings → API keys → secret / service_role (server only)
         sync: false

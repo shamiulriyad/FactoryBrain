@@ -41,6 +41,30 @@ public sealed class SupabaseStorageTests : IDisposable
     }
 
     [Theory]
+    [InlineData("Host=aws-0-ap-southeast-1.pooler.supabase.com;Port=5432;Database=postgres;Username=postgres.abcdefghijklmnopqrst;Password=x", "https://abcdefghijklmnopqrst.supabase.co")]
+    [InlineData("postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres", "https://abcdefghijklmnopqrst.supabase.co")]
+    [InlineData("Host=db.abcdefghijklmnopqrst.supabase.co;Database=postgres;Username=postgres;Password=x", "https://abcdefghijklmnopqrst.supabase.co")]
+    [InlineData("Host=localhost;Database=postgres;Username=postgres;Password=x", null)]
+    [InlineData("", null)]
+    public void The_project_url_comes_from_the_database_connection(string connection, string? expected) =>
+        Assert.Equal(expected, SupabaseStorageOptions.UrlFromDatabase(connection));
+
+    [Fact]
+    public void The_secret_key_alone_is_enough_on_a_supabase_database()
+    {
+        var o = SupabaseStorageOptions.FromEnvironment(Env(
+            ("BUNONBRAIN_DB", "Host=aws-0-ap-southeast-1.pooler.supabase.com;Username=postgres.abcdefghijklmnopqrst;Password=x"),
+            ("SUPABASE_SECRET_KEY", SecretKey)));
+        Assert.True(o.Enabled);
+        Assert.Equal("https://abcdefghijklmnopqrst.supabase.co/", o.Url!.ToString());
+
+        // An explicit SUPABASE_URL wins.
+        var explicitUrl = SupabaseStorageOptions.FromEnvironment(Env(
+            ("SUPABASE_URL", Url), ("BUNONBRAIN_DB", "Username=postgres.abcdefghijklmnopqrst"), ("SUPABASE_SECRET_KEY", SecretKey)));
+        Assert.Equal(Url + "/", explicitUrl.Url!.ToString());
+    }
+
+    [Theory]
     [InlineData("http://project-ref.supabase.co")]
     [InlineData("not a url")]
     public void Refuses_a_url_that_is_not_https(string url)

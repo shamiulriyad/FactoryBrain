@@ -125,9 +125,15 @@ test("agents come from the server; an Operator runs one and a supervisor can't",
   const op = await opContext.newPage();
   await prepare(op);
   await login(op, "operator", "/app/agents");
-  const ran = op.waitForResponse((r) => r.url().endsWith("/api/agents/line-throughput-agent/run"));
+  const ran = op.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/api/agents/line-throughput-agent/run") && r.request().method() === "POST");
   await op.getByTestId("agent-run-line-throughput-agent").click();
   expect((await ran).status()).toBe(200);
+  // The run plays out step by step, from the company's readings to why it helps.
+  const story = op.getByTestId("agent-run-story");
+  await expect(story.getByTestId("agent-story-step-read")).toBeVisible();
+  await expect(story.getByTestId("agent-story-value")).toBeVisible({ timeout: 30_000 });
+  await story.getByTestId("agent-run-story-close").click();
+  await expect(story).toHaveCount(0);
   const result = op.locator('[data-agent-id="line-throughput-agent"]').getByTestId("agent-run-result");
   await expect(result).toContainText("RAG answer");
   await opContext.close();

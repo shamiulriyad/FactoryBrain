@@ -18,6 +18,7 @@ import { Callout } from "@/components/ui/Callout";
 import { SkeletonRows } from "@/components/ui/Status";
 import { AgentAvatar } from "@/components/agents/AgentAvatar";
 import { RunButton, RunResult, agentKey, useAgentRun } from "@/components/agents/AgentRun";
+import { RunStory } from "@/components/agents/RunStory";
 import { useResource } from "@/lib/useResource";
 import { errorMessage } from "@/lib/api";
 import { useCan } from "@/lib/auth";
@@ -91,7 +92,7 @@ export default function AgentDetailPage() {
   const operator = useCan(P.AgentsRun);
   const path = `/api/agents/${encodeURIComponent(id)}/working${factoryId ? `?factoryId=${encodeURIComponent(factoryId)}` : ""}`;
   const working = useResource<AgentWorkingView>(path);
-  const { run, runningId, runs } = useAgentRun();
+  const { run, runningId, runs, story, closeStory } = useAgentRun();
   const view = working.data;
   const agent = view?.agent ?? null;
   const key = agent ? agentKey(agent) : "";
@@ -257,6 +258,7 @@ export default function AgentDetailPage() {
           </Panel>
         </>
       )}
+      <RunStory story={story} onClose={closeStory} />
     </div>
   );
 }

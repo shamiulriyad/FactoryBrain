@@ -36,6 +36,12 @@ public record UserInfo(
     /// <summary>Interactive demo only: when the reviewer's demo session ends (absent otherwise).</summary>
     public DateTimeOffset? DemoSessionExpiresAt { get; init; }
 
+    /// <summary>Judge demo only: true when a competition judge is using this account without a password.</summary>
+    public bool JudgeDemo { get; init; }
+
+    /// <summary>Judge demo only: when the judge's sign-in ends unless they keep using it.</summary>
+    public DateTimeOffset? JudgeDemoExpiresAt { get; init; }
+
     public static UserInfo From(AccessSnapshot s) => new(
         s.UserId, s.Email, s.FullName, AccessCatalog.PrimaryRole(s.Roles), s.Roles, s.Permissions,
         s.Scope.ToString(), s.Factories, s.LineIds, s.MustChangePassword);

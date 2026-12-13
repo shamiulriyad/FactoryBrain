@@ -29,6 +29,7 @@ export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
   // Interactive demo: the reviewer can switch to another role without signing in again.
   const user = useAuthStore((s) => s.user);
   const isDemo = !!user?.demoSessionExpiresAt;
+  const isJudge = user?.judgeDemo === true;
 
   return (
     <header className="h-14 shrink-0 border-b border-border-subtle bg-[var(--bg-surface)] sticky top-0 z-20 flex items-center gap-2 px-3 md:px-5">
@@ -90,15 +91,15 @@ export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
           })}
         </div>
 
-        {isDemo && (
+        {(isDemo || isJudge) && (
           <Link
             href="/explore-demo"
             data-testid="demo-switch-role"
-            title="Demo: switch to another role"
+            title={isJudge ? "Judge demo: switch to another role" : "Demo: switch to another role"}
             className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-subtle bg-surface-2 px-2.5 text-caption font-medium text-fg-secondary hover:text-fg-primary hover:border-border-strong"
           >
             <Repeat size={14} aria-hidden="true" />
-            <span className="hidden sm:inline">{`Demo · ${roleLabel(String(user?.role ?? ""))}`}</span>
+            <span className="hidden sm:inline">{`${isJudge ? "Judge demo" : "Demo"} · ${roleLabel(String(user?.role ?? ""))}`}</span>
             <span className="sm:hidden">Role</span>
           </Link>
         )}
@@ -113,7 +114,7 @@ export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
 
         <button
           type="button"
-          onClick={async () => { await logout(); router.replace(isDemo ? "/" : "/login"); }}
+          onClick={async () => { await logout(); router.replace(isDemo || isJudge ? "/" : "/login"); }}
           aria-label={t("auth.signOut")}
           title={t("auth.signOut")}
           data-testid="topbar-sign-out"

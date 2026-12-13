@@ -34,7 +34,7 @@ export const metadata = pageMeta({
   path: "/",
 });
 
-/** "Explore demo": the interactive demo's sign-in on this same site (its data lives in a separate demo database). */
+/** "Explore Judge Demo": competition judges open the demo company without a password (/explore-demo). */
 const EXPLORE_DEMO_URL = "/explore-demo";
 
 const FACTS = [
@@ -137,7 +137,7 @@ export default async function HomePage() {
                 Watch the demo
               </ButtonLink>
               <ButtonLink href={EXPLORE_DEMO_URL} variant="link" arrow className="px-2">
-                Explore demo
+                Explore Judge Demo
               </ButtonLink>
             </div>
             <ul className="mt-10 flex max-w-[36rem] flex-wrap gap-x-6 gap-y-3 border-t border-brand-border pt-6 text-[0.9rem] text-brand-body">

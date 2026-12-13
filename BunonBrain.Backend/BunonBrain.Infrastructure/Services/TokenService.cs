@@ -51,7 +51,10 @@ public sealed class TokenService : ITokenService
     public string IssueDemoAccessToken(AccessSnapshot access, Guid demoSessionId, out int expiresInSeconds) =>
         Issue(access, demoSessionId, out expiresInSeconds);
 
-    private string Issue(AccessSnapshot access, Guid? demoSessionId, out int expiresInSeconds)
+    public string IssueJudgeAccessToken(AccessSnapshot access, out int expiresInSeconds) =>
+        Issue(access with { MustChangePassword = false }, null, out expiresInSeconds, judge: true);
+
+    private string Issue(AccessSnapshot access, Guid? demoSessionId, out int expiresInSeconds, bool judge = false)
     {
         expiresInSeconds = _opts.AccessTokenLifetimeSeconds;
         var now    = DateTime.UtcNow;
@@ -70,6 +73,7 @@ public sealed class TokenService : ITokenService
         claims.AddRange(access.Factories.Select(f => new Claim(AccessClaims.Factory, f.Id.ToString())));
         claims.AddRange(access.LineIds.Select(l => new Claim(AccessClaims.Line, l)));
         if (demoSessionId is { } dsid) claims.Add(new(AccessClaims.DemoSession, dsid.ToString("N")));
+        if (judge) claims.Add(new(AccessClaims.JudgeDemo, "1"));
         var key   = new SymmetricSecurityKey(_opts.SigningKeyBytes);
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var token = new JwtSecurityToken(

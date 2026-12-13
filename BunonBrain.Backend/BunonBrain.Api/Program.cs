@@ -246,6 +246,15 @@ if (demoOptions.Enabled && SameDatabase(demoOptions.ConnectionString, pgConn))
     throw new InvalidOperationException(
         "DEMO_BUNONBRAIN_DB points at the production database (BUNONBRAIN_DB). The demo needs its own, separate database.");
 builder.Services.AddSingleton(demoOptions);
+
+// Judge demo (JUDGE_DEMO_FACTORY = a company code, e.g. NEXTGEN): competition
+// judges open that real company in THIS database without a password, as its own
+// account for the role they pick. Off when the variable is empty.
+var judgeOptions = BunonBrain.Application.Demo.JudgeDemoOptions.FromEnvironment(Environment.GetEnvironmentVariable);
+builder.Services.AddSingleton(judgeOptions);
+builder.Services.AddScoped<BunonBrain.Application.Demo.IJudgeDemoService, BunonBrain.Infrastructure.Demo.JudgeDemoService>();
+if (judgeOptions.Enabled)
+    Console.WriteLine($"[startup] Judge demo on: /explore-demo opens company {judgeOptions.FactoryCode} without a password.");
 if (demoOptions.Enabled)
     Console.WriteLine("[startup] DEMO_MODE=true: interactive demo at /explore-demo on its own database (reset daily).");
 
@@ -490,6 +499,10 @@ builder.Services.AddRateLimiter(o =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: RateLimitPolicies.UserPartition(httpContext),
             factory: _ => FixedWindow(RateLimitPolicies.SensorLivePerMinute)));
+    o.AddPolicy(RateLimitPolicies.JudgeDemo, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => FixedWindow(RateLimitPolicies.JudgeDemoPerMinute)));
     o.AddPolicy(RateLimitPolicies.Inquiry, httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -1206,6 +1219,7 @@ app.UseRouting();
 app.UseCors(CorsPolicyName);                       // CORS for the configured allowlist
 app.UseMiddleware<DemoGuardMiddleware>();          // demo requests only: refuses deletes, account, platform and paid-AI calls
 app.UseAuthentication();
+app.UseMiddleware<JudgeGuardMiddleware>();         // judge demo tokens only: keeps the shared accounts and the company usable
 app.UseAuthorization();                            // fallback: authenticated; permission policies per action
 app.UseRateLimiter();                              // after auth so per-user policies see the JWT subject
 

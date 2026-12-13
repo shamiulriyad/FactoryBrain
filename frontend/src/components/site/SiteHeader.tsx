@@ -173,7 +173,7 @@ export function SiteHeader() {
             data-testid="nav-explore-demo"
             className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-brand-border bg-white px-2.5 text-[0.93rem] font-medium text-brand-text hover:border-brand-emerald/50 hover:text-brand-emerald-ink 2xl:px-4"
           >
-            <MonitorPlay size={16} aria-hidden /> Explore demo
+            <MonitorPlay size={16} aria-hidden /> Explore Judge Demo
           </Link>
           <Link
             href="/demo"
@@ -244,7 +244,7 @@ export function SiteHeader() {
                 Request a demo <ArrowRight size={16} aria-hidden />
               </Link>
               <Link href="/explore-demo" onClick={close} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-brand-border font-medium text-brand-text">
-                <MonitorPlay size={16} aria-hidden /> Explore demo
+                <MonitorPlay size={16} aria-hidden /> Explore Judge Demo
               </Link>
               <Link href="/login" onClick={close} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-brand-border font-medium text-brand-text">
                 <LogIn size={16} aria-hidden /> Sign in

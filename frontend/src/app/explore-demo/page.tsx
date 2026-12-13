@@ -1,5 +1,10 @@
 "use client";
 
+// Judge demo ("Explore Judge Demo"): when the API has JUDGE_DEMO_FACTORY set,
+// this page lists that real company's roles; picking one signs the browser in
+// as the company's own account for it, with no password (JudgePicker). Without
+// a judge demo the page falls back to the interactive demo below.
+//
 // Interactive demo entry. On an open demo (the default) the page starts a
 // reviewer session by itself, so the link goes straight to the role list; when
 // the server asks for the shared demo credential (DEMO_REQUIRE_LOGIN=true) it
@@ -19,9 +24,13 @@ import {
   demoSwitchRole,
   fetchDemoInfo,
   fetchDemoSession,
+  fetchJudgeInfo,
+  judgeStart,
   logout,
+  useAuthStore,
   type DemoInfo,
-  type DemoSession
+  type DemoSession,
+  type JudgeInfo
 } from "@/lib/auth";
 import { useBusinessStore } from "@/store/business.store";
 import { useAppStore } from "@/store/app.store";
@@ -235,13 +244,100 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
   );
 }
 
+/** Judge demo: the company's roles by team; choosing one opens its dashboard as the company's own account. */
+function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
+  const router = useRouter();
+  const search = useSearchParams();
+  const teamId = search?.get("team") ?? null;
+  const user = useAuthStore((s) => s.user);
+  const currentRole = user?.judgeDemo ? String(user.role) : null;
+  const roles = info.roles.map((r) => ({ ...r, current: r.roleId === currentRole }));
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function choose(roleId: string) {
+    setBusy(roleId);
+    setError(null);
+    const r = await judgeStart(roleId);
+    if (r.ok) {
+      skipFirstVisitScreens();
+      router.push(next);
+      return;
+    }
+    setBusy(null);
+    setError(
+      r.reason === "role" ? "That role isn't available any more. Pick another one."
+        : r.reason === "rate_limited" ? "Too many sign-ins from this network. Try again in a minute."
+        : "The demo can't be reached right now. Try again shortly."
+    );
+  }
+
+  function openTeam(id: string | null) {
+    const params = new URLSearchParams(search?.toString() ?? "");
+    if (id) params.set("team", id);
+    else params.delete("team");
+    const qs = params.toString();
+    router.push(qs ? `/explore-demo?${qs}` : "/explore-demo", { scroll: false });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function leave() {
+    if (user) await logout();
+    router.replace("/");
+  }
+
+  return (
+    <div className="min-h-[100dvh] bg-canvas">
+      <header className="border-b border-border-subtle bg-[var(--bg-surface)]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <Link href="/" aria-label="BunonBrain home"><BrandMark size={30} framed withWordmark /></Link>
+          <Button variant="secondary" size="sm" onClick={leave} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">
+            {user ? "Leave the demo" : "Back to the website"}
+          </Button>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:py-10" data-testid="judge-demo">
+        <p className="text-caption font-medium uppercase tracking-wide text-accent">Explore Judge Demo</p>
+        <h1 className="mt-1 text-[26px] leading-[32px] font-semibold tracking-tight text-fg-primary sm:text-[30px] sm:leading-[36px]">
+          {teamId ? `Choose a role at ${info.factoryName}` : `${info.factoryName}: choose a team, then a role`}
+        </h1>
+        <p className="mt-2 max-w-3xl text-body text-fg-secondary">
+          {`This is ${info.factoryName}'s live workspace, not a copy. Each role opens as one of the company's own staff accounts, with no password, and every feature is on, AI included. Come back here any time to switch role.`}
+        </p>
+        <p className="mt-1 text-caption text-fg-tertiary">
+          {`Changes you make are real and visible to the company. You stay signed in for ${info.sessionHours} hours while you use it.`}
+        </p>
+        {error && (
+          <div className="mt-4">
+            <Callout tone="warning" role="alert">{error}</Callout>
+          </div>
+        )}
+        <div className="mt-6">
+          <DemoTeamPicker
+            roles={roles}
+            teamId={teamId}
+            onTeamChange={openTeam}
+            busyRoleId={busy}
+            onChoose={choose}
+            footnote={`Everything inside is ${info.factoryName}'s own data.`}
+          />
+        </div>
+      </main>
+    </div>
+  );
+}
+
 function ExploreDemo() {
   const search = useSearchParams();
   const next = safeNext(search?.get("next") ?? null);
+  const [judge, setJudge] = useState<JudgeInfo | null | undefined>(undefined);
   const [info, setInfo] = useState<DemoInfo | null | undefined>(undefined);
   const [session, setSession] = useState<DemoSession | null | undefined>(undefined);
 
   const load = useCallback(async () => {
+    const j = await fetchJudgeInfo();
+    setJudge(j);
+    if (j?.enabled) return;
     const i = await fetchDemoInfo();
     setInfo(i);
     setSession(i?.enabled ? await fetchDemoSession() : null);
@@ -251,7 +347,9 @@ function ExploreDemo() {
     void load();
   }, [load]);
 
-  if (info === undefined || session === undefined) {
+  if (judge?.enabled) return <JudgePicker info={judge} next={next} />;
+
+  if (judge === undefined || info === undefined || session === undefined) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center bg-canvas" role="status" aria-live="polite">
         <p className="text-caption text-fg-tertiary">Loading the demo…</p>
@@ -265,14 +363,14 @@ function ExploreDemo() {
     <AuthPage>
       {info === null ? (
         <AuthCard title="Demo unavailable" subtitle="The demo server can't be reached right now. It may be waking up; try again in a minute.">
-          <Button variant="primary" onClick={() => { setInfo(undefined); void load(); }} iconLeft={<RefreshCw size={14} />}>Try again</Button>
+          <Button variant="primary" onClick={() => { setJudge(undefined); setInfo(undefined); void load(); }} iconLeft={<RefreshCw size={14} />}>Try again</Button>
         </AuthCard>
       ) : !info.enabled ? (
         <AuthCard title="The demo isn't open right now" subtitle="The interactive demo is switched off at the moment. Please try again later, or ask us for a guided demo.">
           <Link href="/demo" className="text-accent font-medium hover:underline underline-offset-2">Request a guided demo instead</Link>
         </AuthCard>
       ) : info.openAccess ? (
-        <OpenEntry info={info} onSignedIn={setSession} onRetry={() => { setInfo(undefined); void load(); }} />
+        <OpenEntry info={info} onSignedIn={setSession} onRetry={() => { setJudge(undefined); setInfo(undefined); void load(); }} />
       ) : (
         <DemoLogin info={info} onSignedIn={setSession} />
       )}

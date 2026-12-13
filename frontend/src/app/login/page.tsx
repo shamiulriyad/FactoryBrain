@@ -92,7 +92,7 @@ function LoginForm() {
               <span>
                 Just looking?{" "}
                 <Link href="/explore-demo" className={linkClass} data-testid="link-explore-demo">
-                  Explore the demo
+                  Explore Judge Demo
                 </Link>
               </span>
             )}

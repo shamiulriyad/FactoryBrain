@@ -37,6 +37,10 @@ export type SessionUser = {
   mustChangePassword: boolean;
   /** Interactive demo only: when the reviewer's demo session ends. */
   demoSessionExpiresAt?: string | null;
+  /** Judge demo only: a competition judge using the company's own account without a password. */
+  judgeDemo?: boolean;
+  /** Judge demo only: when the judge's sign-in ends unless they keep using it. */
+  judgeDemoExpiresAt?: string | null;
 };
 
 type AuthState = {
@@ -195,6 +199,52 @@ export async function resetPassword(token: string, password: string): Promise<"r
   } catch {
     return "unavailable";
   }
+}
+
+// ── Judge demo (on when the API has JUDGE_DEMO_FACTORY set) ─────────────────
+// Competition judges open one real company (in the production database) with no
+// password: pick a role and the server signs the browser in as that company's
+// own account for it. A signed HttpOnly cookie keeps the sign-in across reloads
+// through the normal refresh call.
+
+/** The company and its roles. `enabled: false` when the server has no judge demo. Null when the API is unreachable. */
+export type JudgeInfo = { enabled: boolean; factoryName: string; factoryCode: string; sessionHours: number; roles: DemoRole[] };
+
+export async function fetchJudgeInfo(): Promise<JudgeInfo | null> {
+  try {
+    const res = await fetch("/api/auth/judge", { cache: "no-store" });
+    if (res.status === 404) return { enabled: false, factoryName: "", factoryCode: "", sessionHours: 0, roles: [] };
+    if (res.ok) return (await res.json()) as JudgeInfo;
+  } catch {
+    /* fall through */
+  }
+  return null;
+}
+
+export async function judgeStart(
+  roleId: string
+): Promise<{ ok: true; user: SessionUser } | { ok: false; reason: "role" | "rate_limited" | "unavailable" }> {
+  try {
+    const res = await fetch("/api/auth/judge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+      body: JSON.stringify({ roleId })
+    });
+    if (res.ok) {
+      const body = (await res.json()) as AuthResponse;
+      applySession(body);
+      return { ok: true, user: body.user };
+    }
+    return { ok: false, reason: res.status === 400 ? "role" : res.status === 429 ? "rate_limited" : "unavailable" };
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+export function isJudgeSession(user: SessionUser | null | undefined): boolean {
+  return user?.judgeDemo === true;
 }
 
 // ── Interactive demo (only on a deployment with DEMO_MODE=true) ─────────────

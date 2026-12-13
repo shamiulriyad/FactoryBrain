@@ -372,7 +372,8 @@ export function DemoTeamPicker({
   teamId,
   onTeamChange,
   busyRoleId,
-  onChoose
+  onChoose,
+  footnote = "Everything inside the demo is sample data."
 }: {
   roles: DemoRole[];
   /** The open team, or null for the list of teams. */
@@ -380,6 +381,8 @@ export function DemoTeamPicker({
   onTeamChange: (teamId: string | null) => void;
   busyRoleId: string | null;
   onChoose: (roleId: string) => void;
+  /** The line under the teams, after the photo credit. */
+  footnote?: string;
 }) {
   const teams = useMemo(() => groupRoles(roles), [roles]);
   const [query, setQuery] = useState("");
@@ -500,7 +503,7 @@ export function DemoTeamPicker({
           </li>
         ))}
       </ul>
-      <p className="text-[11px] text-fg-tertiary">Team photos: Pexels. Everything inside the demo is sample data.</p>
+      <p className="text-[11px] text-fg-tertiary">{`Team photos: Pexels. ${footnote}`}</p>
     </section>
   );
 }

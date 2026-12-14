@@ -78,24 +78,13 @@ function LoginForm() {
         ) : null
       }
       footer={
-        options?.selfRegistration || options?.demo ? (
-          <span className="flex flex-col items-center gap-2">
-            {options?.selfRegistration && (
-              <span>
-                {t("auth.noAccount")}{" "}
-                <Link href="/register" className={linkClass} data-testid="link-register">
-                  {t("auth.createAccount")}
-                </Link>
-              </span>
-            )}
-            {options?.demo && (
-              <span>
-                Just looking?{" "}
-                <Link href="/explore-demo" className={linkClass} data-testid="link-explore-demo">
-                  Explore Judge Demo
-                </Link>
-              </span>
-            )}
+        // No sign-up here: accounts are created by an administrator (Users).
+        options?.demo ? (
+          <span>
+            Just looking?{" "}
+            <Link href="/explore-demo" className={linkClass} data-testid="link-explore-demo">
+              Explore Judge Demo
+            </Link>
           </span>
         ) : null
       }

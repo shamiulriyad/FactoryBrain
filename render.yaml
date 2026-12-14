@@ -62,6 +62,9 @@ services:
       # website's menu entry is on by default (NEXT_PUBLIC_EXCEL_AI_ENABLED=false hides it).
       - key: EXCEL_AI_ENABLED
         value: "true"
+      # No self sign-up: accounts are created by an administrator (Users).
+      - key: ALLOW_SELF_REGISTRATION
+        value: "false"
 
       # Database: Supabase "Session pooler" string (port 5432, never 6543),
       # ending with ;Maximum Pool Size=10 (the pooler allows only 15 clients).

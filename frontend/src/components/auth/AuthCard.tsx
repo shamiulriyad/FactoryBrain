@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { BrandMark } from "@/components/brand/BrandMark";
-import { ShieldCheck, ScrollText, Activity } from "lucide-react";
+import { ArrowLeft, ShieldCheck, ScrollText, Activity } from "lucide-react";
 
 /** Shared frame for the sign-in, sign-up and password pages. */
 export function AuthCard({
@@ -20,6 +21,10 @@ export function AuthCard({
 }) {
   return (
     <div className="w-full max-w-[400px]">
+      <Link href="/" className="mb-5 inline-flex items-center gap-1.5 text-caption font-medium text-fg-secondary hover:text-fg-primary" data-testid="link-home">
+        <ArrowLeft size={14} aria-hidden />
+        Back to home
+      </Link>
       <div className="lg:hidden mb-6 flex justify-center">
         <BrandMark size={36} framed withWordmark />
       </div>
@@ -47,7 +52,9 @@ export function AuthPage({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-[100dvh] grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] bg-canvas">
       <aside className="hidden lg:flex flex-col justify-between bg-[var(--bench)] text-[var(--bench-fg)] p-10 xl:p-14">
-        <BrandMark size={38} framed withWordmark tone="onDark" />
+        <Link href="/" aria-label="BunonBrain home" className="w-fit rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
+          <BrandMark size={38} framed withWordmark tone="onDark" />
+        </Link>
         <div className="max-w-md">
           <p className="text-[30px] leading-[38px] font-semibold tracking-tight text-white">
             The operations layer for your garment floor.

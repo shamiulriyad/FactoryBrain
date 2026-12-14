@@ -32,7 +32,7 @@ async function latestResetLink(to: string): Promise<string> {
   return link!;
 }
 
-test("the sign-in page explains a bad email and links to sign-up and password reset", async ({ page }) => {
+test("the sign-in page explains a bad email, links to password reset and home, and offers no sign-up", async ({ page }) => {
   await prepare(page);
   await page.goto("/login");
   await page.getByLabel("Email").fill("test");
@@ -43,26 +43,26 @@ test("the sign-in page explains a bad email and links to sign-up and password re
   await page.getByTestId("link-forgot").click();
   await expect(page).toHaveURL(/\/forgot-password$/);
   await page.goto("/login");
-  await page.getByTestId("link-register").click();
-  await expect(page).toHaveURL(/\/register$/);
+  await expect(page.getByTestId("link-register")).toHaveCount(0);
+  await expect(page.getByText("Create an account")).toHaveCount(0);
+  await page.getByTestId("link-home").click();
+  await expect(page).toHaveURL((u) => u.pathname === "/");
 });
 
-test("anyone can sign up; the account has no role and lands on Account settings", async ({ page }) => {
+test("there is no sign-up page; an account without a role lands on Account settings", async ({ page }) => {
   await prepare(page);
+  // The old sign-up address goes to sign-in.
   await page.goto("/register");
+  await expect(page).toHaveURL(/\/login$/);
+
+  // The test API keeps sign-up on (production sets ALLOW_SELF_REGISTRATION=false): make the account there.
+  const api = await request.newContext({ baseURL: env.baseURL });
+  expect((await api.post("/api/auth/register", { data: { email, password: firstPassword } })).status()).toBeLessThan(300);
+  await api.dispose();
+  await page.goto("/login");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill("short");
-  await page.getByLabel("Confirm password").fill("short");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.locator("form [role=alert]")).toContainText("at least 10 characters");
-
   await page.getByLabel("Password", { exact: true }).fill(firstPassword);
-  await page.getByLabel("Confirm password").fill(firstPassword + "x");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.locator("form [role=alert]")).toHaveText("The two passwords don't match.");
-
-  await page.getByLabel("Confirm password").fill(firstPassword);
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Sign in" }).click();
   // No role yet: nothing operational to open, so the app starts on Account settings.
   await page.waitForURL((u) => u.pathname === "/app/account");
   await expect(page.getByText(email, { exact: true })).toBeVisible();

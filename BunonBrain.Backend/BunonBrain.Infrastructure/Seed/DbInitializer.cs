@@ -64,65 +64,159 @@ public static class DbInitializer
     // --- agents -----------------------------------------------------------
     private static async Task SeedAgentsAsync(BunonBrainDbContext db, CancellationToken ct)
     {
-        if (await db.Agents.AnyAsync(ct)) return;
+        if (!await db.Agents.AnyAsync(ct))
+        {
+            db.Agents.AddRange(
+                new AgentDefinition
+                {
+                    Id = "line-throughput-agent",
+                    Name = "Line Efficiency Agent",
+                    NameBn = "লাইন দক্ষতা এজেন্ট",
+                    Purpose =
+                        "Reads line and order data, computes efficiency against target, and names the bottleneck operation dragging the line down.",
+                    PurposeBn =
+                        "লাইন ও অর্ডার ডেটা পড়ে লক্ষ্যমাত্রার বিপরীতে দক্ষতা গণনা করে এবং লাইনকে পিছিয়ে রাখা বটলনেক অপারেশন চিহ্নিত করে।",
+                    Risk = RiskTier.Low,
+                    Execution = "auto",
+                    Model = "Mid-tier reasoning (GPT-4.1-mini / Claude Sonnet small)",
+                    ContextSlices = new() { "lines", "orders", "targets" },
+                    Status = "ready",
+                    TasksToday = 14,
+                    RecentCount = 187,
+                    Glyph = "line-throughput"
+                },
+                new AgentDefinition
+                {
+                    Id = "maintenance-agent",
+                    Name = "Maintenance & Uptime Agent",
+                    NameBn = "মেইনটেন্যান্স ও আপটাইম এজেন্ট",
+                    Purpose =
+                        "Reads machine sensor data (vibration, temperature, duty cycle) and flags machines trending toward failure before they go down.",
+                    PurposeBn =
+                        "মেশিনের সেন্সর ডেটা (কম্পন, তাপমাত্রা, ডিউটি সাইকেল) পড়ে ব্যর্থতার দিকে এগোচ্ছে এমন মেশিন আগেই চিহ্নিত করে।",
+                    Risk = RiskTier.Medium,
+                    Execution = "auto_suggest_with_threshold",
+                    Model = "Mid-tier reasoning + structured threshold checks (GPT-4.1-mini)",
+                    ContextSlices = new() { "machines", "lines" },
+                    Status = "ready",
+                    TasksToday = 8,
+                    RecentCount = 92,
+                    Glyph = "maintenance"
+                },
+                new AgentDefinition
+                {
+                    Id = "manager-agent",
+                    Name = "Manager Orchestrator Agent",
+                    NameBn = "ম্যানেজার অর্কেস্ট্রেটর এজেন্ট",
+                    Purpose =
+                        "Routes free-text factory-floor questions to the right sub-agent and generates the daily brief (overnight efficiency, downtime, today's shipment risk) on demand.",
+                    PurposeBn =
+                        "মুক্ত-পাঠ্য কারখানা-তল প্রশ্নগুলো সঠিক সাব-এজেন্টে রাউট করে এবং চাহিদা অনুযায়ী দৈনিক ব্রিফ (রাতের দক্ষতা, ডাউনটাইম, আজকের শিপমেন্ট ঝুঁকি) তৈরি করে।",
+                    Risk = RiskTier.Low,
+                    Execution = "auto",
+                    Model = "Frontier-tier routing + summarisation (Claude Sonnet / GPT-4.1)",
+                    ContextSlices = new() { "*" },
+                    Status = "ready",
+                    TasksToday = 22,
+                    RecentCount = 248,
+                    Glyph = "orchestrator"
+                });
 
-        db.Agents.AddRange(
-            new AgentDefinition
-            {
-                Id = "line-throughput-agent",
-                Name = "Line Efficiency Agent",
-                NameBn = "লাইন দক্ষতা এজেন্ট",
-                Purpose =
-                    "Reads line and order data, computes efficiency against target, and names the bottleneck operation dragging the line down.",
-                PurposeBn =
-                    "লাইন ও অর্ডার ডেটা পড়ে লক্ষ্যমাত্রার বিপরীতে দক্ষতা গণনা করে এবং লাইনকে পিছিয়ে রাখা বটলনেক অপারেশন চিহ্নিত করে।",
-                Risk = RiskTier.Low,
-                Execution = "auto",
-                Model = "Mid-tier reasoning (GPT-4.1-mini / Claude Sonnet small)",
-                ContextSlices = new() { "lines", "orders", "targets" },
-                Status = "ready",
-                TasksToday = 14,
-                RecentCount = 187,
-                Glyph = "line-throughput"
-            },
-            new AgentDefinition
-            {
-                Id = "maintenance-agent",
-                Name = "Maintenance & Uptime Agent",
-                NameBn = "মেইনটেন্যান্স ও আপটাইম এজেন্ট",
-                Purpose =
-                    "Reads machine sensor data (vibration, temperature, duty cycle) and flags machines trending toward failure before they go down.",
-                PurposeBn =
-                    "মেশিনের সেন্সর ডেটা (কম্পন, তাপমাত্রা, ডিউটি সাইকেল) পড়ে ব্যর্থতার দিকে এগোচ্ছে এমন মেশিন আগেই চিহ্নিত করে।",
-                Risk = RiskTier.Medium,
-                Execution = "auto_suggest_with_threshold",
-                Model = "Mid-tier reasoning + structured threshold checks (GPT-4.1-mini)",
-                ContextSlices = new() { "machines", "lines" },
-                Status = "ready",
-                TasksToday = 8,
-                RecentCount = 92,
-                Glyph = "maintenance"
-            },
-            new AgentDefinition
-            {
-                Id = "manager-agent",
-                Name = "Manager Orchestrator Agent",
-                NameBn = "ম্যানেজার অর্কেস্ট্রেটর এজেন্ট",
-                Purpose =
-                    "Routes free-text factory-floor questions to the right sub-agent and generates the daily brief (overnight efficiency, downtime, today's shipment risk) on demand.",
-                PurposeBn =
-                    "মুক্ত-পাঠ্য কারখানা-তল প্রশ্নগুলো সঠিক সাব-এজেন্টে রাউট করে এবং চাহিদা অনুযায়ী দৈনিক ব্রিফ (রাতের দক্ষতা, ডাউনটাইম, আজকের শিপমেন্ট ঝুঁকি) তৈরি করে।",
-                Risk = RiskTier.Low,
-                Execution = "auto",
-                Model = "Frontier-tier routing + summarisation (Claude Sonnet / GPT-4.1)",
-                ContextSlices = new() { "*" },
-                Status = "ready",
-                TasksToday = 22,
-                RecentCount = 248,
-                Glyph = "orchestrator"
-            });
+            await db.SaveChangesAsync(ct);
+        }
 
+        // The department agents came later: add each one a database lacks
+        // (existing rows are left as they are).
+        var have = await db.Agents.Select(a => a.Id).ToListAsync(ct);
+        var added = DepartmentAgents().Where(a => !have.Contains(a.Id)).ToList();
+        if (added.Count == 0) return;
+        db.Agents.AddRange(added);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>One agent per department module. Medium risk: each run goes to Approvals before anyone acts on it; workforce is low (counts only, nothing to act on directly).</summary>
+    internal static IEnumerable<AgentDefinition> DepartmentAgents()
+    {
+        yield return new AgentDefinition
+        {
+            Id = "merchandising-agent",
+            Name = "Merchandising Follow-up Agent",
+            NameBn = "মার্চেন্ডাইজিং ফলো-আপ এজেন্ট",
+            Purpose =
+                "Reads the buyer orders a merchandiser follows: overdue and upcoming time-and-action milestones, delivery dates close with no production order, missing required documents and open PO / tech-pack conflicts, and says what to chase with the buyer or the floor first.",
+            PurposeBn =
+                "মার্চেন্ডাইজারের বায়ার অর্ডার পড়ে: দেরি হওয়া ও আসন্ন টিএনএ মাইলস্টোন, প্রোডাকশন অর্ডার ছাড়া কাছের ডেলিভারি তারিখ, প্রয়োজনীয় ডকুমেন্টের ঘাটতি এবং পিও/টেক-প্যাকের অমিল — আর বলে কোনটা আগে বায়ার বা ফ্লোরের সাথে ফলো-আপ করতে হবে।",
+            Risk = RiskTier.Medium,
+            Execution = "approval_required",
+            Model = "RAG over your documents",
+            ContextSlices = new() { "merch" },
+            Status = "ready",
+            Glyph = "merch"
+        };
+        yield return new AgentDefinition
+        {
+            Id = "planning-agent",
+            Name = "Production Planning Agent",
+            NameBn = "প্রোডাকশন প্ল্যানিং এজেন্ট",
+            Purpose =
+                "Reads production orders due in the next two weeks against their line allocations: quantities not yet on any line, plans that end after the due date, orders on hold and lines booked beyond capacity, and proposes how to re-plan.",
+            PurposeBn =
+                "আগামী দুই সপ্তাহে ডিউ প্রোডাকশন অর্ডার ও লাইন বরাদ্দ মিলিয়ে দেখে: কোন পরিমাণ এখনো কোনো লাইনে নেই, কোন প্ল্যান ডিউ তারিখের পরে শেষ হয়, কোন অর্ডার হোল্ডে, কোন লাইন ক্ষমতার বেশি বুক করা — এবং পুনঃপরিকল্পনার প্রস্তাব দেয়।",
+            Risk = RiskTier.Medium,
+            Execution = "approval_required",
+            Model = "RAG over your documents",
+            ContextSlices = new() { "planning" },
+            Status = "ready",
+            Glyph = "planning"
+        };
+        yield return new AgentDefinition
+        {
+            Id = "store-agent",
+            Name = "Store & Inventory Agent",
+            NameBn = "স্টোর ও ইনভেন্টরি এজেন্ট",
+            Purpose =
+                "Reads store stock from receipts and issues: items out of stock, at or below their reorder level, or running out at this week's issue rate, and says what to reorder or chase from suppliers.",
+            PurposeBn =
+                "রিসিপ্ট ও ইস্যু থেকে স্টোরের স্টক পড়ে: কোন আইটেম শেষ, রি-অর্ডার লেভেলে বা তার নিচে, বা এই সপ্তাহের ইস্যু হারে শেষ হয়ে যাচ্ছে — এবং কী রি-অর্ডার বা সাপ্লায়ারের কাছে ফলো-আপ করতে হবে তা বলে।",
+            Risk = RiskTier.Medium,
+            Execution = "approval_required",
+            Model = "RAG over your documents",
+            ContextSlices = new() { "stock" },
+            Status = "ready",
+            Glyph = "store"
+        };
+        yield return new AgentDefinition
+        {
+            Id = "quality-agent",
+            Name = "Quality Assurance Agent",
+            NameBn = "কোয়ালিটি অ্যাসুরেন্স এজেন্ট",
+            Purpose =
+                "Reads the week's QC inspections: lines with the most rework and rejects, major and critical defects, the defects found most often and inspections still waiting for review, and names the likely causes and corrective actions.",
+            PurposeBn =
+                "সপ্তাহের কিউসি ইন্সপেকশন পড়ে: সবচেয়ে বেশি রিওয়ার্ক ও রিজেক্ট হওয়া লাইন, মেজর ও ক্রিটিক্যাল ডিফেক্ট, সবচেয়ে বেশি পাওয়া ডিফেক্ট এবং রিভিউয়ের অপেক্ষায় থাকা ইন্সপেকশন — এবং সম্ভাব্য কারণ ও সংশোধনমূলক ব্যবস্থা বলে।",
+            Risk = RiskTier.Medium,
+            Execution = "approval_required",
+            Model = "RAG over your documents",
+            ContextSlices = new() { "quality" },
+            Status = "ready",
+            Glyph = "quality"
+        };
+        yield return new AgentDefinition
+        {
+            Id = "workforce-agent",
+            Name = "Workforce & Attendance Agent",
+            NameBn = "ওয়ার্কফোর্স ও অ্যাটেনড্যান্স এজেন্ট",
+            Purpose =
+                "Reads attendance and overtime per line, as counts only (no worker is named): late arrivals, early departures, over-long breaks, work beyond shift without approved overtime, records missing a check-in or check-out and overtime waiting for approval, and points to the policy that applies.",
+            PurposeBn =
+                "লাইনভিত্তিক হাজিরা ও ওভারটাইম শুধু সংখ্যায় পড়ে (কোনো শ্রমিকের নাম নয়): দেরিতে আসা, আগে চলে যাওয়া, অতিরিক্ত বিরতি, অনুমোদিত ওভারটাইম ছাড়া শিফটের বাইরে কাজ, চেক-ইন/চেক-আউট ছাড়া রেকর্ড এবং অনুমোদনের অপেক্ষায় থাকা ওভারটাইম — এবং প্রযোজ্য নীতিমালা দেখায়।",
+            Risk = RiskTier.Low,
+            Execution = "auto",
+            Model = "RAG over your documents",
+            ContextSlices = new() { "workforce" },
+            Status = "ready",
+            Glyph = "workforce"
+        };
     }
 
     // --- policies ---------------------------------------------------------

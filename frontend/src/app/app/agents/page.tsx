@@ -24,13 +24,14 @@ import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { useT } from "@/lib/useT";
 import { ago, agentHref } from "@/lib/agents";
+import { SLICE_LABEL, agentSlices } from "@/lib/agentSlices";
 import { cn } from "@/lib/cn";
 import type { AgentDefinition } from "@/services/contracts";
 
 type CompanyGroup = { key: string; id: string | null; name: string; code: string | null; agents: AgentDefinition[] };
 
 const STEPS = [
-  { icon: <Database size={14} />, title: "1. Reads your company's data", body: "Output vs plan per line, orders at risk, downtime and offline devices — only this company's, last 7 days." },
+  { icon: <Database size={14} />, title: "1. Reads your company's data", body: "Floor agents: output vs plan, orders at risk, downtime, devices. Department agents: buyer orders, the plan, store stock, QC and attendance. Only this company's data." },
   { icon: <FileSearch size={14} />, title: "2. Asks the documents", body: "Sends its purpose and those readings to the RAG service, which answers only from your indexed PDFs and cites them." },
   { icon: <ShieldCheck size={14} />, title: "3. Approval if needed", body: "Low risk: the finding is just stored. Medium/high risk: an approval waits for a manager before anything is done." },
   { icon: <Bot size={14} />, title: "4. Alerts the floor", body: "A floor alert is raised and the insight appears under Insights — all inside the same company." }
@@ -138,7 +139,7 @@ export default function AgentsPage() {
                         <div>
                           <p className="eyebrow mb-1.5">Reads</p>
                           <div className="flex flex-wrap gap-1.5">
-                            {(a.contextSlices.includes("*") ? ["lines", "targets", "orders", "machines"] : a.contextSlices).map((s) => <span key={s} className="badge">{s}</span>)}
+                            {agentSlices(a.contextSlices).map((s) => <span key={s} className="badge">{SLICE_LABEL[s] ?? s}</span>)}
                           </div>
                         </div>
                       )}

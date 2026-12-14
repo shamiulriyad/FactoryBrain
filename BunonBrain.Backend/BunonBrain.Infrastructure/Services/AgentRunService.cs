@@ -14,10 +14,11 @@ using Microsoft.EntityFrameworkCore;
 namespace BunonBrain.Infrastructure.Services;
 
 /// <summary>
-/// The agents. Each of the three agents is a shared template that works
-/// separately for every company: a run reads only that company's own data
-/// (its lines' output against plan, its orders at risk, its downtime and its
-/// devices), asks the Python RAG service (<see cref="IPyRagClient"/>) one
+/// The agents. Each agent is a shared template that works separately for
+/// every company: a run reads only that company's own data (the floor agents:
+/// its lines' output against plan, its orders at risk, its downtime and its
+/// devices; the department agents: its buyer orders, plans, store, QC and
+/// attendance, see <see cref="AgentDepartmentReadings"/>), asks the Python RAG service (<see cref="IPyRagClient"/>) one
 /// question built from the agent's purpose and those readings, and stores
 /// the answer (insight, approval, floor alert) under that company. A
 /// platform administrator sees every company's agents; everyone else sees
@@ -248,7 +249,38 @@ public sealed class AgentRunService : IAgentRunService
                         : $"offline, last seen {(d.LastSeenAt is { } seen ? seen.UtcDateTime.ToString("yyyy-MM-dd HH:mm", inv) + " UTC" : "never")}",
                     "IoT devices"));
         }
+
+        // The department agents read their own module's records. "*" (the
+        // manager) stays on the floor readings above.
+        if (slices.Contains(AgentDepartmentReadings.Merch))
+            await AgentDepartmentReadings.ReadMerchAsync(_db, factoryId, MaxPerSlice, readings, ct);
+        if (slices.Contains(AgentDepartmentReadings.Planning))
+            await AgentDepartmentReadings.ReadPlanningAsync(_db, caller, factoryId, MaxPerSlice, readings, ct);
+        if (slices.Contains(AgentDepartmentReadings.Stock))
+            await AgentDepartmentReadings.ReadStockAsync(_db, factoryId, MaxPerSlice, readings, ct);
+        if (slices.Contains(AgentDepartmentReadings.Quality))
+            await AgentDepartmentReadings.ReadQualityAsync(_db, caller, factoryId, MaxPerSlice, readings, ct);
+        if (slices.Contains(AgentDepartmentReadings.Workforce))
+            await AgentDepartmentReadings.ReadWorkforceAsync(_db, caller, factoryId, MaxPerSlice, readings, ct);
         return readings;
+    }
+
+    /// <summary>What the agent looks at, in words, for the question when nothing is flagged.</summary>
+    internal static string Scope(AgentDefinition agent)
+    {
+        var s = agent.ContextSlices;
+        if (s.Contains("*") || s.All(x => x is "lines" or "targets" or "orders" or "machines")) return "line, order or machine";
+        var words = s.Select(x => x switch
+        {
+            AgentDepartmentReadings.Merch => "buyer order, milestone or order document",
+            AgentDepartmentReadings.Planning => "production order or line plan",
+            AgentDepartmentReadings.Stock => "store item",
+            AgentDepartmentReadings.Quality => "QC inspection or defect",
+            AgentDepartmentReadings.Workforce => "attendance or overtime record",
+            "lines" => "line", "targets" => "target", "orders" => "order", "machines" => "machine",
+            _ => x
+        }).Distinct().ToList();
+        return words.Count == 1 ? words[0] : string.Join(", ", words.Take(words.Count - 1)) + " or " + words[^1];
     }
 
     private static string Pct(double? v) => v is { } x ? string.Create(CultureInfo.InvariantCulture, $"{x:0.#}%") : "n/a";
@@ -262,7 +294,7 @@ public sealed class AgentRunService : IAgentRunService
         q.AppendLine();
         if (context.Count == 0)
         {
-            q.AppendLine($"No line, order or machine of this company is behind plan or flagged in the last {ReadingDays} days.");
+            q.AppendLine($"No {Scope(agent)} of this company is behind plan or flagged in the last {ReadingDays} days.");
             q.AppendLine("According to the documents, which routine checks should be done now?");
         }
         else

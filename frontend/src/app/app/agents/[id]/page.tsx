@@ -26,13 +26,7 @@ import { P } from "@/lib/access";
 import { ago } from "@/lib/agents";
 import { cn } from "@/lib/cn";
 import type { AgentReading, AgentWorkingView } from "@/services/contracts";
-
-const SLICE_LABEL: Record<string, string> = {
-  lines: "Lines",
-  targets: "Targets",
-  orders: "Orders",
-  machines: "Machines & devices"
-};
+import { SLICE_LABEL, agentSlices, nothingFlagged, sliceKeeps } from "@/lib/agentSlices";
 
 const STAGE_TONE: Record<string, BadgeTone> = {
   pending_approval: "warning",
@@ -96,7 +90,7 @@ export default function AgentDetailPage() {
   const view = working.data;
   const agent = view?.agent ?? null;
   const key = agent ? agentKey(agent) : "";
-  const slices = agent ? (agent.contextSlices.includes("*") ? ["lines", "targets", "orders", "machines"] : agent.contextSlices) : [];
+  const slices = agent ? agentSlices(agent.contextSlices) : [];
 
   async function runNow() {
     if (!agent) return;
@@ -162,12 +156,11 @@ export default function AgentDetailPage() {
             <ol className="space-y-6">
               <Step n={1} icon={<Database size={15} />} title={`Reads ${agent.factoryName ?? "the company"}'s data (${view.readingWindow})`} testId="agent-step-read">
                 <p>
-                  It looks at: {slices.map((s) => SLICE_LABEL[s] ?? s).join(", ")}. Only items that need attention are kept — lines behind plan or with downtime/rejects,
-                  orders at medium/high risk of missing their due date, line stoppages and devices that are offline or under maintenance.
+                  It looks at: {slices.map((s) => SLICE_LABEL[s] ?? s).join(", ")}. Only items that need attention are kept — {sliceKeeps(slices)}.
                 </p>
                 {view.readings.length === 0 ? (
                   <Callout tone="success" title="Nothing needs attention right now">
-                    No line, order or machine of this company is behind plan or flagged, so the agent would ask the documents for routine checks.
+                    {nothingFlagged(slices)}, so the agent would ask the documents for routine checks.
                   </Callout>
                 ) : (
                   <ReadingsTable readings={view.readings} />

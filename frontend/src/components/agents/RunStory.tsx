@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge, RISK_TONE } from "@/components/ui/Badge";
 import { AgentAvatar } from "@/components/agents/AgentAvatar";
 import { cn } from "@/lib/cn";
+import { SLICE_COUNT_NOUN as SLICE_LABEL } from "@/lib/agentSlices";
 import type { AgentDefinition, AgentReading, AgentRunResponse, AgentWorkingView } from "@/services/contracts";
 
 export type RunStoryState = {
@@ -35,7 +36,6 @@ export type RunStoryState = {
   sources?: string[] | null;
 };
 
-const SLICE_LABEL: Record<string, string> = { lines: "lines", targets: "targets", orders: "orders", machines: "machines & devices" };
 
 /** Why each agent is worth running, in plain words. */
 const VALUE: Record<string, string> = {
@@ -44,7 +44,17 @@ const VALUE: Record<string, string> = {
   "maintenance-agent":
     "It spots machines that keep stopping or are offline and points to your maintenance procedure, so a breakdown is fixed before it stops a whole line.",
   "manager-agent":
-    "It gives the manager one short list of the lines, orders and machines that need a decision, backed by your own documents — instead of walking the floor and asking around."
+    "It gives the manager one short list of the lines, orders and machines that need a decision, backed by your own documents — instead of walking the floor and asking around.",
+  "merchandising-agent":
+    "It tells the merchandiser which buyer orders are slipping — late TNA milestones, missing documents, PO conflicts, deliveries with no production order — so they chase the right buyer or department before the ship date is lost.",
+  "planning-agent":
+    "It shows the planner which orders are not fully on a line, will finish after their due date or are on hold, and which lines are overbooked, so the plan is fixed days before the shipment is at risk.",
+  "store-agent":
+    "It warns the store before fabric, trims or accessories run out, so purchase requests go out in time and no line stops waiting for material.",
+  "quality-agent":
+    "It points QA at the lines and defects causing the most rework and rejects, with the corrective action from your own quality manuals, so the problem is fixed at the line instead of at final inspection.",
+  "workforce-agent":
+    "It shows HR and the line chief where lateness, over-long breaks, unapproved overtime and missing punches are piling up — as counts, without naming anyone — so they can act under the company's own policy."
 };
 const DEFAULT_VALUE = "It checks your company's data against your own documents and tells the right people what needs attention.";
 

@@ -7,12 +7,10 @@ import { apiFetch } from "@/lib/auth";
 
 /**
  * Build-time switch for the menu entry (the API has its own, EXCEL_AI_ENABLED).
- * NEXT_PUBLIC_EXCEL_AI_ENABLED=true|false; unset: on in `next dev`, off in production builds.
+ * On by default (switched on in production on 2026-12-15); NEXT_PUBLIC_EXCEL_AI_ENABLED=false at build time hides it.
+ * Set it in the hosting provider's environment: next.config.mjs reloads only the repo-root .env files.
  */
-export const EXCEL_AI_ENABLED: boolean =
-  process.env.NEXT_PUBLIC_EXCEL_AI_ENABLED != null && process.env.NEXT_PUBLIC_EXCEL_AI_ENABLED !== ""
-    ? process.env.NEXT_PUBLIC_EXCEL_AI_ENABLED === "true"
-    : process.env.NODE_ENV !== "production";
+export const EXCEL_AI_ENABLED: boolean = process.env.NEXT_PUBLIC_EXCEL_AI_ENABLED !== "false";
 
 const capabilities = z.object({
   view: z.boolean(),

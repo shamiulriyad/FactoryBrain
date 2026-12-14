@@ -59,7 +59,7 @@ services:
         value: Production
       # Excel AI Analysis (/app/excel-ai): on. Uploads go to the private Supabase
       # bucket EXCEL_AI_BUCKET (default excel-ai, created on first use). The
-      # website's menu entry has its own switch (frontend/.env.production).
+      # website's menu entry is on by default (NEXT_PUBLIC_EXCEL_AI_ENABLED=false hides it).
       - key: EXCEL_AI_ENABLED
         value: "true"
 

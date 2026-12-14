@@ -665,7 +665,7 @@ export default async function HomePage() {
               BunonBrain is designed around a Bangladeshi export plant: knit and woven lines, cutting and finishing sections,
               a commercial desk working with banks, buyer documents and a workforce in the thousands.
             </p>
-            <p className="mt-6 font-plexmono text-[0.78rem] uppercase tracking-[0.16em] text-brand-marigold-ink">Smart Workforce. Stronger RMG.</p>
+            <p className="mt-6 font-plexmono text-[0.78rem] uppercase tracking-[0.16em] text-brand-marigold-ink">Smart Factory. Stronger RMG.</p>
           </div>
           <ul className="grid gap-4 sm:grid-cols-2">
             {LOCAL.map((l) => (

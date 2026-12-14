@@ -6,7 +6,7 @@
 
 ### One operating system for the whole garment floor.
 
-**Smart Workforce. Stronger RMG.** · Built for Bangladesh's garment (RMG) factories
+**Smart Factory. Stronger RMG.** · Built for Bangladesh's garment (RMG) factories
 
 Production, quality, merchandising, LC and bank documents, compliance, purchasing, attendance,
 the medical centre and approvals in one system, with the factory inbox and AI working alongside
@@ -670,7 +670,7 @@ FactoryBrain/
 
 ### Built by [shamiulriyad](https://github.com/shamiulriyad)
 
-**BunonBrain** · *Smart Workforce. Stronger RMG.*
+**BunonBrain** · *Smart Factory. Stronger RMG.*
 
 [Website](https://bunonbrain.vercel.app) · [Live demo](https://bunonbrain.vercel.app/explore-demo) · [MIT License](LICENSE)
 

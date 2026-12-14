@@ -4,7 +4,7 @@ import { LOCKUP, LOGO_COLORS, SYMBOL_BODY, SYMBOL_HOOK, SYMBOL_WAVES, TAGLINE, W
 /** Default social share image for every public page. Edge runtime: the Node
  *  renderer can't load its bundled font from a path containing spaces. */
 export const runtime = "edge";
-export const alt = "BunonBrain: Bangladesh RMG Workforce OS";
+export const alt = "BunonBrain: Factory Brain for Bangladesh RMG";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 

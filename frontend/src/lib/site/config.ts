@@ -11,7 +11,7 @@ import { TAGLINE } from "@/components/brand/logoPaths";
 export const SITE = {
   name: "BunonBrain",
   tagline: TAGLINE,
-  category: "Bangladesh RMG Workforce Operating System",
+  category: "Factory Brain for Bangladesh RMG",
   description:
     "BunonBrain is the operations layer for Bangladesh's ready-made garment factories: production planning, line monitoring, quality inspection, merchandising, approvals and workforce records in one role-based system.",
   /** Public origin, used for canonical URLs, Open Graph and the sitemap. */

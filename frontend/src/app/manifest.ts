@@ -3,9 +3,9 @@ import type { MetadataRoute } from "next";
 /** Web app manifest: installs as "BunonBrain" with the brand app icon. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "BunonBrain: Bangladesh RMG Workforce OS",
+    name: "BunonBrain: Factory Brain for Bangladesh RMG",
     short_name: "BunonBrain",
-    description: "Smart Workforce. Stronger RMG. The operations layer for Bangladeshi garment factories.",
+    description: "Smart Factory. Stronger RMG. The operations layer for Bangladeshi garment factories.",
     start_url: "/app",
     display: "standalone",
     background_color: "#FFFFFF",

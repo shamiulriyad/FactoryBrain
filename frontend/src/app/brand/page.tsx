@@ -151,7 +151,7 @@ export default function BrandPage() {
       <main id="main" className="mx-auto max-w-[1200px] px-4 md:px-8">
         {/* Main logo, prominently on white. */}
         <section aria-labelledby="brand-title" className="py-16 md:py-24">
-          <p className="font-plexmono text-[0.72rem] uppercase tracking-[0.16em] text-[#64748B]">Bangladesh RMG Workforce OS</p>
+          <p className="font-plexmono text-[0.72rem] uppercase tracking-[0.16em] text-[#64748B]">Factory Brain for Bangladesh RMG</p>
           <h1 id="brand-title" className="sr-only">
             BunonBrain brand identity
           </h1>
@@ -159,7 +159,7 @@ export default function BrandPage() {
             <Logo height={120} label="BunonBrain" className="h-auto w-full max-w-[680px]" />
           </div>
           <p className="mt-8 text-center font-[family-name:var(--font-wordmark)] text-[1.35rem] font-semibold tracking-[-0.005em] md:text-[1.6rem]">
-            <span className="text-[#16324F]">Smart Workforce.</span> <span className="text-[#059669]">Stronger RMG.</span>
+            <span className="text-[#16324F]">Smart Factory.</span> <span className="text-[#059669]">Stronger RMG.</span>
           </p>
         </section>
 
@@ -321,7 +321,7 @@ export default function BrandPage() {
           <div className="mt-8 rounded-xl bg-[#16324F] p-8 text-white md:p-10">
             <p className="font-plexmono text-[0.72rem] uppercase tracking-[0.16em] text-[#D1FAE5]">Tagline</p>
             <p className="mt-3 font-[family-name:var(--font-wordmark)] text-[2rem] font-semibold leading-tight md:text-[2.6rem]">
-              Smart Workforce. <span className="text-[#34D399]">Stronger RMG.</span>
+              Smart Factory. <span className="text-[#34D399]">Stronger RMG.</span>
             </p>
             <p className="mt-3 text-[0.92rem] text-white/75">{TAGLINE} Set in Outfit SemiBold, sentence case, with both full stops.</p>
           </div>

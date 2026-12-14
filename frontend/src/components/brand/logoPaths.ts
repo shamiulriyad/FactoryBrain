@@ -61,4 +61,4 @@ export const LOCKUP = {
   wordmarkScale: 0.34,
 } as const;
 
-export const TAGLINE = "Smart Workforce. Stronger RMG.";
+export const TAGLINE = "Smart Factory. Stronger RMG.";

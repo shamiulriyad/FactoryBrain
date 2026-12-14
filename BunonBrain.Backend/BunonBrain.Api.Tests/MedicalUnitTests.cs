@@ -113,15 +113,16 @@ public sealed class MedicalUnitTests
         Assert.All(MedicalRules.DocumentTypes, t => { Assert.NotEmpty(t.CreateWith); Assert.NotEmpty(t.ReadWith); });
         var consult = MedicalRules.DocumentTypeOf("CONSULTATION_SUMMARY")!;
         Assert.True(MedicalRules.CanReadDocument(As(R.Doctor), consult));
-        Assert.False(MedicalRules.CanReadDocument(As(R.MedicalStoreOfficer), consult));
+        Assert.True(MedicalRules.CanReadDocument(As(R.Nurse), consult));
+        Assert.False(MedicalRules.CanReadDocument(As(R.ComplianceOfficer), consult));
         Assert.False(MedicalRules.CanReadDocument(As(R.FactoryAdmin), consult));
         Assert.False(MedicalRules.CanReadDocument(As(R.SuperAdmin), consult));
         Assert.False(MedicalRules.CanReadDocument(As(R.HrOfficer), consult));
         var distribution = MedicalRules.DocumentTypeOf("DISTRIBUTION_REGISTER")!;
-        Assert.True(MedicalRules.CanCreateDocument(As(R.MedicalStoreOfficer), distribution));
-        Assert.False(MedicalRules.CanCreateDocument(As(R.WelfareOfficer), distribution));
+        Assert.True(MedicalRules.CanCreateDocument(As(R.Nurse), distribution));
+        Assert.False(MedicalRules.CanCreateDocument(As(R.MedicalAdmin), distribution));
         var accident = MedicalRules.DocumentTypeOf("ACCIDENT_REPORT")!;
-        Assert.True(MedicalRules.CanCreateDocument(As(R.HealthSafetyOfficer), accident));
+        Assert.True(MedicalRules.CanCreateDocument(As(R.MedicalAdmin), accident));
         Assert.Null(MedicalRules.DocumentTypeOf("NOPE"));
     }
 

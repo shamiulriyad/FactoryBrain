@@ -280,7 +280,7 @@ export const MODULES: ProductModule[] = [
   {
     slug: "access-control",
     name: "Role-Based Access Control",
-    short: "28 roles of a garment plant and its medical centre, factory and line scope, checked on every request.",
+    short: "23 roles of a garment plant and its medical centre, factory and line scope, checked on every request.",
     icon: "shield",
     status: "available",
     group: "Platform",
@@ -289,7 +289,7 @@ export const MODULES: ProductModule[] = [
     problem:
       "In a multi-factory group, a supervisor should not see another factory's data, and a worker should not see colleagues' records. Hiding buttons is not enough.",
     how: [
-      { title: "Assign roles", body: "Administrators give each person one or more roles: from Super Admin, Factory Admin and Factory Manager to Merchandiser, Commercial, Procurement, Accounts, Store, QC, Compliance, HR, IE / Planning, Maintenance, Security, Monitoring, Document Controller, Management Viewer, IT and Worker, plus eight medical centre roles from Medical Admin and Doctor to Nurse and Welfare Officer." },
+      { title: "Assign roles", body: "Administrators give each person one or more roles: from Super Admin, Factory Admin and Factory Manager to Merchandiser, Commercial, Procurement, Accounts, Store, QC, Compliance, HR, IE / Planning, Maintenance, Security, Monitoring, Document Controller, Management Viewer, IT and Worker, plus three medical centre roles: Medical Admin, Doctor and Nurse." },
       { title: "Scope", body: "Accounts are tied to factories, and supervisors to production lines." },
       { title: "Enforce", body: "Every API endpoint declares the permission it needs; requests without it are refused." },
     ],

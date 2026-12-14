@@ -32,7 +32,7 @@ export const DOCS: Doc[] = [
   {
     slug: "roles-and-permissions",
     title: "Roles and permissions",
-    summary: "The 28 system roles, what each one can reach and how scope works.",
+    summary: "The 23 system roles, what each one can reach and how scope works.",
     section: "Administration",
     body: [
       { t: "p", text: "Access is role-based. Each account has one or more roles, and each role grants module permissions. The API checks the required permission on every request." },
@@ -61,14 +61,9 @@ export const DOCS: Doc[] = [
       ] },
       { t: "h2", text: "The medical centre roles" },
       { t: "table", head: ["Role", "Reach", "Main responsibilities"], rows: [
-        ["Medical Admin", "Assigned factories", "Clinic settings, medicine store, appointments, checkup campaigns, referrals, complaints, awareness, document approval and the access log; makes no clinical decisions"],
-        ["Medical Officer", "Assigned factories", "A registered physician: consultations, diagnoses, prescriptions, checkup reviews, referrals, occupational health"],
-        ["Doctor", "Assigned factories", "Consultations, diagnoses, prescriptions, checkup reviews, referral decisions"],
-        ["Nurse", "Assigned factories", "Visits, vital signs, first aid, emergency response, appointments, checkup measurements, dispensing; doesn't diagnose or prescribe"],
-        ["Medical Store Officer", "Assigned factories", "Medicine catalogue, batches, receiving, expiry and dispensing; sees what was prescribed, not why"],
-        ["Welfare Officer", "Assigned factories", "Complaints, welfare requests, anonymous feedback, appointment arrangements, awareness; no clinical records"],
-        ["Health & Safety Officer", "Assigned factories", "Injuries, accidents and exposures, corrective actions, safety awareness; no clinical records"],
-        ["External Referral Coordinator", "Assigned factories", "Hospital directory, transport and escort, the hospital visit and its outcome; sees the referral, not the full record"],
+        ["Medical Admin", "Assigned factories", "Runs the centre: settings, medicine store, appointments, checkup campaigns, hospital referrals and transport, complaints and welfare requests, health awareness, workplace injuries and exposures with corrective actions, document approval and the access log; makes no clinical decisions"],
+        ["Doctor", "Assigned factories", "The doctor or medical officer: consultations, diagnoses, prescriptions, checkup reviews, hospital referrals, occupational health, document approval"],
+        ["Nurse", "Assigned factories", "Visits, vital signs, first aid, emergency response, appointments, checkup measurements, and the medicine store: catalogue, batches, receiving, expiry and dispensing; doesn't diagnose or prescribe"],
       ] },
       { t: "h2", text: "Scope" },
       { t: "ul", items: ["Most roles are scoped to the factories they are assigned to.", "Production Supervisors are additionally scoped to production lines.", "Worker profiles are separate from login accounts; a worker can be linked to at most one account to see their own record.", "Clinical records are health-private: Super Admins and Factory Admins don't inherit that access. It comes only with a medical role."] },
@@ -134,7 +129,7 @@ export const DOCS: Doc[] = [
     summary: "Emergencies, visits, prescriptions, the medicine store, checkups, referrals and the worker's own health page.",
     section: "Modules",
     body: [
-      { t: "p", text: "The medical centre is open to the eight medical roles (see **Roles and permissions**). Everything is limited to your factories, and opening a profile, visit, prescription, referral or document is written to an append-only access log that Medical Admins read under **Medical → Settings**." },
+      { t: "p", text: "The medical centre is open to the three medical roles (see **Roles and permissions**). Everything is limited to your factories, and opening a profile, visit, prescription, referral or document is written to an append-only access log that Medical Admins read under **Medical → Settings**." },
       { t: "h2", text: "Emergencies" },
       { t: "ol", items: ["A supervisor, HR, security, the worker or anyone allowed to report raises the emergency with its type and location.", "The medical team receives it live on every open medical page.", "A responder acknowledges it, records the response, first aid and severity, and can open a visit or refer to a hospital.", "The emergency is closed with a note and, if needed, a follow-up."] },
       { t: "note", tone: "info", text: "The factory's manual emergency procedure (set under Settings, in Bangla and English) is shown on every emergency and whenever the live connection is down." },

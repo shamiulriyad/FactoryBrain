@@ -23,24 +23,19 @@ import {
   Crown,
   Factory,
   FileText,
-  HandHeart,
   HardHat,
-  HeartPulse,
   Hospital,
   LayoutGrid,
   Package,
-  Pill,
   RefreshCw,
   Scale,
   Search,
   ShieldCheck,
-  ShieldPlus,
   Ship,
   ShoppingBag,
   ShoppingCart,
   Stethoscope,
   Syringe,
-  Ambulance,
   Users,
   Wallet,
   Wrench,
@@ -138,12 +133,7 @@ export const DEMO_TEAMS: DemoTeam[] = [
     roleIds: [
       "MedicalAdmin",
       "Doctor",
-      "Nurse",
-      "MedicalOfficer",
-      "MedicalStoreOfficer",
-      "WelfareOfficer",
-      "HealthSafetyOfficer",
-      "ExternalReferralCoordinator"
+      "Nurse"
     ]
   }
 ];
@@ -182,12 +172,7 @@ const ROLE_ICON: Record<string, Icon> = {
   DeviceAdmin: Cpu,
   MedicalAdmin: Hospital,
   Doctor: Stethoscope,
-  Nurse: Syringe,
-  MedicalOfficer: HeartPulse,
-  MedicalStoreOfficer: Pill,
-  WelfareOfficer: HandHeart,
-  HealthSafetyOfficer: ShieldPlus,
-  ExternalReferralCoordinator: Ambulance
+  Nurse: Syringe
 };
 
 const SCOPE_LABEL: Record<string, string> = {

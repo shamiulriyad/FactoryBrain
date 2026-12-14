@@ -241,19 +241,25 @@ public static class SystemRoles
     public const string SecurityOfficer = "SecurityOfficer";
 
     // Medical centre (factory scope).
-    public const string MedicalAdmin                = "MedicalAdmin";
-    public const string Doctor                      = "Doctor";
-    public const string Nurse                       = "Nurse";
-    public const string MedicalOfficer              = "MedicalOfficer";
-    public const string MedicalStoreOfficer         = "MedicalStoreOfficer";
-    public const string WelfareOfficer              = "WelfareOfficer";
-    public const string HealthSafetyOfficer         = "HealthSafetyOfficer";
-    public const string ExternalReferralCoordinator = "ExternalReferralCoordinator";
+    public const string MedicalAdmin = "MedicalAdmin";
+    public const string Doctor       = "Doctor";
+    public const string Nurse        = "Nurse";
 
-    /// <summary>The eight medical-centre roles.</summary>
-    public static readonly string[] Medical =
+    /// <summary>The three medical-centre roles.</summary>
+    public static readonly string[] Medical = { MedicalAdmin, Doctor, Nurse };
+
+    /// <summary>
+    /// Roles that were merged into others, and the role that took each one
+    /// over. At startup every account holding a retired role is moved to its
+    /// successor and the retired role is removed (see AccessSeeder.SyncCatalogAsync).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> Retired = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        MedicalAdmin, Doctor, Nurse, MedicalOfficer, MedicalStoreOfficer, WelfareOfficer, HealthSafetyOfficer, ExternalReferralCoordinator,
+        ["MedicalOfficer"] = Doctor,
+        ["MedicalStoreOfficer"] = Nurse,
+        ["WelfareOfficer"] = MedicalAdmin,
+        ["HealthSafetyOfficer"] = MedicalAdmin,
+        ["ExternalReferralCoordinator"] = MedicalAdmin,
     };
 }
 
@@ -681,18 +687,18 @@ public static class AccessCatalog
 
         // ── Medical centre ───────────────────────────────────────────────
         new RoleDefinition(SystemRoles.MedicalAdmin, "Medical Admin",
-            "Runs the factory medical centre: settings, medicine store, appointments, checkup campaigns, referrals, complaints, awareness, occupational health, document approval and the medical access log. Reads clinical records; makes no clinical decisions and prescribes nothing.",
+            "Runs the factory medical centre: settings, medicine store, appointments, checkup campaigns, hospital referrals and transport, healthcare and welfare complaints, health awareness, occupational health and safety (injuries, exposures, corrective actions), document approval and the medical access log. Reads clinical records; makes no clinical decisions and prescribes nothing.",
             RoleScope.Factory, 58, AdminTier, new[]
             {
-                Permissions.FactoriesView, Permissions.NotificationsView,
+                Permissions.FactoriesView, Permissions.LinesView, Permissions.NotificationsView,
                 Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport, Permissions.MedicalEmergencyRespond,
                 Permissions.MedicalPharmacyView, Permissions.MedicalPharmacyManage, Permissions.MedicalAwarenessManage, Permissions.MedicalSettingsManage,
                 Permissions.MedicalRecordsView, Permissions.MedicalAppointmentsManage, Permissions.MedicalCheckupsManage, Permissions.MedicalReferralsManage,
                 Permissions.MedicalDocumentsApprove, Permissions.MedicalOccupationalManage, Permissions.MedicalComplaintsManage, Permissions.MedicalAuditView,
             }),
 
-        new RoleDefinition(SystemRoles.MedicalOfficer, "Medical Officer",
-            "The factory's medical officer (a registered physician): consultations, diagnoses, treatment, prescriptions, checkup reviews, referrals and occupational health, and approval of medical documents.",
+        new RoleDefinition(SystemRoles.Doctor, "Doctor",
+            "The factory doctor or medical officer (a registered physician): consultations, diagnosis, treatment plans, prescriptions, checkup reviews, hospital referrals and occupational health, and approval of medical documents.",
             RoleScope.Factory, 54, AdminTier, new[]
             {
                 Permissions.NotificationsView,
@@ -703,62 +709,15 @@ public static class AccessCatalog
                 Permissions.MedicalDocumentsApprove, Permissions.MedicalOccupationalManage,
             }),
 
-        new RoleDefinition(SystemRoles.Doctor, "Doctor",
-            "Consultations: diagnosis, treatment plan, prescriptions, checkup reviews and hospital referral decisions; approves medical documents.",
-            RoleScope.Factory, 52, AdminTier, new[]
-            {
-                Permissions.NotificationsView,
-                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport, Permissions.MedicalEmergencyRespond,
-                Permissions.MedicalPharmacyView, Permissions.MedicalAwarenessManage,
-                Permissions.MedicalRecordsView, Permissions.MedicalRecordsManage, Permissions.MedicalClinicalDecide, Permissions.MedicalPrescribe,
-                Permissions.MedicalAppointmentsManage, Permissions.MedicalCheckupsManage,
-                Permissions.MedicalDocumentsApprove, Permissions.MedicalOccupationalManage,
-            }),
-
         new RoleDefinition(SystemRoles.Nurse, "Nurse",
-            "Registers medical visits, takes the initial assessment and vital signs, first aid and emergency response, appointments, checkup measurements and dispensing. Diagnoses and prescribes nothing.",
+            "Registers medical visits, takes the initial assessment and vital signs, first aid and emergency response, appointments and checkup measurements, and keeps the medicine store: catalogue, batches, receiving, adjustments, expiry and dispensing against finalised prescriptions. Diagnoses and prescribes nothing.",
             RoleScope.Factory, 36, AdminTier, new[]
             {
                 Permissions.NotificationsView,
                 Permissions.MedicalView, Permissions.MedicalEmergencyReport, Permissions.MedicalEmergencyRespond,
-                Permissions.MedicalPharmacyView, Permissions.MedicalPharmacyDispense, Permissions.MedicalAwarenessManage,
+                Permissions.MedicalPharmacyView, Permissions.MedicalPharmacyManage, Permissions.MedicalPharmacyDispense, Permissions.MedicalAwarenessManage,
                 Permissions.MedicalRecordsView, Permissions.MedicalRecordsManage,
                 Permissions.MedicalAppointmentsManage, Permissions.MedicalCheckupsManage, Permissions.MedicalOccupationalManage,
-            }),
-
-        new RoleDefinition(SystemRoles.MedicalStoreOfficer, "Medical Store Officer",
-            "The medicine store: catalogue, batches, receiving, adjustments, expiry and dispensing against finalised prescriptions. Sees what was prescribed, never why.",
-            RoleScope.Factory, 35, AdminTier, new[]
-            {
-                Permissions.NotificationsView,
-                Permissions.MedicalView, Permissions.MedicalEmergencyReport,
-                Permissions.MedicalPharmacyView, Permissions.MedicalPharmacyManage, Permissions.MedicalPharmacyDispense,
-            }),
-
-        new RoleDefinition(SystemRoles.WelfareOfficer, "Welfare Officer",
-            "Healthcare complaints, medical and welfare assistance requests, anonymous feedback, appointment arrangements and health awareness. No clinical records.",
-            RoleScope.Factory, 38, AdminTier, new[]
-            {
-                Permissions.NotificationsView,
-                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport,
-                Permissions.MedicalAwarenessManage, Permissions.MedicalComplaintsManage, Permissions.MedicalAppointmentsManage,
-            }),
-
-        new RoleDefinition(SystemRoles.HealthSafetyOfficer, "Health & Safety Officer",
-            "Occupational health: workplace injuries, accidents, heat / chemical / noise / dust exposure, strain complaints, corrective actions and safety awareness. No clinical records.",
-            RoleScope.Factory, 40, AdminTier, new[]
-            {
-                Permissions.NotificationsView, Permissions.LinesView,
-                Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport,
-                Permissions.MedicalOccupationalManage, Permissions.MedicalAwarenessManage,
-            }),
-
-        new RoleDefinition(SystemRoles.ExternalReferralCoordinator, "External Referral Coordinator",
-            "Hospital referrals: the hospital directory, transport and escort arrangements, hospital visit records and follow-up. Sees the referral, not the full clinical record.",
-            RoleScope.Factory, 35, AdminTier, new[]
-            {
-                Permissions.NotificationsView,
-                Permissions.MedicalView, Permissions.MedicalEmergencyReport, Permissions.MedicalReferralsManage,
             }),
     };
 

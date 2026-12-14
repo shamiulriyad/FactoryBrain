@@ -148,7 +148,7 @@ export const SOLUTIONS: Solution[] = [
       { title: "Safer floors", body: "Injuries and exposures investigated with root causes and corrective actions." },
     ],
     modules: ["medical-centre", "workforce", "compliance-licenses", "access-control"],
-    forRoles: ["Medical Admin", "Doctor & Nurse", "Welfare Officer", "Health & Safety Officer"],
+    forRoles: ["Medical Admin", "Doctor", "Nurse"],
   },
   {
     slug: "analytics-intelligence",

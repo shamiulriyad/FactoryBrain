@@ -301,25 +301,10 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-pharmacy", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-awareness", "med-complaints", "med-reports", "med-settings"] },
   ],
   Doctor: [
-    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-reports", "med-settings"] },
-  ],
-  MedicalOfficer: [
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-awareness", "med-reports", "med-settings"] },
   ],
   Nurse: [
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-pharmacy", "med-checkups", "med-documents", "med-occupational", "med-awareness", "med-settings"] },
-  ],
-  MedicalStoreOfficer: [
-    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-pharmacy", "med-prescriptions", "med-documents", "med-emergencies", "med-settings"] },
-  ],
-  WelfareOfficer: [
-    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-complaints", "med-appointments", "med-awareness", "med-emergencies", "med-reports", "med-settings"] },
-  ],
-  HealthSafetyOfficer: [
-    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-occupational", "med-awareness", "med-documents", "med-emergencies", "med-reports", "med-settings"] },
-  ],
-  ExternalReferralCoordinator: [
-    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-referrals", "med-documents", "med-emergencies", "med-settings"] },
   ],
 };
 

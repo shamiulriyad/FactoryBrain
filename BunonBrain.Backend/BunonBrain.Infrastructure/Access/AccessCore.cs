@@ -226,6 +226,43 @@ public static class AccessSeeder
                 row.Permissions.Add(new RolePermission { RoleId = def.Id, PermissionCode = code });
         }
         await db.SaveChangesAsync(ct);
+        await RetireMergedRolesAsync(db, ct);
+    }
+
+    /// <summary>
+    /// Moves every account off a role that was merged into another
+    /// (<see cref="SystemRoles.Retired"/>) onto its successor, audits each
+    /// move, ends the account's sessions so the new role applies at once, and
+    /// removes the retired role. Runs on every startup; does nothing once done.
+    /// </summary>
+    public static async Task<int> RetireMergedRolesAsync(BunonBrainDbContext db, CancellationToken ct)
+    {
+        var retired = SystemRoles.Retired.Keys.ToList();
+        var holders = await db.Users.Include(u => u.Roles).Include(u => u.Factories)
+            .Where(u => u.Roles.Any(r => retired.Contains(r.RoleId))).ToListAsync(ct);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var user in holders)
+        {
+            var before = user.Roles.Select(r => r.RoleId).ToList();
+            var moves = user.Roles.Where(r => retired.Contains(r.RoleId)).Select(r => (From: r.RoleId, To: SystemRoles.Retired[r.RoleId])).ToList();
+            user.Roles.RemoveAll(r => retired.Contains(r.RoleId));
+            foreach (var to in moves.Select(m => m.To).Distinct().Where(to => user.Roles.All(r => r.RoleId != to)))
+                user.Roles.Add(new UserRole { UserId = user.Id, RoleId = to, AssignedAt = now });
+            user.SecurityStamp = User.NewStamp();
+            user.UpdatedAt = now;
+            db.AuditLog.Add(AccessAudit.Entry(new AuditActor(null, SystemActorEmail, "System"), "user.role_migrated",
+                AccessAudit.EntityUser, user.Id.ToString(), AccessAudit.Roles(before), AccessAudit.Roles(user.Roles.Select(r => r.RoleId).ToList()),
+                $"roles merged: {string.Join(", ", moves.Select(m => $"{m.From} → {m.To}"))}", null, user.Factories.FirstOrDefault()?.FactoryId));
+        }
+        // Accounts first (user_roles restricts deleting a role still held), then the roles.
+        if (holders.Count > 0) await db.SaveChangesAsync(ct);
+        var stale = await db.Roles.Include(r => r.Permissions).Where(r => retired.Contains(r.Id)).ToListAsync(ct);
+        if (stale.Count > 0)
+        {
+            db.Roles.RemoveRange(stale);
+            await db.SaveChangesAsync(ct);
+        }
+        return holders.Count;
     }
 
     /// <summary>The default factory, created on first need. Lines with no factory yet are attached to it.</summary>

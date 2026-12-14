@@ -39,7 +39,7 @@ export const FAQS: Faq[] = [
   {
     category: "Data & security",
     q: "Who can see our data?",
-    a: "Every account has one or more of 28 roles, one for each desk of a garment plant and its medical centre, and is scoped to factories and, for supervisors, production lines. Each factory's data is kept apart. The API checks the required permission on every request, so people only see and change what their role allows.",
+    a: "Every account has one or more of 23 roles, one for each desk of a garment plant and its medical centre, and is scoped to factories and, for supervisors, production lines. Each factory's data is kept apart. The API checks the required permission on every request, so people only see and change what their role allows.",
   },
   {
     category: "Product",
@@ -59,7 +59,7 @@ export const FAQS: Faq[] = [
   {
     category: "Data & security",
     q: "Who can see workers' medical records?",
-    a: "Only the medical team. Clinical records open to medical roles such as Doctor, Medical Officer and Nurse; Super Admins and Factory Admins don't get that access unless they are given a medical role. The medicine store sees what was prescribed, not why, and HR and supervisors can report an emergency but never read a diagnosis. Every opening of a record is written to an append-only access log, and management sees anonymised counts in which groups smaller than three people are not shown.",
+    a: "Only the medical team. Clinical records open to the medical roles: Doctor, Nurse and Medical Admin; Super Admins and Factory Admins don't get that access unless they are given a medical role. HR and supervisors can report an emergency but never read a diagnosis. Every opening of a record is written to an append-only access log, and management sees anonymised counts in which groups smaller than three people are not shown.",
   },
   {
     category: "AI",

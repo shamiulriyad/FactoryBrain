@@ -6,10 +6,10 @@
  */
 
 export const PLATFORM = {
-  /** System roles in AccessCatalog.AllRoles (twenty plant roles and eight medical roles). */
-  roles: 28,
+  /** System roles in AccessCatalog.AllRoles (twenty plant roles and three medical roles). */
+  roles: 23,
   /** The medical centre's own roles (MEDICAL.md §1). */
-  medicalRoles: 8,
+  medicalRoles: 3,
   /** Medical document types (MEDICAL.md §3). */
   medicalDocumentTypes: 12,
   /** Document types in DocumentCatalog.All. */
@@ -32,7 +32,7 @@ export const ROLE_GROUPS: { group: string; roles: string[] }[] = [
   { group: "People & systems", roles: ["HR / Attendance Officer", "IT / Device Administrator", "Worker"] },
   {
     group: "Medical centre & welfare",
-    roles: ["Medical Admin", "Medical Officer", "Doctor", "Nurse", "Medical Store Officer", "Welfare Officer", "Health & Safety Officer", "External Referral Coordinator"],
+    roles: ["Medical Admin", "Doctor", "Nurse"],
   },
 ];
 

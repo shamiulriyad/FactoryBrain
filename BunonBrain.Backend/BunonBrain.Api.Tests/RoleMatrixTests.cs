@@ -27,7 +27,7 @@ public sealed class RoleMatrixTests
             new[] { R.SuperAdmin, R.FactoryAdmin, R.FactoryManager, R.ProductionSupervisor, R.MonitoringOperator, R.HrOfficer, R.DeviceAdmin, R.Worker,
                     R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
                     R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer, R.SecurityOfficer,
-                    R.MedicalAdmin, R.Doctor, R.Nurse, R.MedicalOfficer, R.MedicalStoreOfficer, R.WelfareOfficer, R.HealthSafetyOfficer, R.ExternalReferralCoordinator }.OrderBy(x => x),
+                    R.MedicalAdmin, R.Doctor, R.Nurse }.OrderBy(x => x),
             AccessCatalog.AllRoles.Select(r => r.Id).OrderBy(x => x));
         Assert.All(AccessCatalog.AllRoles, r => Assert.All(r.Permissions, p => Assert.NotNull(AccessCatalog.Permission(p))));
     }
@@ -234,7 +234,7 @@ public sealed class RoleMatrixTests
         var lower = new[] { R.FactoryManager, R.ProductionSupervisor, R.MonitoringOperator, R.HrOfficer, R.DeviceAdmin, R.Worker,
             R.DocumentController, R.Merchandiser, R.StoreOfficer, R.QcOfficer, R.ComplianceOfficer, R.CommercialOfficer,
             R.ManagementViewer, R.PlanningOfficer, R.ProcurementOfficer, R.AccountsOfficer, R.MaintenanceOfficer, R.SecurityOfficer,
-            R.MedicalAdmin, R.Doctor, R.Nurse, R.MedicalOfficer, R.MedicalStoreOfficer, R.WelfareOfficer, R.HealthSafetyOfficer, R.ExternalReferralCoordinator };
+            R.MedicalAdmin, R.Doctor, R.Nurse };
         Assert.Equal(lower.OrderBy(x => x), Grantable(R.FactoryAdmin));
         foreach (var role in lower)
             Assert.Empty(Grantable(role));
@@ -243,7 +243,7 @@ public sealed class RoleMatrixTests
     [Fact]
     public void Clinical_permissions_reach_only_the_medical_roles()
     {
-        var medical = new[] { R.MedicalAdmin, R.Doctor, R.Nurse, R.MedicalOfficer, R.MedicalStoreOfficer, R.WelfareOfficer, R.HealthSafetyOfficer, R.ExternalReferralCoordinator };
+        var medical = new[] { R.MedicalAdmin, R.Doctor, R.Nurse };
         var privatePerms = AccessCatalog.AllPermissions.Where(p => p.HealthPrivate).Select(p => p.Code).ToList();
         Assert.Contains(P.MedicalRecordsView, privatePerms);
         Assert.Contains(P.MedicalPrescribe, privatePerms);
@@ -267,20 +267,40 @@ public sealed class RoleMatrixTests
     [Fact]
     public void Only_prescribers_prescribe_and_the_medical_admin_reads_records_but_makes_no_clinical_decision()
     {
-        Assert.Equal(new[] { R.Doctor, R.MedicalOfficer }.OrderBy(x => x),
-            AccessCatalog.AllRoles.Where(r => r.Permissions.Contains(P.MedicalPrescribe)).Select(r => r.Id).OrderBy(x => x));
-        Assert.Equal(new[] { R.Doctor, R.MedicalOfficer }.OrderBy(x => x),
-            AccessCatalog.AllRoles.Where(r => r.Permissions.Contains(P.MedicalClinicalDecide)).Select(r => r.Id).OrderBy(x => x));
+        Assert.Equal(new[] { R.Doctor },
+            AccessCatalog.AllRoles.Where(r => r.Permissions.Contains(P.MedicalPrescribe)).Select(r => r.Id));
+        Assert.Equal(new[] { R.Doctor },
+            AccessCatalog.AllRoles.Where(r => r.Permissions.Contains(P.MedicalClinicalDecide)).Select(r => r.Id));
         var admin = PermsOf(R.MedicalAdmin);
         Assert.Contains(P.MedicalRecordsView, admin);
         Assert.Contains(P.MedicalAuditView, admin);
         Assert.DoesNotContain(P.MedicalRecordsManage, admin);
         Assert.DoesNotContain(P.MedicalPrescribe, admin);
-        // The store dispenses but reads no clinical records; welfare handles complaints without records.
-        Assert.DoesNotContain(P.MedicalRecordsView, PermsOf(R.MedicalStoreOfficer));
-        Assert.Contains(P.MedicalPharmacyDispense, PermsOf(R.MedicalStoreOfficer));
-        Assert.DoesNotContain(P.MedicalRecordsView, PermsOf(R.WelfareOfficer));
-        Assert.Contains(P.MedicalComplaintsManage, PermsOf(R.WelfareOfficer));
+        // The merged duties: the admin handles welfare, safety and referrals; the nurse keeps the medicine store; the doctor refers.
+        Assert.Contains(P.MedicalComplaintsManage, admin);
+        Assert.Contains(P.MedicalOccupationalManage, admin);
+        Assert.Contains(P.MedicalReferralsManage, admin);
+        Assert.Contains(P.MedicalPharmacyManage, PermsOf(R.Nurse));
+        Assert.Contains(P.MedicalPharmacyDispense, PermsOf(R.Nurse));
+        Assert.DoesNotContain(P.MedicalPrescribe, PermsOf(R.Nurse));
+        Assert.Contains(P.MedicalReferralsManage, PermsOf(R.Doctor));
+    }
+
+    [Fact]
+    public void Every_retired_medical_role_hands_over_to_a_role_with_all_its_duties()
+    {
+        Assert.Equal(new[] { R.MedicalAdmin, R.Doctor, R.Nurse }, R.Medical);
+        Assert.Equal(5, R.Retired.Count);
+        Assert.All(R.Retired, kv =>
+        {
+            Assert.False(AccessCatalog.IsRole(kv.Key), $"{kv.Key} is still a role");
+            Assert.Contains(kv.Value, R.Medical);
+        });
+        Assert.Equal(R.Doctor, R.Retired["MedicalOfficer"]);
+        Assert.Equal(R.Nurse, R.Retired["MedicalStoreOfficer"]);
+        Assert.Equal(R.MedicalAdmin, R.Retired["WelfareOfficer"]);
+        Assert.Equal(R.MedicalAdmin, R.Retired["HealthSafetyOfficer"]);
+        Assert.Equal(R.MedicalAdmin, R.Retired["ExternalReferralCoordinator"]);
     }
 
     [Fact]

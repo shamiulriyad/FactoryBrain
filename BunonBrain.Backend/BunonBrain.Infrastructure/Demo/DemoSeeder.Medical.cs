@@ -40,9 +40,12 @@ public sealed partial class DemoSeeder
         async Task<AccessContext> For(string role) =>
             AccessContext.FromSnapshot(await loader.LoadAsync(DemoIdentities.ForRole(role)!.UserId, ct)
                 ?? throw new InvalidOperationException($"Demo account for {role} is missing."));
-        return new MedActors(await For(SystemRoles.MedicalAdmin), await For(SystemRoles.Doctor), await For(SystemRoles.MedicalOfficer),
-            await For(SystemRoles.Nurse), await For(SystemRoles.MedicalStoreOfficer), await For(SystemRoles.WelfareOfficer),
-            await For(SystemRoles.HealthSafetyOfficer), await For(SystemRoles.ExternalReferralCoordinator), await For(SystemRoles.Worker));
+        // Three medical roles: the doctor also acts as medical officer, the nurse keeps the
+        // medicine store, and the medical admin handles welfare, safety and referrals.
+        var admin = await For(SystemRoles.MedicalAdmin);
+        var doctor = await For(SystemRoles.Doctor);
+        var nurse = await For(SystemRoles.Nurse);
+        return new MedActors(admin, doctor, doctor, nurse, nurse, admin, admin, admin, await For(SystemRoles.Worker));
     }
 
     /// <summary>The sewing operators other than the demo worker account's own profile, in a stable order.</summary>

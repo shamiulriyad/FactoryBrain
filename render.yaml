@@ -57,6 +57,11 @@ services:
         value: "8080"
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
+      # Excel AI Analysis (/app/excel-ai): on. Uploads go to the private Supabase
+      # bucket EXCEL_AI_BUCKET (default excel-ai, created on first use). The
+      # website's menu entry has its own switch (frontend/.env.production).
+      - key: EXCEL_AI_ENABLED
+        value: "true"
 
       # Database: Supabase "Session pooler" string (port 5432, never 6543),
       # ending with ;Maximum Pool Size=10 (the pooler allows only 15 clients).

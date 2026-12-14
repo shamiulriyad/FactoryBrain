@@ -9,6 +9,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, Bell, Camera, Check, ClipboardCheck, Gauge, Loader2, Play, ScanSearch, Shirt, Sparkles } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
@@ -77,6 +78,9 @@ export function QcAgentCard({ factoryId, factoryName, onReplay }: { factoryId: s
   const latest = items[0];
   const replay = useReplayPick(list.data?.items);
   const analysedCount = replayCandidates(items).length;
+  const router = useRouter();
+  // Nothing to replay (no check yet, or no stored photo): offer the camera instead of a dead button.
+  const noPhoto = list.data !== undefined && replay === null;
   // What the AI found in the last 7 days (reviewed or not), from the latest checks.
   const weekAgo = Date.now() - 7 * 86_400_000;
   const found = items.filter((i) => new Date(i.createdAt).getTime() >= weekAgo).reduce((n, i) => n + i.predictionCount, 0);
@@ -107,16 +111,23 @@ export function QcAgentCard({ factoryId, factoryName, onReplay }: { factoryId: s
         <Link href="/app/vision" className="text-caption text-accent hover:underline inline-flex items-center gap-1" data-testid="qc-agent-open">
           Open the camera <ArrowUpRight size={12} />
         </Link>
-        <Button variant="primary" size="sm" disabled={!replay} onClick={() => replay && onReplay(replay.id)} data-testid="qc-agent-replay"
-          title={replay ? `Replays ${replay.reference}` : replay === undefined ? "Finding the latest check with a photo…" : `No check with a photo yet for ${factoryName}`}>
-          {list.data && replay === undefined && analysedCount > 0 ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Replay latest check
-        </Button>
+        {noPhoto ? (
+          <Button variant="primary" size="sm" onClick={() => router.push("/app/vision")} data-testid="qc-agent-take-photo"
+            title={`Check a garment with the camera for ${factoryName}`}>
+            <Camera size={13} /> Take a photo
+          </Button>
+        ) : (
+          <Button variant="primary" size="sm" disabled={!replay} onClick={() => replay && onReplay(replay.id)} data-testid="qc-agent-replay"
+            title={replay ? `Replays ${replay.reference}` : "Finding the latest check with a photo…"}>
+            {list.data && replay === undefined && analysedCount > 0 ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Replay latest check
+          </Button>
+        )}
       </div>
-      {list.data && replay === null && (
+      {noPhoto && (
         <p className="text-caption text-fg-tertiary -mt-2" data-testid="qc-agent-no-photo">
           {analysedCount === 0
-            ? <>No AI check yet for {factoryName}. Start one from the camera page.</>
-            : <>The photos of the earlier checks are no longer stored. Take a new photo on the camera page; from now on photos are kept.</>}
+            ? <>No AI check yet for {factoryName}. Take a photo to run the first one, then replay it here.</>
+            : <>No saved photo to replay. Take a photo of a garment; once the AI has checked it you can replay it here.</>}
         </p>
       )}
     </li>

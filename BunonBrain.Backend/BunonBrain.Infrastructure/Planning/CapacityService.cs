@@ -105,7 +105,7 @@ public sealed class CapacityService : ICapacityService
             var settings = await _db.LineCapacitySettings.AsNoTracking().FirstOrDefaultAsync(x => x.LineId == line.Id, ct);
             int? ops = settings?.PlannedOperators;
             if (ops is null) { var assigned = await AssignedOperatorsAsync(line.Id, ct); if (assigned > 0) ops = assigned; }
-            var minutes = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1).Select(i => clock.ProductiveMinutes(from.AddDays(i))).Sum();
+            var minutes = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1).Select(i => clock.CapacityMinutes(from.AddDays(i))).Sum();
             if (settings?.EfficiencyPct is > 0 && ops is > 0 && minutes > 0) capacityMinutes = Math.Round(minutes * ops.Value * settings.EfficiencyPct.Value / 100.0, 1);
             var util = demand is { } dm && capacityMinutes is > 0 ? Math.Round(dm / capacityMinutes.Value * 100.0, 1) : (double?)null;
             var complete = util is not null && missing.Count == 0;
@@ -138,7 +138,7 @@ public sealed class CapacityService : ICapacityService
             if (assigned > 0) { operators = assigned; opSource = $"Workers currently assigned to the line's workstations ({assigned})"; }
         }
 
-        var days = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1).Select(i => from.AddDays(i)).Select(d => new CapacityDay(d, clock.ProductiveMinutes(d))).ToList();
+        var days = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1).Select(i => from.AddDays(i)).Select(d => new CapacityDay(d, clock.CapacityMinutes(d))).ToList();
 
         // Other commitments on the same line in the same dates.
         var others = await _db.ProductionAllocations.AsNoTracking()
@@ -147,7 +147,7 @@ public sealed class CapacityService : ICapacityService
             .ToListAsync(ct);
         var orderNumbers = await _db.ProductionOrders.AsNoTracking().Where(o => others.Select(a => a.OrderId).Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.OrderNumber, ct);
         var commitments = others.Select(a => CapacityEstimator.Commit(a.Id, a.OrderId, orderNumbers.GetValueOrDefault(a.OrderId, "?"), a.Quantity, a.PlannedStart, a.PlannedEnd, a.Status,
-            from, to, clock.IsWorkingDay)).Where(c => c.OverlapDays > 0).ToList();
+            from, to, clock.IsCapacityDay)).Where(c => c.OverlapDays > 0).ToList();
 
         // Machines: what the style needs against what the line has working.
         var required = ops.Select(o => o.MachineType).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -170,6 +170,9 @@ public sealed class CapacityService : ICapacityService
         var shifts = clock.Shifts.Where(s => days.Any(d => s.WorksOn(d.Date.DayOfWeek))).Select(s => s.Name).ToList();
         var assumptions = result.Assumptions.Append(new CapacityAssumption("Shifts assumed worked", shifts.Count == 0 ? "none scheduled" : string.Join(", ", shifts),
             "Every active shift of the factory is assumed to run on this line; narrow it through the daily plan's shift assignments")).ToList();
+        var holidays = days.Where(d => clock.IsHoliday(d.Date) && clock.IsWorkingDay(d.Date)).Select(d => $"{Date(d.Date)} {clock.Holidays[d.Date]}").ToList();
+        if (holidays.Count > 0)
+            assumptions.Add(new CapacityAssumption("Holidays skipped", string.Join(", ", holidays), "Factory holidays (attendance calendar): no production time is counted on them"));
         result = result with { Assumptions = assumptions };
         return new CapacityEstimateDto(label, line.Id, line.Name, style.Code, Date(from), Date(to), result, DateTimeOffset.UtcNow, true, Disclaimer);
     }
@@ -183,7 +186,7 @@ public sealed class CapacityService : ICapacityService
         int total = 0, inside = 0;
         for (var d = a.PlannedStart; d <= a.PlannedEnd; d = d.AddDays(1))
         {
-            if (!clock.IsWorkingDay(d)) continue;
+            if (!clock.IsCapacityDay(d)) continue;
             total++;
             if (d >= from && d <= to) inside++;
         }

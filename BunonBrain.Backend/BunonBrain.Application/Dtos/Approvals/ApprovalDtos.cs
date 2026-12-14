@@ -39,7 +39,9 @@ public record ApprovalDto(
     DateTime? DecidedAt,
     string? DecidedByEmail,
     string? DecisionReason,
-    ApprovalInsightDto? Insight);
+    ApprovalInsightDto? Insight,
+    /// <summary>When the item is an Excel AI allocation proposal: what approving it creates, why, and from which answer (null otherwise).</summary>
+    BunonBrain.Application.Dtos.ExcelAi.ExcelAiProposalDto? ExcelAi = null);
 
 public record ApprovalListResponse(int PendingCount, IReadOnlyList<ApprovalDto> Items);
 
@@ -64,9 +66,14 @@ public record AuditEntryDto(
 /// </summary>
 public record ApprovalActor(Guid? UserId, string Email, string Role, bool CanDecideHighRisk = false);
 
-public enum ApprovalDecisionOutcome { Ok, NotFound, AlreadyDecided, ReasonRequired, RequiresAdmin }
+/// <summary>
+/// <c>CreatorCannotDecide</c>: the person who proposed the item can't approve it. <c>NotAllowed</c>: approving needs a right of the
+/// target module the decider lacks. <c>CannotApply</c>: the target module refused the change (nothing was applied).
+/// </summary>
+public enum ApprovalDecisionOutcome { Ok, NotFound, AlreadyDecided, ReasonRequired, RequiresAdmin, CreatorCannotDecide, NotAllowed, CannotApply }
 
-public record ApprovalDecisionResult(ApprovalDecisionOutcome Outcome, ApprovalDto? Approval);
+/// <param name="Code">A stable error code for the refusals above (null otherwise).</param>
+public record ApprovalDecisionResult(ApprovalDecisionOutcome Outcome, ApprovalDto? Approval, string? Code = null, string? Message = null);
 
 /// <summary>Wire names for <see cref="Stage"/>, matching the frontend's snake_case Stage union.</summary>
 public static class StageNames

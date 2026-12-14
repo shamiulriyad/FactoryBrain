@@ -2746,6 +2746,696 @@ namespace BunonBrain.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiAction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedByEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("DecidedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("TargetId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("TargetModule")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "FactoryId", "CreatedByUserId", "CreatedAt" }, "IX_excel_ai_actions_factory_user_created");
+
+                    b.HasIndex(new[] { "FactoryId", "CreatedByUserId", "IdempotencyKey" }, "IX_excel_ai_actions_idempotency")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "RunId" }, "IX_excel_ai_actions_run");
+
+                    b.ToTable("excel_ai_actions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_actions_payload", "jsonb_typeof(\"PayloadJson\") = 'object'");
+
+                            t.HasCheckConstraint("CK_excel_ai_actions_status", "\"Status\" IN ('DONE','PENDING_APPROVAL','APPROVED','REJECTED','FAILED')");
+
+                            t.HasCheckConstraint("CK_excel_ai_actions_type", "\"Type\" IN ('EXPORT','SIMULATE','APPLY_DRAFT')");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiDataset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DataKey")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FileHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("MappingJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProfileJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("RejectCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SheetsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SnapshotJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("StorageKey")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "ExpiresAt" }, "IX_excel_ai_datasets_expires")
+                        .HasFilter("\"DeletedAt\" IS NULL");
+
+                    b.HasIndex(new[] { "FactoryId", "OwnerUserId", "CreatedAt" }, "IX_excel_ai_datasets_factory_owner_created");
+
+                    b.HasIndex(new[] { "SessionId" }, "IX_excel_ai_datasets_session");
+
+                    b.ToTable("excel_ai_datasets", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_datasets_deleted", "\"Status\" <> 'DELETED' OR (\"StorageKey\" IS NULL AND \"DataKey\" IS NULL AND \"DeletedAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_excel_ai_datasets_mapping", "jsonb_typeof(\"MappingJson\") = 'object'");
+
+                            t.HasCheckConstraint("CK_excel_ai_datasets_origin", "\"Origin\" IN ('EXTERNAL','INTERNAL_SNAPSHOT')");
+
+                            t.HasCheckConstraint("CK_excel_ai_datasets_profile", "jsonb_typeof(\"ProfileJson\") = 'object'");
+
+                            t.HasCheckConstraint("CK_excel_ai_datasets_sheets", "jsonb_typeof(\"SheetsJson\") = 'array'");
+
+                            t.HasCheckConstraint("CK_excel_ai_datasets_size", "\"SizeBytes\" >= 0");
+
+                            t.HasCheckConstraint("CK_excel_ai_datasets_snapshot", "(\"Origin\" = 'INTERNAL_SNAPSHOT' AND ((\"SnapshotJson\" IS NOT NULL AND jsonb_typeof(\"SnapshotJson\") = 'object') OR \"Status\" = 'DELETED')) OR (\"Origin\" = 'EXTERNAL' AND \"SnapshotJson\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_excel_ai_datasets_status", "\"Status\" IN ('AWAITING_UPLOAD','PARSING','MAPPING_NEEDED','READY','REJECTED','DELETED')");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BlockJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserResponse")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "FactoryId", "CreatedAt" }, "IX_excel_ai_decisions_factory_created");
+
+                    b.HasIndex(new[] { "RunId" }, "IX_excel_ai_decisions_run");
+
+                    b.ToTable("excel_ai_decisions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_decisions_rating", "\"Rating\" IS NULL OR \"Rating\" IN (-1, 1)");
+
+                            t.HasCheckConstraint("CK_excel_ai_decisions_response", "\"UserResponse\" IS NULL OR \"UserResponse\" IN ('ACCEPTED','MODIFIED','REJECTED')");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "FactoryId" }, "IX_excel_ai_messages_factory");
+
+                    b.HasIndex(new[] { "RunId" }, "IX_excel_ai_messages_run");
+
+                    b.HasIndex(new[] { "SessionId", "CreatedAt" }, "IX_excel_ai_messages_session_created");
+
+                    b.ToTable("excel_ai_messages", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_messages_content", "jsonb_typeof(\"ContentJson\") = 'object'");
+
+                            t.HasCheckConstraint("CK_excel_ai_messages_role", "\"Role\" IN ('USER','ASSISTANT')");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiRuleset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ApprovedByEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChangeNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("ParamsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "FactoryId", "Name", "Version" }, "IX_excel_ai_rulesets_factory_name_version")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "FactoryId", "Name" }, "IX_excel_ai_rulesets_one_active")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'ACTIVE'");
+
+                    b.ToTable("excel_ai_rulesets", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_rulesets_params", "jsonb_typeof(\"ParamsJson\") = 'object'");
+
+                            t.HasCheckConstraint("CK_excel_ai_rulesets_separate_approver", "\"ApprovedByUserId\" IS NULL OR \"ApprovedByUserId\" <> \"CreatedByUserId\"");
+
+                            t.HasCheckConstraint("CK_excel_ai_rulesets_status", "\"Status\" IN ('PENDING_APPROVAL','ACTIVE','RETIRED','REJECTED')");
+
+                            t.HasCheckConstraint("CK_excel_ai_rulesets_version", "\"Version\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("InputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ModelName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("ModelProvider")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int?>("OutputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("RulesetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("RulesetVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<int>("StepCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RulesetId");
+
+                    b.HasIndex(new[] { "FactoryId", "UserId", "StartedAt" }, "IX_excel_ai_runs_factory_user_started");
+
+                    b.HasIndex(new[] { "Status" }, "IX_excel_ai_runs_open")
+                        .HasFilter("\"Status\" IN ('QUEUED','RUNNING')");
+
+                    b.HasIndex(new[] { "SessionId" }, "IX_excel_ai_runs_session");
+
+                    b.ToTable("excel_ai_runs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_runs_status", "\"Status\" IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED')");
+
+                            t.HasCheckConstraint("CK_excel_ai_runs_steps", "\"StepCount\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiRunStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Idx")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("InputRedactedJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("OutputJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<string>("ToolName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "RunId", "Idx" }, "IX_excel_ai_run_steps_run_idx")
+                        .IsUnique();
+
+                    b.ToTable("excel_ai_run_steps", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_run_steps_idx", "\"Idx\" >= 0");
+
+                            t.HasCheckConstraint("CK_excel_ai_run_steps_input", "jsonb_typeof(\"InputRedactedJson\") = 'object'");
+
+                            t.HasCheckConstraint("CK_excel_ai_run_steps_status", "\"Status\" IN ('OK','ERROR','DENIED')");
+
+                            t.HasCheckConstraint("CK_excel_ai_run_steps_type", "\"Type\" IN ('PLAN','TOOL','VALIDATE','ANSWER','CLARIFY','ERROR')");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeletedByEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("LastActiveAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("UserEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "FactoryId", "LastActiveAt" }, "IX_excel_ai_sessions_factory_last_active");
+
+                    b.HasIndex(new[] { "FactoryId", "UserId", "CreatedAt" }, "IX_excel_ai_sessions_factory_user_created");
+
+                    b.ToTable("excel_ai_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_sessions_status", "\"Status\" IN ('ACTIVE','DELETED')");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiSettingsRecord", b =>
+                {
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DailyTokenBudget")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DailyUploadsPerUser")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DisabledRolesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("MaxColumns")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaxFileMb")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaxFilesPerSession")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaxRows")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaxSheets")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaxSteps")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaxToolCalls")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RetentionDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SupervisorMaxFileMb")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedByEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<bool>("ViewerEphemeralUpload")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("FactoryId");
+
+                    b.ToTable("excel_ai_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_settings_positive", "\"MaxFileMb\" > 0 AND \"SupervisorMaxFileMb\" > 0 AND \"MaxSheets\" > 0 AND \"MaxRows\" > 0 AND \"MaxColumns\" > 0 AND \"MaxFilesPerSession\" > 0 AND \"DailyUploadsPerUser\" > 0 AND \"RetentionDays\" > 0 AND \"MaxSteps\" > 0 AND \"MaxToolCalls\" > 0 AND \"DailyTokenBudget\" > 0");
+
+                            t.HasCheckConstraint("CK_excel_ai_settings_roles", "jsonb_typeof(\"DisabledRolesJson\") = 'array'");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastRunAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("OwnerEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ScheduleJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "FactoryId", "OwnerUserId", "CreatedAt" }, "IX_excel_ai_templates_factory_owner_created");
+
+                    b.ToTable("excel_ai_templates", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_excel_ai_templates_definition", "jsonb_typeof(\"DefinitionJson\") = 'object'");
+
+                            t.HasCheckConstraint("CK_excel_ai_templates_schedule", "\"ScheduleJson\" IS NULL OR jsonb_typeof(\"ScheduleJson\") = 'object'");
+                        });
+                });
+
             modelBuilder.Entity("BunonBrain.Domain.Entities.Factory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12142,6 +12832,130 @@ namespace BunonBrain.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("WorkerId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiAction", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BunonBrain.Domain.Entities.ExcelAiRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiDataset", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BunonBrain.Domain.Entities.ExcelAiSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiDecision", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BunonBrain.Domain.Entities.ExcelAiRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiMessage", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BunonBrain.Domain.Entities.ExcelAiSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiRuleset", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiRun", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BunonBrain.Domain.Entities.ExcelAiRuleset", null)
+                        .WithMany()
+                        .HasForeignKey("RulesetId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("BunonBrain.Domain.Entities.ExcelAiSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiRunStep", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.ExcelAiRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiSession", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiSettingsRecord", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithOne()
+                        .HasForeignKey("BunonBrain.Domain.Entities.ExcelAiSettingsRecord", "FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ExcelAiTemplate", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BunonBrain.Domain.Entities.FactoryDocument", b =>

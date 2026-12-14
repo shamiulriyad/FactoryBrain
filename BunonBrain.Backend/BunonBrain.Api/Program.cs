@@ -912,6 +912,49 @@ builder.Services.AddScoped<IInboxService, BunonBrain.Infrastructure.Inbox.InboxS
 if (!builder.Environment.IsEnvironment("Testing") && inboxOptions.PollingEnabled)
     builder.Services.AddHostedService<BunonBrain.Infrastructure.Inbox.InboxPollingWorker>();
 
+// ─── Excel AI Analysis ─────────────────────────────────────────────────────
+// Chat assistant over the factory's own data and uploaded Excel/CSV sheets.
+// EXCEL_AI_ENABLED switches it (unset: on in Development/Testing, off
+// elsewhere). It reads as the signed-in user and never writes factory data.
+// See docs/excel-ai/.
+var excelAiOptions = BunonBrain.Application.ExcelAi.ExcelAiOptions.FromEnvironment(Environment.GetEnvironmentVariable, builder.Environment.EnvironmentName);
+builder.Services.AddSingleton(excelAiOptions);
+builder.Services.AddSingleton<IExcelAiModelStatus, BunonBrain.Infrastructure.ExcelAi.DocumentAiModelStatus>();
+builder.Services.AddScoped<IExcelAiService, BunonBrain.Infrastructure.ExcelAi.ExcelAiService>();
+builder.Services.AddScoped<IExcelAiCatalogService, BunonBrain.Infrastructure.ExcelAi.ExcelAiCatalogService>();
+// Uploaded sheets: a private Supabase Storage bucket (EXCEL_AI_BUCKET, default excel-ai) with signed
+// browser uploads when Supabase Storage is configured, else the API's disk (EXCEL_AI_STORAGE_PATH).
+var excelAiStorage = BunonBrain.Infrastructure.ExcelAi.Upload.ExcelAiStorageOptions.FromEnvironment(
+    Environment.GetEnvironmentVariable, builder.Environment.ContentRootPath);
+if (excelAiStorage.Problem is not null) Console.WriteLine($"[startup] Excel AI storage: {excelAiStorage.Problem}.");
+builder.Services.AddSingleton(excelAiStorage);
+if (supabaseStorage.Enabled)
+    builder.Services.AddSingleton<BunonBrain.Infrastructure.ExcelAi.Upload.IExcelAiFileStore, BunonBrain.Infrastructure.ExcelAi.Upload.SupabaseExcelAiFileStore>();
+else
+    builder.Services.AddSingleton<BunonBrain.Infrastructure.ExcelAi.Upload.IExcelAiFileStore, BunonBrain.Infrastructure.ExcelAi.Upload.LocalExcelAiFileStore>();
+// No malware scanner ships with the server (datasets say so); a deployment can register one here.
+builder.Services.AddSingleton<IExcelAiFileScanner, BunonBrain.Infrastructure.ExcelAi.Upload.NoExcelAiFileScanner>();
+builder.Services.AddScoped<IExcelAiUploadService, BunonBrain.Infrastructure.ExcelAi.Upload.ExcelAiUploadService>();
+if (!builder.Environment.IsEnvironment("Testing"))
+    builder.Services.AddHostedService<BunonBrain.Infrastructure.ExcelAi.Upload.ExcelAiRetentionWorker>();
+// The assistant: runs execute in a background worker as the person who asked (bounded queue, a few at a time);
+// the model is the provider in Settings → AI through the existing DocumentAiClient (purpose excel_ai).
+builder.Services.AddSingleton<IExcelAiModel, BunonBrain.Infrastructure.ExcelAi.Runtime.DocumentAiExcelModel>();
+builder.Services.AddSingleton<BunonBrain.Infrastructure.ExcelAi.Runtime.ExcelAiRunQueue>();
+builder.Services.AddSingleton<BunonBrain.Infrastructure.ExcelAi.Runtime.ExcelAiRunRegistry>();
+builder.Services.AddSingleton(new BunonBrain.Infrastructure.ExcelAi.Runtime.ExcelAiModelBreaker());
+builder.Services.AddScoped<BunonBrain.Infrastructure.ExcelAi.Runtime.ExcelAiAgentRuntime>();
+builder.Services.AddScoped<IExcelAiRunService, BunonBrain.Infrastructure.ExcelAi.Runtime.ExcelAiRunService>();
+// Actions (E7): export, proposals for approval (decided through the Approvals queue, D-3), ruleset versions, templates.
+builder.Services.AddScoped<BunonBrain.Infrastructure.ExcelAi.Actions.ExcelAiActionService>();
+builder.Services.AddScoped<IExcelAiActionService>(sp => sp.GetRequiredService<BunonBrain.Infrastructure.ExcelAi.Actions.ExcelAiActionService>());
+builder.Services.AddScoped<IExcelAiProposalDecider>(sp => sp.GetRequiredService<BunonBrain.Infrastructure.ExcelAi.Actions.ExcelAiActionService>());
+builder.Services.AddScoped<IExcelAiRulesetService, BunonBrain.Infrastructure.ExcelAi.Actions.ExcelAiRulesetService>();
+builder.Services.AddScoped<IExcelAiTemplateService, BunonBrain.Infrastructure.ExcelAi.Actions.ExcelAiTemplateService>();
+builder.Services.AddScoped<IExcelAiMetricsService, BunonBrain.Infrastructure.ExcelAi.ExcelAiMetricsService>();
+if (!builder.Environment.IsEnvironment("Testing"))
+    builder.Services.AddHostedService<BunonBrain.Infrastructure.ExcelAi.Runtime.ExcelAiRunWorker>();
+
 // ─── Medical & worker healthcare ───────────────────────────────────────────
 // Clinical records are health-private: only the medical roles hold those
 // permissions (administrators don't inherit them). Files go to their own

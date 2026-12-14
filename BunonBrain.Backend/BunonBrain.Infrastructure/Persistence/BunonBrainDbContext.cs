@@ -140,6 +140,18 @@ public class BunonBrainDbContext : DbContext
     public DbSet<InboxMailbox>           InboxMailboxes          => Set<InboxMailbox>();
     public DbSet<InboxMessage>           InboxMessages           => Set<InboxMessage>();
     public DbSet<InboxAttachment>        InboxAttachments        => Set<InboxAttachment>();
+
+    // Excel AI Analysis.
+    public DbSet<ExcelAiSession>         ExcelAiSessions         => Set<ExcelAiSession>();
+    public DbSet<ExcelAiMessage>         ExcelAiMessages         => Set<ExcelAiMessage>();
+    public DbSet<ExcelAiDataset>         ExcelAiDatasets         => Set<ExcelAiDataset>();
+    public DbSet<ExcelAiRun>             ExcelAiRuns             => Set<ExcelAiRun>();
+    public DbSet<ExcelAiRunStep>         ExcelAiRunSteps         => Set<ExcelAiRunStep>();
+    public DbSet<ExcelAiDecision>        ExcelAiDecisions        => Set<ExcelAiDecision>();
+    public DbSet<ExcelAiAction>          ExcelAiActions          => Set<ExcelAiAction>();
+    public DbSet<ExcelAiRuleset>         ExcelAiRulesets         => Set<ExcelAiRuleset>();
+    public DbSet<ExcelAiTemplate>        ExcelAiTemplates        => Set<ExcelAiTemplate>();
+    public DbSet<ExcelAiSettingsRecord>  ExcelAiSettings         => Set<ExcelAiSettingsRecord>();
     public DbSet<FactoryDocumentVersion> FactoryDocumentVersions => Set<FactoryDocumentVersion>();
     public DbSet<FactoryDocumentFile>    FactoryDocumentFiles    => Set<FactoryDocumentFile>();
     public DbSet<FactoryDocumentEvent>   FactoryDocumentEvents   => Set<FactoryDocumentEvent>();

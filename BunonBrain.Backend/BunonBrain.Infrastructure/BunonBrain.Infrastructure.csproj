@@ -38,6 +38,8 @@
     <!-- MQTT client for the IoT bridge (machine telemetry, counters, device status). -->
     <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
+    <!-- Excel AI: read .xlsx (cached values only, formulas never evaluated) and write exports. Microsoft, MIT, managed only. -->
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <!-- Document PDF exports with complex-script shaping (Bangla): Skia's PDF backend
          + HarfBuzz, both MIT. Linux native assets for the container image. -->
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
@@ -76,6 +78,7 @@
     <!-- Noto Sans + Noto Sans Bengali (SIL Open Font License 1.1, see Documents/Fonts/OFL.txt), embedded so
          PDF exports look the same on every host (the runtime image has no system fonts). -->
     <EmbeddedResource Include="Documents\Fonts\*.ttf" LogicalName="BunonBrain.Fonts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="ExcelAi\Runtime\Prompts\*.txt" LogicalName="BunonBrain.ExcelAi.Prompts.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

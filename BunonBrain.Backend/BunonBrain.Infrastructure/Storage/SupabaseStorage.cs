@@ -132,6 +132,38 @@ public sealed class SupabaseBucket
         }
     }
 
+    /// <summary>
+    /// A signed URL the browser can PUT one object to, at exactly <paramref name="path"/>, without any
+    /// key (Supabase Storage keeps it valid for two hours). Creates the bucket first if it is missing.
+    /// The secret key stays here; the URL carries only a token for that one path.
+    /// </summary>
+    public async Task<Uri> CreateSignedUploadUrlAsync(string path, CancellationToken ct)
+    {
+        var escaped = string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
+        for (var attempt = 0; ; attempt++)
+        {
+            using var req = Request(HttpMethod.Post, new Uri(_opts.Url!, $"storage/v1/object/upload/sign/{Uri.EscapeDataString(_bucket)}/{escaped}"));
+            req.Content = JsonContent.Create(new { });
+            using var res = await Client().SendAsync(req, ct);
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<SignedUrlBody>(ct);
+                var rel = body?.Url;
+                if (rel is null || !rel.StartsWith("/object/upload/sign/", StringComparison.Ordinal) || !rel.Contains("token=", StringComparison.Ordinal))
+                    throw new SupabaseStorageException("Supabase Storage returned an unexpected signed upload URL.");
+                return new Uri(_opts.Url!, "storage/v1" + rel);
+            }
+            if (attempt == 0 && Volatile.Read(ref _bucketReady) == 0 && await IsMissingAsync(res, "bucket", ct))
+            {
+                await EnsureBucketAsync(ct);
+                continue;
+            }
+            throw new SupabaseStorageException($"Supabase Storage could not sign an upload ({(int)res.StatusCode}).");
+        }
+    }
+
+    private sealed record SignedUrlBody([property: System.Text.Json.Serialization.JsonPropertyName("url")] string? Url);
+
     /// <summary>The object's bytes, or null when it doesn't exist.</summary>
     public async Task<byte[]?> DownloadAsync(string path, CancellationToken ct)
     {

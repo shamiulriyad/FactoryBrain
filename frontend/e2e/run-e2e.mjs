@@ -97,6 +97,73 @@ const QC_DETECTOR_KEY = randomBytes(18).toString("base64url");
 const PYRAG_COLLECTION = "e2e_kb";
 const PYRAG_KEY = randomBytes(18).toString("base64url");
 
+// Excel AI (phase E6): the assistant's system prompt names the agent. The fake
+// plays a scripted agent keyed on markers in the question: tool calls first, then
+// an answer whose figures all come from those tool results (the server checks).
+const EXCEL_AI_MARKER = "Excel Analytics & Allocation Agent";
+function excelAiReply(raw) {
+  let messages;
+  try { messages = JSON.parse(raw).messages; } catch { return null; }
+  if (!Array.isArray(messages) || !String(messages[0]?.content ?? "").includes(EXCEL_AI_MARKER)) return null;
+  let envelope = {};
+  try { envelope = JSON.parse(messages[1]?.content ?? "{}"); } catch { envelope = {}; }
+  const ask = String(envelope.request ?? "");
+  const results = (envelope.data?.toolResults ?? []).length;
+  const calls = (...toolCalls) => JSON.stringify({ toolCalls });
+  const answer = (blocks, language = "en") => JSON.stringify({ answer: { language, blocks } });
+  const day = (k) => new Date(Date.now() + k * 864e5).toISOString().slice(0, 10);
+  if (ask.includes("E2E-ALLOC")) {
+    // Golden test GT-1 with the person's own numbers.
+    if (results === 0) return calls({ tool: "propose_allocation", args: {
+      smv: 12, quantity: 3000, label: "E2E order",
+      given: { workingDays: 5, minutesPerDay: 480, lines: [
+        { name: "Line A", operators: 40, efficiencyPct: 60, committed: 2000 },
+        { name: "Line B", operators: 36, efficiencyPct: 55, committed: 3960 },
+      ] },
+    } });
+    return answer([
+      { type: "summary", text: "Line A can take 2320 more pieces; 680 stay unallocated at the 90% cap.", confidence: "high" },
+      { type: "table", from: "t1", title: "Allocation proposal" },
+      { type: "chart", from: "t1", kind: "bar", title: "Pieces by line", x: "line", y: ["committed", "added"] },
+    ]);
+  }
+  // E2E-PLAN style=<code> lines=<line>|<line>: a proposal on the factory's own lines (the spec seeds them).
+  const plan = /E2E-PLAN style=(\S+) lines=([^:]+):/.exec(ask);
+  if (plan) {
+    if (results === 0) return calls({ tool: "propose_allocation", args: { from: day(1), to: day(5), style: plan[1], lines: plan[2].split("|").map((x) => x.trim()), quantity: 3000 } });
+    return answer([
+      { type: "summary", text: "Here is where the pieces fit on your lines.", confidence: "high" },
+      { type: "table", from: "t1", title: "Allocation proposal" },
+      { type: "chart", from: "t1", kind: "bar", title: "Pieces added by line", x: "line", y: ["added"] },
+    ]);
+  }
+  // E2E-SCOPE line=<name>: a capacity question about one line (the spec asks for a line outside the person's scope).
+  const scope = /E2E-SCOPE line=([^:]+):/.exec(ask);
+  if (scope) {
+    if (results === 0) return calls({ tool: "compute_capacity", args: { from: day(1), to: day(5), smv: 12, lines: [scope[1].trim()] } });
+    return answer([{ type: "summary", text: "That line is not in your scope, so I can't read its capacity.", confidence: "high" }]);
+  }
+  // E2E-RECON: the first two attached files compared by PO number and quantity.
+  if (ask.includes("E2E-RECON")) {
+    const files = envelope.data?.attachedFiles ?? [];
+    if (results === 0 && files.length >= 2) return calls({ tool: "reconcile", args: {
+      a: { dataset: files[0].dataset, sheet: "CSV" }, b: { dataset: files[1].dataset, sheet: "CSV" }, keys: ["po_number"], compare: [{ a: "quantity" }],
+    } });
+    return answer([
+      { type: "summary", text: "Here is how the supplier's deliveries compare with what was received.", confidence: "high" },
+      { type: "table", from: "t1", title: "Supplier deliveries vs goods received" },
+    ]);
+  }
+  if (ask.includes("E2E-LINE3")) {
+    if (results === 0) return calls({ tool: "compute_capacity", args: { from: day(1), to: day(5), smv: 12, lines: ["Line 3"] } });
+    return answer([{ type: "summary", text: "Line 3 is not in your scope, so I can't read its capacity.", confidence: "high" }]);
+  }
+  if (/[\u0980-\u09FF]/.test(ask)) {
+    return answer([{ type: "summary", text: "আপনার প্রশ্নটি দেখা হয়েছে। বিস্তারিত হিসাবের জন্য একটি ফাইল যোগ করুন বা লাইনের নাম বলুন।", confidence: "medium" }], "bn");
+  }
+  return answer([{ type: "summary", text: "E2E Excel AI answer.", confidence: "medium" }]);
+}
+
 function startFakeLlm(mailbox) {
   // lastModel / lastKeySha256 let a test prove which settings Ask used,
   // without the harness ever echoing a key.
@@ -127,6 +194,11 @@ function startFakeLlm(mailbox) {
           return res.end(JSON.stringify({ error: { type: "server_error", code: "e2e_forced" } }));
         }
         res.setHeader("Content-Type", "application/json");
+        const excel = excelAiReply(body);
+        if (excel !== null) {
+          stats.excelAi = (stats.excelAi ?? 0) + 1;
+          return res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: excel } }], usage: { prompt_tokens: 120, completion_tokens: 40 } }));
+        }
         const content = JSON.stringify({ finding: FAKE_LLM_FINDING, findingBn: "E2E লাইভ উত্তর" });
         return res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }] }));
       }
@@ -276,6 +348,7 @@ async function main() {
       NEXT_PUBLIC_API_URL: apiUrl,
       DOTNET_API_URL: apiUrl,
       NEXT_TELEMETRY_DISABLED: "1",
+      NEXT_PUBLIC_EXCEL_AI_ENABLED: "true",
       // Separate build output: never touches frontend/.next (a developer's
       // running `next start` may be serving it).
       NEXT_DIST_DIR: "e2e/.artifacts/next",
@@ -326,6 +399,8 @@ async function main() {
       // Created through the API by the Super Admin below (POST /api/users).
       supervisor: { email: "supervisor@e2e.test", password: secret(18) },
       manager:    { email: "manager@e2e.test",    password: secret(18) },
+      mviewer:    { email: "mviewer@e2e.test",    password: secret(18) },
+      planner:    { email: "planner@e2e.test",    password: secret(18) },
     };
     const apiEnv = {
       ...cleanEnv(),
@@ -342,6 +417,8 @@ async function main() {
       LLM_BASE_URL: llmUrl,                     // the only model endpoint, if Settings enables one
       AI_SETTINGS_ENCRYPTION_KEY: randomBytes(32).toString("base64"), // test-only; saved API keys are encrypted with it
       SIMULATOR_ENABLED: "false",
+      EXCEL_AI_ENABLED: "true",
+      EXCEL_AI_STORAGE_PATH: path.join(artifacts, "excel-ai"),
       LOGIN_RATE_LIMIT_PER_MINUTE: "200",       // every browser login comes from 127.0.0.1
       CORS_ORIGINS: webUrl,
       SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_ENABLE_SSL: "false",
@@ -393,10 +470,12 @@ async function main() {
     log("audit_log TRUNCATE rejected by the database: ok");
     // RBAC: the eight system roles and their permissions are seeded from the catalog.
     const rbac = await psql(`select (select count(*) from roles where "IsSystem"), (select count(*) from permissions), (select count(*) from factories where "Code" = 'MAIN')`);
-    if (!migrations.some((m) => m.endsWith("_AddAccessControl")) || !rbac.startsWith("8|") || !rbac.endsWith("|1")) {
+    // The system roles come from the catalog (AccessCatalog.Roles): at least the eight original ones.
+    const [systemRoles, permissionCount, mainFactory] = rbac.split("|").map(Number);
+    if (!migrations.some((m) => m.endsWith("_AddAccessControl")) || !(systemRoles >= 8) || !(permissionCount > 0) || mainFactory !== 1) {
       throw new Error(`Access-control migration / catalog not as expected (${rbac})`);
     }
-    log(`access control: 8 system roles, ${rbac.split("|")[1]} permissions, default factory: ok`);
+    log(`access control: ${systemRoles} system roles, ${permissionCount} permissions, default factory: ok`);
 
     // --- 5. Scenario data -------------------------------------------------
     const token = async (who) => {
@@ -434,7 +513,9 @@ async function main() {
     };
     await createPersona("supervisor", ["ProductionSupervisor"]);
     await createPersona("manager", ["FactoryManager"]);
-    log("personas: admin=Super Admin, operator=Factory Manager+Production Supervisor, viewer=Monitoring Operator, supervisor, manager");
+    await createPersona("mviewer", ["ManagementViewer"]);
+    await createPersona("planner", ["PlanningOfficer"]);
+    log("personas: admin=Super Admin, operator=Factory Manager+Production Supervisor, viewer=Monitoring Operator, supervisor, manager, mviewer=Management Viewer, planner=IE/Planning Officer");
     const runAgent = async (agentId) => {
       const res = await fetch(`${apiUrl}/api/agents/${agentId}/run`, {
         method: "POST", headers: { Authorization: `Bearer ${opToken}`, "Content-Type": "application/json" }, body: "{}",
@@ -478,7 +559,9 @@ async function main() {
 
     // --- 8. Playwright ---------------------------------------------------
     const pwCli = path.join(frontend, "node_modules", "@playwright", "test", "cli.js");
-    const pwCode = await runStep("playwright", process.execPath, [pwCli, "test", "-c", path.join(here, "playwright.config.ts")], {
+    // E2E_ONLY=<file filter> runs only the matching spec files (e.g. E2E_ONLY=excel-ai).
+    const only = process.env.E2E_ONLY ? [process.env.E2E_ONLY] : [];
+    const pwCode = await runStep("playwright", process.execPath, [pwCli, "test", "-c", path.join(here, "playwright.config.ts"), ...only], {
       cwd: frontend,
       env: {
         ...cleanEnv(),
@@ -489,6 +572,8 @@ async function main() {
         E2E_VIEWER_EMAIL: users.viewer.email, E2E_VIEWER_PASSWORD: users.viewer.password,
         E2E_SUPERVISOR_EMAIL: users.supervisor.email, E2E_SUPERVISOR_PASSWORD: users.supervisor.password,
         E2E_MANAGER_EMAIL: users.manager.email, E2E_MANAGER_PASSWORD: users.manager.password,
+        E2E_MVIEWER_EMAIL: users.mviewer.email, E2E_MVIEWER_PASSWORD: users.mviewer.password,
+        E2E_PLANNER_EMAIL: users.planner.email, E2E_PLANNER_PASSWORD: users.planner.password,
         E2E_APPROVE_ID: approveId, E2E_REJECT_ID: rejectId, E2E_HIGH_RISK_ID: highId,
         E2E_FAKE_LLM_FINDING: FAKE_LLM_FINDING, E2E_FORCE_LLM_FAILURE: FORCE_LLM_FAILURE,
         E2E_FAKE_QC_MODEL: FAKE_QC_MODEL,
@@ -512,7 +597,7 @@ async function main() {
  * the test processes. Only what this script sets explicitly is passed on.
  */
 function cleanEnv() {
-  const drop = /^(SMTP_|PUBLIC_APP_URL|ALLOW_SELF_REGISTRATION|AI_SETTINGS_|BUNONBRAIN_|DOTNET_CONNECTION|ConnectionStrings__|LLM_|RAG_|PYRAG_|GOOGLE_|OPENAI|ANTHROPIC|GEMINI|SEED_|JWT_|ADMIN_API_TOKEN|NEXT_PUBLIC_|DOTNET_API_URL|BACKEND_URL|ASPNETCORE_|DOTNET_ENVIRONMENT|SIMULATOR_|CORS_|AUTH_COOKIE|FORWARDED_|TRUSTED_PROXIES|LOGIN_RATE|E2E_|HTTP_PROXY|HTTPS_PROXY|NO_PROXY|QC_|MERCH_)/i;
+  const drop = /^(SMTP_|PUBLIC_APP_URL|ALLOW_SELF_REGISTRATION|AI_SETTINGS_|BUNONBRAIN_|DOTNET_CONNECTION|ConnectionStrings__|LLM_|RAG_|PYRAG_|GOOGLE_|OPENAI|ANTHROPIC|GEMINI|SEED_|JWT_|ADMIN_API_TOKEN|NEXT_PUBLIC_|DOTNET_API_URL|BACKEND_URL|ASPNETCORE_|DOTNET_ENVIRONMENT|SIMULATOR_|CORS_|AUTH_COOKIE|FORWARDED_|TRUSTED_PROXIES|LOGIN_RATE|E2E_|HTTP_PROXY|HTTPS_PROXY|NO_PROXY|QC_|MERCH_|SUPABASE_|EXCEL_AI_)/i;
   return Object.fromEntries(Object.entries(process.env).filter(([k]) => !drop.test(k)));
 }
 

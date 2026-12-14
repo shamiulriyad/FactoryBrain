@@ -105,8 +105,15 @@ internal sealed class FactoryClock
     public TimeZoneInfo Zone { get; }
     public string ZoneId { get; }
     public IReadOnlyList<PlanShift> Shifts { get; }
+    /// <summary>The factory's holidays (factory_holidays) from <see cref="HolidayLookbackDays"/> ago on.</summary>
+    public IReadOnlyDictionary<DateOnly, string> Holidays { get; }
 
-    private FactoryClock(Guid factoryId, TimeZoneInfo zone, string zoneId, IReadOnlyList<PlanShift> shifts) { FactoryId = factoryId; Zone = zone; ZoneId = zoneId; Shifts = shifts; }
+    public const int HolidayLookbackDays = 400;
+
+    private FactoryClock(Guid factoryId, TimeZoneInfo zone, string zoneId, IReadOnlyList<PlanShift> shifts, IReadOnlyDictionary<DateOnly, string> holidays)
+    {
+        FactoryId = factoryId; Zone = zone; ZoneId = zoneId; Shifts = shifts; Holidays = holidays;
+    }
 
     public static async Task<FactoryClock> LoadAsync(BunonBrainDbContext db, Guid factoryId, CancellationToken ct)
     {
@@ -114,14 +121,26 @@ internal sealed class FactoryClock
         // Route every lookup through the attendance rules: the API runs with invariant globalization, where IANA ids don't resolve by themselves.
         var zone = AttendanceRules.ResolveTimeZone(tzId) ?? AttendanceRules.ResolveTimeZone(AttendanceRules.DefaultTimeZone) ?? TimeZoneInfo.Utc;
         var shifts = await db.Shifts.AsNoTracking().Include(s => s.Breaks).Where(s => s.FactoryId == factoryId && s.IsActive).OrderBy(s => s.StartLocal).ToListAsync(ct);
+        var since = AttendanceCalculator.LocalDate(DateTimeOffset.UtcNow, zone).AddDays(-HolidayLookbackDays);
+        var holidays = await db.FactoryHolidays.AsNoTracking().Where(h => h.FactoryId == factoryId && h.Date >= since)
+            .Select(h => new { h.Date, h.Name }).ToListAsync(ct);
         return new FactoryClock(factoryId, zone, tzId, shifts.Select(s => new PlanShift(s.Id, s.Code, s.Name, s.StartLocal, s.EndLocal, s.WorkingDays,
-            s.Breaks.Select(b => new ScheduleBreak(b.StartLocal, b.DurationMinutes)).ToList())).ToList());
+            s.Breaks.Select(b => new ScheduleBreak(b.StartLocal, b.DurationMinutes)).ToList())).ToList(),
+            holidays.GroupBy(h => h.Date).ToDictionary(g => g.Key, g => g.First().Name));
     }
 
     public DateOnly Today(DateTimeOffset now) => AttendanceCalculator.LocalDate(now, Zone);
 
     /// <summary>A day the factory produces: some active shift works that weekday.</summary>
     public bool IsWorkingDay(DateOnly d) => Shifts.Any(s => s.WorksOn(d.DayOfWeek));
+
+    public bool IsHoliday(DateOnly d) => Holidays.ContainsKey(d);
+
+    /// <summary>A day that counts for capacity: a shift works that weekday and it is not one of the factory's holidays.</summary>
+    public bool IsCapacityDay(DateOnly d) => IsWorkingDay(d) && !IsHoliday(d);
+
+    /// <summary>Productive minutes for capacity: none on a holiday, else <see cref="ProductiveMinutes"/>.</summary>
+    public double CapacityMinutes(DateOnly date) => IsHoliday(date) ? 0 : ProductiveMinutes(date);
 
     public PlanShift? Shift(Guid id) => Shifts.FirstOrDefault(s => s.Id == id);
 

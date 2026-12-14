@@ -31,7 +31,9 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { FileStack, Target, KeyRound, ShieldHalf, UserCircle2, UserCog, Building2, IdCard, Inbox, Globe, ArrowRightLeft, CalendarCheck, Cctv, ChartNoAxesCombined, Mail } from "lucide-react";
 import { Stethoscope, HeartPulse, Siren, Pill, Ambulance, CalendarClock, ClipboardList, Megaphone, HardHat, MessageSquareWarning, FileHeart, Settings2, Activity, Contact, Syringe } from "lucide-react";
+import { FileSpreadsheet } from "lucide-react";
 import { P } from "@/lib/access";
+import { EXCEL_AI_ENABLED } from "@/lib/excelAi";
 
 /** Which live count a badge shows. */
 export type BadgeSource = "alerts" | "approvals";
@@ -91,6 +93,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "inbox", labelKey: "nav.inbox", href: "/app/inbox", icon: Mail, perms: [P.InboxView, P.InboxManage], keywords: "email mail inbox imap buyer supplier bank attachment po pi lc bill message" },
       { id: "inventory", labelKey: "nav.inventory", href: "/app/inventory", icon: Box, perms: [P.InventoryView], keywords: "store stock fabric accessories trims warehouse inventory balance ledger grn issue reorder" },
       { id: "analytics", labelKey: "nav.analytics", href: "/app/analytics", icon: ChartNoAxesCombined, perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView], keywords: "analytics kpi dashboard overview production output trend line shift machine uptime downtime attendance workforce overtime ai activity insights bottleneck coverage" },
+      // Behind NEXT_PUBLIC_EXCEL_AI_ENABLED (and EXCEL_AI_ENABLED on the API).
+      ...(EXCEL_AI_ENABLED ? [{ id: "excel-ai", labelKey: "nav.excelAi", href: "/app/excel-ai", icon: FileSpreadsheet, perms: [P.ExcelAiView], keywords: "excel xlsx csv sheet spreadsheet upload analyse analysis allocate allocation capacity reconcile simulate what-if scenario chart pivot export ai assistant agent chat" } satisfies NavItem] : []),
       { id: "reports", labelKey: "nav.reports", href: "/app/analytics/reports", icon: BarChart3, perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView], keywords: "report export summary csv pdf daily weekly monthly" },
     ],
   },
@@ -187,7 +191,7 @@ type RoleMenu = { id: string; labelKey: string; items: string[] }[];
 const ROLE_MENUS: Record<string, RoleMenu> = {
   SuperAdmin: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "analytics", "reports", "approvals"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "analytics", "excel-ai", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "knowledge", "insights", "brain", "agents"] },
     { id: "admin", labelKey: "sidebar.admin", items: ["admin-users", "admin-roles", "admin-factories", "admin-website", "admin-inquiries"] },
@@ -196,7 +200,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   FactoryAdmin: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "inventory", "analytics", "reports", "approvals"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "inventory", "analytics", "excel-ai", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "workers", "attendance", "assignments"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "knowledge", "insights", "brain", "agents"] },
     { id: "admin", labelKey: "sidebar.admin", items: ["admin-users", "admin-roles", "admin-factories"] },
@@ -205,14 +209,14 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   FactoryManager: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "orders", "approvals", "analytics", "reports", "qc", "inventory"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "orders", "approvals", "analytics", "excel-ai", "reports", "qc", "inventory"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "assignments", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights", "brain"] },
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-occupational", "med-reports"] },
   ],
   ProductionSupervisor: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "alerts", "floor-board"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "qc"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "qc", "excel-ai"] },
     { id: "people", labelKey: "sidebar.people", items: ["assignments", "attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask"] },
     { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
@@ -225,7 +229,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   HrOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "workers", "attendance", "assignments"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "analytics", "reports"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "analytics", "excel-ai", "reports"] },
     { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
   ],
   DeviceAdmin: [
@@ -238,15 +242,15 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   Merchandiser: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "planning", "inventory"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "planning", "inventory", "excel-ai"] },
   ],
   StoreOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "excel-ai"] },
   ],
   QcOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "qc", "vision"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "qc", "vision", "excel-ai"] },
   ],
   ComplianceOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
@@ -256,21 +260,21 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   CommercialOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "excel-ai"] },
   ],
   Worker: [
     { id: "mine", labelKey: "sidebar.mine", items: ["me", "me-health", "account"] },
   ],
   ManagementViewer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board", "monitoring", "floor-map"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "orders", "qc", "inventory", "documents", "inbox", "analytics", "reports", "approvals"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "orders", "qc", "inventory", "documents", "inbox", "analytics", "excel-ai", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights"] },
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-occupational", "med-reports"] },
   ],
   AccountsOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "inventory", "orders", "reports"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "inventory", "orders", "excel-ai", "reports"] },
     { id: "people", labelKey: "sidebar.people", items: ["workers"] },
   ],
   SecurityOfficer: [
@@ -280,16 +284,16 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   MaintenanceOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "analytics"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "analytics", "excel-ai"] },
     { id: "system", labelKey: "sidebar.system", items: ["sensors"] },
   ],
   ProcurementOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "inventory", "planning"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "inventory", "planning", "excel-ai"] },
   ],
   PlanningOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "qc", "documents", "reports"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "qc", "documents", "excel-ai", "reports"] },
     { id: "people", labelKey: "sidebar.people", items: ["attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask"] },
   ],

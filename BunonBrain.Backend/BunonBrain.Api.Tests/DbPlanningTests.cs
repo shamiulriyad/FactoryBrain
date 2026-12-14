@@ -520,6 +520,28 @@ public sealed class DbPlanningTests
     }
 
     [DockerFact]
+    public async Task Capacity_skips_the_factorys_holidays()
+    {
+        // D-6(a): a factory holiday has no production time, even when a shift would work that weekday.
+        var r = await NewRig();
+        await Put($"/api/planning/lines/{r.Line1}/capacity-settings", r.Manager.Token, new { efficiencyPct = 60, plannedOperators = 20 });
+        var cap = $"/api/planning/capacity?lineId={r.Line1}&styleId={r.Style}&from={D(Today)}&to={D(Today.AddDays(1))}&quantity=1000";
+        Assert.Equal(3453.6, (await Get(cap, r.Manager.Token)).Body.GetProperty("result").GetProperty("capacityPieces").GetDouble(), 1);
+
+        await Rag.WithDb(Api, async db =>
+        {
+            db.FactoryHolidays.Add(new FactoryHoliday { FactoryId = r.Factory, Date = Tomorrow, Name = "Test holiday", Kind = "FACTORY", CreatedByEmail = "tests@tests.local" });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        var est = (await Get(cap, r.Manager.Token)).Body.GetProperty("result");
+        // 1 working day × 1439 productive minutes × 20 operators × 60 % ÷ 10 SMV = 1726.8
+        Assert.Equal(1726.8, est.GetProperty("capacityPieces").GetDouble(), 1);
+        Assert.Equal(1, est.GetProperty("workingDays").GetInt32());
+        Assert.Contains(est.GetProperty("assumptions").EnumerateArray(), a => S(a, "label") == "Holidays skipped" && S(a, "value")!.Contains("Test holiday"));
+    }
+
+    [DockerFact]
     public async Task Other_allocations_on_the_same_line_count_as_commitments()
     {
         var r = await NewRig();

@@ -69,8 +69,19 @@ public class ApprovalsController : ControllerBase
                 statusCode: StatusCodes.Status403Forbidden,
                 title: "Admin approval required",
                 detail: "High-risk approvals can only be decided by a Factory Admin or Super Admin (approvals.decide_high)."),
+            ApprovalDecisionOutcome.CreatorCannotDecide => Refused(StatusCodes.Status403Forbidden, "Proposer cannot approve", result),
+            ApprovalDecisionOutcome.NotAllowed => Refused(StatusCodes.Status403Forbidden, "Approval needs another right", result),
+            ApprovalDecisionOutcome.CannotApply => Refused(StatusCodes.Status409Conflict, "Could not apply", result),
             _ => StatusCode(StatusCodes.Status500InternalServerError),
         };
+    }
+
+    /// <summary>A refusal with its stable code (problem details extension <c>code</c>).</summary>
+    private ObjectResult Refused(int status, string title, ApprovalDecisionResult result)
+    {
+        var problem = new ProblemDetails { Status = status, Title = title, Detail = result.Message };
+        problem.Extensions["code"] = result.Code;
+        return new ObjectResult(problem) { StatusCode = status };
     }
 
     internal static ApprovalActor Actor(ClaimsPrincipal user)

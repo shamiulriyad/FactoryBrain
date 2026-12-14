@@ -464,6 +464,9 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
     /// <summary>Private file store of uploaded factory documents for this host (deleted on dispose).</summary>
     public string DocumentStoragePath { get; } = Path.Combine(Path.GetTempPath(), "bunonbrain-document-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>Per-host Excel AI upload store under the temp folder, removed with the host.</summary>
+    public string ExcelAiStoragePath { get; } = Path.Combine(Path.GetTempPath(), "bunonbrain-excel-ai-tests", Guid.NewGuid().ToString("N"));
+
     /// <summary>Per-host worker photo store under the temp folder, removed with the host.</summary>
     public string WorkerPhotoStoragePath { get; } = Path.Combine(Path.GetTempPath(), "bunonbrain-worker-photo-tests", Guid.NewGuid().ToString("N"));
 
@@ -486,6 +489,8 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
         try { if (Directory.Exists(DocumentStoragePath)) Directory.Delete(DocumentStoragePath, recursive: true); }
         catch (IOException) { /* best effort: temp folder */ }
         try { if (Directory.Exists(WorkerPhotoStoragePath)) Directory.Delete(WorkerPhotoStoragePath, recursive: true); }
+        catch (IOException) { /* best effort: temp folder */ }
+        try { if (Directory.Exists(ExcelAiStoragePath)) Directory.Delete(ExcelAiStoragePath, recursive: true); }
         catch (IOException) { /* best effort: temp folder */ }
     }
 
@@ -542,7 +547,29 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
         })
         .Fake(FakeLlmHost, "/v1/chat/completions", (_, body) => body.Contains(ForceLlmFailure)
             ? OutboundHttpGuard.Json("""{"error":{"type":"server_error","code":"test"}}""", HttpStatusCode.InternalServerError)
-            : OutboundHttpGuard.Json(FakeDocumentChat(body) ?? FakeChatResponse));
+            : OutboundHttpGuard.Json(FakeExcelAiChat(body) ?? FakeDocumentChat(body) ?? FakeChatResponse));
+
+    /// <summary>
+    /// Scripted replies of the Excel AI assistant's model: given the chat request body, the reply's
+    /// content (one JSON object as text). Null = not scripted. Every request is kept in <see cref="ExcelAiRequests"/>.
+    /// </summary>
+    public Func<string, string>? ExcelAiScript { get; set; }
+    public ConcurrentQueue<string> ExcelAiRequests { get; } = new();
+    /// <summary>Text of the Excel AI system prompt that tells its requests apart.</summary>
+    public const string ExcelAiMarker = "Excel Analytics & Allocation Agent";
+
+    private string? FakeExcelAiChat(string body)
+    {
+        if (ExcelAiScript is not { } script) return null;
+        // The body is JSON: "&" in the marker may be written escaped, so read the system message itself.
+        string? system = null;
+        try { system = System.Text.Json.Nodes.JsonNode.Parse(body)?["messages"]?[0]?["content"]?.GetValue<string>(); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { }
+        if (system is null || !system.Contains(ExcelAiMarker, StringComparison.Ordinal)) return null;
+        ExcelAiRequests.Enqueue(body);
+        var content = script(body);
+        return JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content } } }, usage = new { prompt_tokens = 100, completion_tokens = 40 } });
+    }
 
     /// <summary>Deterministic answers to the document engine's prompts (classification, summary, text draft); null for any other prompt.</summary>
     private static string? FakeDocumentChat(string body)
@@ -622,6 +649,8 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
             ["CAMERA_VIDEO_MAX_MB"]         = "1",
             ["CV_SERVICE_KEY"]              = CvServiceKey,
             ["CV_SERVICE_FACTORIES"]        = CvServiceFactory,
+            ["EXCEL_AI_ENABLED"]            = "true",
+            ["EXCEL_AI_STORAGE_PATH"]       = ExcelAiStoragePath,
         };
         foreach (var (k, v) in _overrides) env[k] = v;
         _environment = env;
@@ -654,8 +683,16 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<BunonBrain.Application.Abstractions.Interfaces.IEmailSender>(Mail);
             services.AddSingleton<IStartupFilter, TestClientIpStartupFilter>();
             TestEnvironment.RemoveBackgroundServices(services);
+            // Excel AI file storage that a test can take down (resilience tests): every call fails as an unreachable store would.
+            var store = services.Last(x => x.ServiceType == typeof(BunonBrain.Infrastructure.ExcelAi.Upload.IExcelAiFileStore));
+            services.Remove(store);
+            services.AddSingleton<BunonBrain.Infrastructure.ExcelAi.Upload.IExcelAiFileStore>(sp => new SwitchableExcelAiFileStore(
+                (BunonBrain.Infrastructure.ExcelAi.Upload.IExcelAiFileStore)ActivatorUtilities.CreateInstance(sp, store.ImplementationType!), () => ExcelAiStorageDown));
         });
     }
+
+    /// <summary>While true, Excel AI's file storage fails every call (IOException), as when the store is unreachable.</summary>
+    public bool ExcelAiStorageDown { get; set; }
 
     /// <summary>Client that does not store cookies; tests pass the refresh cookie explicitly.</summary>
     public HttpClient RawClient() => CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
@@ -739,3 +776,19 @@ public sealed class CapturingEmailSender : BunonBrain.Application.Abstractions.I
         }
     }
 }
+
+/// <summary>An Excel AI file store that fails every call while <c>down()</c> is true.</summary>
+public sealed class SwitchableExcelAiFileStore : BunonBrain.Infrastructure.ExcelAi.Upload.IExcelAiFileStore
+{
+    private readonly BunonBrain.Infrastructure.ExcelAi.Upload.IExcelAiFileStore _inner;
+    private readonly Func<bool> _down;
+    public SwitchableExcelAiFileStore(BunonBrain.Infrastructure.ExcelAi.Upload.IExcelAiFileStore inner, Func<bool> down) { _inner = inner; _down = down; }
+    private void Check() { if (_down()) throw new IOException("Test: storage is down."); }
+    public string Backend => _inner.Backend;
+    public bool DirectUpload => _inner.DirectUpload;
+    public Task<BunonBrain.Infrastructure.ExcelAi.Upload.ExcelAiSignedUpload> CreateUploadUrlAsync(string key, CancellationToken ct) { Check(); return _inner.CreateUploadUrlAsync(key, ct); }
+    public Task SaveAsync(string key, Stream content, long maxBytes, string contentType, CancellationToken ct) { Check(); return _inner.SaveAsync(key, content, maxBytes, contentType, ct); }
+    public Task<byte[]?> ReadAsync(string key, long maxBytes, CancellationToken ct) { Check(); return _inner.ReadAsync(key, maxBytes, ct); }
+    public Task DeleteAsync(string key, CancellationToken ct) { Check(); return _inner.DeleteAsync(key, ct); }
+}
+

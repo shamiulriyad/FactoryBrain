@@ -9,6 +9,7 @@
 import { create } from "zustand";
 import { apiJson, errorMessage, isApiError } from "@/lib/api";
 import type { InsightPublic, RiskTier } from "./types";
+import type { ExcelAiProposal } from "@/lib/excelAi";
 
 export type ApprovalStatus = "pending_approval" | "approved" | "rejected";
 export type ApprovalFilter = "pending" | "approved" | "rejected" | "all";
@@ -26,6 +27,8 @@ export type ServerApproval = {
   decidedByEmail: string | null;
   decisionReason: string | null;
   insight: InsightPublic | null;
+  /** An Excel AI allocation proposal: what approving it creates (approving creates it as the approver; its proposer can't approve). */
+  excelAi?: ExcelAiProposal | null;
 };
 
 type ApprovalList = { pendingCount: number; items: ServerApproval[] };

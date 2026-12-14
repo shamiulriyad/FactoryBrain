@@ -161,6 +161,9 @@ public sealed class RoleMatrixTests
             r => Assert.Equal(RoleScope.Factory, AccessCatalog.Role(r)!.Scope));
     }
 
+    /// <summary>Excel AI permissions that change no factory data: the session is the viewer's own workspace, exports are downloads, simulations write nothing.</summary>
+    private static readonly string[] ExcelAiReadOnly = { P.ExcelAiView, P.ExcelAiQueryInternal, P.ExcelAiRunAnalysis, P.ExcelAiSimulate, P.ExcelAiExport };
+
     [Fact]
     public void The_management_viewer_reads_every_module_and_changes_nothing()
     {
@@ -172,7 +175,10 @@ public sealed class RoleMatrixTests
         // Only reads: every permission is a view, the status board, a document category (read with documents.view) or notifications.
         Assert.All(perms, p => Assert.True(
             p.EndsWith(".view", StringComparison.Ordinal) || p.StartsWith("documents.cat.", StringComparison.Ordinal)
-            || p == P.DocumentsMonitor || p == P.WorkersDetailsView, $"{p} is not a read permission"));
+            || p == P.DocumentsMonitor || p == P.WorkersDetailsView || ExcelAiReadOnly.Contains(p), $"{p} is not a read permission"));
+        // Excel AI in read-only mode: it reads, analyses, simulates and exports, but never uploads, applies or schedules.
+        foreach (var write in new[] { P.ExcelAiUploadExternal, P.ExcelAiApplyDraft, P.ExcelAiScheduleReport, P.ExcelAiManageSettings, P.ExcelAiViewAllSessions })
+            Assert.DoesNotContain(write, perms);
         Assert.DoesNotContain(P.ApprovalsDecide, perms);
         Assert.DoesNotContain(P.DocumentsCreate, perms);
         // Personal worker details stay with HR.

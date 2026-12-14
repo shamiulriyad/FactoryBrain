@@ -28,6 +28,7 @@ import { Drawer } from "@/components/ui/Drawer";
 import { ConfirmDialog } from "@/components/ui/Modal";
 import { SkeletonRows } from "@/components/ui/Status";
 import { EvidenceBlock } from "@/components/evidence/EvidenceBlock";
+import { ProposalView } from "@/components/excel-ai/ExcelAiActions";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
 import type { RiskTier } from "@/services/types";
@@ -161,8 +162,10 @@ export default function ApprovalsPage() {
     if (a.status !== "pending_approval") return null;
     if (!mayDecide) return t("auth.forbidden") as string;
     if (a.riskTier === "high" && !admin) return "High-risk approvals need a Factory Admin.";
+    // An Excel AI proposal is decided by someone other than its proposer (separation of duties; the server enforces it too).
+    if (a.excelAi && user?.email && a.excelAi.createdByEmail.toLowerCase() === user.email.toLowerCase()) return t("excelAi.proposal.ownProposal") as string;
     return null;
-  }, [mayDecide, admin, t]);
+  }, [mayDecide, admin, t, user?.email]);
 
   const decide = useCallback(async (a: ServerApproval, decision: "approve" | "reject", note?: string) => {
     if (busyId) return; // one decision at a time; prevents double submits
@@ -600,6 +603,8 @@ function ApprovalDetail({ approval: a, admin }: { approval: ServerApproval; admi
       </section>
 
       {ins.evidence.length > 0 && <EvidenceBlock refs={ins.evidence} />}
+
+      {a.excelAi && <ProposalView proposal={a.excelAi} />}
 
       <section>
         <div className="flex items-center justify-between">

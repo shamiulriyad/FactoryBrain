@@ -23,10 +23,11 @@ public sealed class ApprovalService : IApprovalService
 
     private readonly BunonBrainDbContext _db;
     private readonly ILogger<ApprovalService> _log;
+    private readonly IExcelAiProposalDecider _excelAi;
 
-    public ApprovalService(BunonBrainDbContext db, ILogger<ApprovalService> log)
+    public ApprovalService(BunonBrainDbContext db, ILogger<ApprovalService> log, IExcelAiProposalDecider excelAi)
     {
-        _db = db; _log = log;
+        _db = db; _log = log; _excelAi = excelAi;
     }
 
     public static bool TryParseStatus(string? raw, out Stage? stage)
@@ -58,13 +59,18 @@ public sealed class ApprovalService : IApprovalService
             .ToDictionaryAsync(i => i.Id, ct);
 
         var pending = await scope.CountAsync(a => a.Stage == Stage.PendingApproval, ct);
+        // Excel AI allocation proposals carry what approving them creates (D-3).
+        var proposals = await _excelAi.ForApprovalsAsync(rows.Select(r => r.Id).ToList(), ct);
         return new ApprovalListResponse(pending,
-            rows.Select(r => ToDto(r, insights.GetValueOrDefault(r.InsightId))).ToList());
+            rows.Select(r => ToDto(r, insights.GetValueOrDefault(r.InsightId), proposals.GetValueOrDefault(r.Id))).ToList());
     }
 
     public async Task<ApprovalDecisionResult> DecideAsync(
         AccessContext caller, string id, bool approve, string? reason, ApprovalActor actor, string? traceId, CancellationToken ct)
     {
+        // An Excel AI allocation proposal is decided by its own hook: approving creates the allocations as the approver (D-3).
+        if (await _excelAi.DecideAsync(caller, id, approve, reason, actor, traceId, ct) is { } proposal) return proposal;
+
         var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         var strategy = _db.Database.CreateExecutionStrategy();
 
@@ -149,7 +155,7 @@ public sealed class ApprovalService : IApprovalService
             .ToListAsync(ct);
     }
 
-    private static ApprovalDto ToDto(ApprovalRequest a, Insight? i) => new(
+    internal static ApprovalDto ToDto(ApprovalRequest a, Insight? i, BunonBrain.Application.Dtos.ExcelAi.ExcelAiProposalDto? excelAi = null) => new(
         a.Id, a.InsightId, a.Title, a.TitleBn, a.Reason,
         StageNames.ToWire(a.RiskTier), StageNames.ToWire(a.Stage),
         a.CreatedAt, a.DecidedAt, a.DecidedByEmail, a.DecisionReason,
@@ -161,5 +167,5 @@ public sealed class ApprovalService : IApprovalService
                 i.Recommendation.Action, i.Recommendation.ActionBn,
                 StageNames.ToWire(i.Recommendation.RiskTier), StageNames.ToWire(i.Recommendation.TargetStage)),
             i.Evidence.Select(e => new EvidenceRefDto(e.Domain, e.Count, e.Filter, e.PreviewIds)).ToList(),
-            StageNames.ToWire(i.Stage), i.Confidence, i.CreatedAt, i.UpdatedAt));
+            StageNames.ToWire(i.Stage), i.Confidence, i.CreatedAt, i.UpdatedAt), excelAi);
 }

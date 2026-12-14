@@ -164,6 +164,20 @@ public static class Permissions
     public const string KnowledgeView = "knowledge.view";
     public const string AgentsRun     = "agents.run";
 
+    // Excel AI Analysis (chat assistant over internal data and uploaded sheets).
+    // Data reach comes from the catalog's per-source permissions plus scope;
+    // "apply" also needs the target module's own create permission.
+    public const string ExcelAiView              = "excel_ai.view";
+    public const string ExcelAiQueryInternal     = "excel_ai.query_internal";
+    public const string ExcelAiUploadExternal    = "excel_ai.upload_external";
+    public const string ExcelAiRunAnalysis       = "excel_ai.run_analysis";
+    public const string ExcelAiSimulate          = "excel_ai.simulate";
+    public const string ExcelAiExport            = "excel_ai.export";
+    public const string ExcelAiApplyDraft        = "excel_ai.apply_draft";
+    public const string ExcelAiScheduleReport    = "excel_ai.schedule_report";
+    public const string ExcelAiViewAllSessions   = "excel_ai.view_all_sessions";
+    public const string ExcelAiManageSettings    = "excel_ai.manage_settings";
+
     // Medical & worker healthcare. Codes marked private in the catalog are
     // never inherited by Super Admin / Factory Admin (see PermissionDefinition.HealthPrivate).
     public const string MedicalView               = "medical.view";
@@ -363,6 +377,17 @@ public static class AccessCatalog
         P(Permissions.KnowledgeView, "Reports & AI", "Use the assistant", "Ask questions, browse the knowledge base and see AI agents."),
         P(Permissions.AgentsRun,     "Reports & AI", "Run AI agents", "Start AI agent runs."),
 
+        P(Permissions.ExcelAiView,            "Excel AI", "Open Excel AI Analysis", "The Excel AI assistant page and your own analysis sessions."),
+        P(Permissions.ExcelAiQueryInternal,   "Excel AI", "Ask about factory data", "Let the assistant read factory data you can already see, through its governed data catalog (read-only)."),
+        P(Permissions.ExcelAiUploadExternal,  "Excel AI", "Upload Excel / CSV files", "Attach external .xlsx or .csv files to a session for analysis (checked, size-limited, deleted after the retention period)."),
+        P(Permissions.ExcelAiRunAnalysis,     "Excel AI", "Run analyses", "Ask the assistant to analyse, allocate, reconcile and chart data. Every figure comes from a tested calculation, not the language model."),
+        P(Permissions.ExcelAiSimulate,        "Excel AI", "Simulate scenarios", "What-if scenarios (overtime, efficiency, operators, dates). Nothing is written to factory data."),
+        P(Permissions.ExcelAiExport,          "Excel AI", "Export results", "Download a result as an Excel workbook with its assumptions and sources."),
+        P(Permissions.ExcelAiApplyDraft,      "Excel AI", "Propose results to the plan", "Send a result for approval as a draft (another person approves; your own module rights still apply)."),
+        P(Permissions.ExcelAiScheduleReport,  "Excel AI", "Schedule Excel reports", "Save an analysis as a template that produces a draft report on a schedule."),
+        P(Permissions.ExcelAiViewAllSessions, "Excel AI", "See every Excel AI session", "Open every Excel AI session of your factory, for audit."),
+        P(Permissions.ExcelAiManageSettings,  "Excel AI", "Configure Excel AI", "Limits, retention, role switches and the allocation ruleset of Excel AI for your factory."),
+
         P(Permissions.MedicalView,               "Medical", "Open the medical centre", "The medical dashboard: counts of visits, appointments, emergencies, stock alerts and checkups (no names or clinical details unless another medical permission allows them)."),
         P(Permissions.MedicalReportsAggregate,   "Medical", "Anonymised medical reports", "Daily, weekly and monthly medical statistics with no names, diagnoses or prescriptions; small groups are suppressed so nobody can be identified."),
         P(Permissions.MedicalEmergencyReport,    "Medical", "Report medical emergencies", "Raise a medical emergency (worker, place, type) so the medical team is alerted at once, and follow the emergencies you reported."),
@@ -433,6 +458,8 @@ public static class AccessCatalog
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
                 Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance, Permissions.DocCatSecurity,
                 Permissions.InventoryView,
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiApplyDraft,
                 // Medical: anonymised reports only, and raising emergencies.
                 Permissions.MedicalView, Permissions.MedicalReportsAggregate, Permissions.MedicalEmergencyReport,
             }),
@@ -449,6 +476,8 @@ public static class AccessCatalog
                 Permissions.QcView, Permissions.QcManage, Permissions.ApprovalsView, Permissions.MerchandisingView,
                 Permissions.PlanningView, Permissions.PlanningTargetsManage, Permissions.PlanningExceptionsReview, Permissions.PlanningReportsExport,
                 Permissions.CamerasView, Permissions.KnowledgeView, Permissions.NotificationsView,
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport,
                 // Daily production, line output, WIP and downtime reports of their lines.
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatProduction,
                 // Can raise a medical emergency on the floor; never sees medical records.
@@ -477,6 +506,8 @@ public static class AccessCatalog
                 Permissions.ShiftsManage, Permissions.ShiftsAssign,
                 Permissions.LeaveManage, Permissions.OvertimeView, Permissions.OvertimeManage, Permissions.OvertimeApprove,
                 Permissions.ReportsView, Permissions.NotificationsView,
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiScheduleReport,
                 // Attendance, late / absent, overtime, leave, employee and payroll input documents.
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocumentsReview, Permissions.DocCatHr,
                 // Can raise a medical emergency; no clinical diagnoses or prescriptions.
@@ -516,6 +547,8 @@ public static class AccessCatalog
             "Buyer orders and their documents: purchase orders, order sheets, bills of materials, costing sheets and buyer instructions.",
             RoleScope.Factory, 40, AdminTier, new[]
             {
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiApplyDraft, Permissions.ExcelAiScheduleReport,
                 Permissions.LinesView, Permissions.MerchandisingView, Permissions.MerchandisingManage, Permissions.PlanningView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatMerchandising,
                 Permissions.InventoryView, Permissions.NotificationsView, Permissions.InboxView,
@@ -525,6 +558,8 @@ public static class AccessCatalog
             "Store items and stock: goods received notes, material requisitions, material issue notes, the stock register and stock balance.",
             RoleScope.Factory, 40, AdminTier, new[]
             {
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiApplyDraft, Permissions.ExcelAiScheduleReport,
                 Permissions.LinesView, Permissions.InventoryView, Permissions.InventoryManage,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatStore,
                 Permissions.NotificationsView,
@@ -534,6 +569,8 @@ public static class AccessCatalog
             "Quality inspections and their documents: inline, end-line and final inspections, defect, rework, AQL and CAPA reports.",
             RoleScope.Factory, 40, AdminTier, new[]
             {
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiScheduleReport,
                 Permissions.LinesView, Permissions.QcView, Permissions.QcManage, Permissions.ProductionView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocumentsReview, Permissions.DocCatQuality,
                 Permissions.NotificationsView,
@@ -554,6 +591,8 @@ public static class AccessCatalog
             "Commercial invoices, packing lists and shipment documents, checked against the buyer's order.",
             RoleScope.Factory, 40, AdminTier, new[]
             {
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiScheduleReport,
                 Permissions.MerchandisingView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatCommercial,
                 Permissions.NotificationsView, Permissions.InboxView,
@@ -570,6 +609,8 @@ public static class AccessCatalog
                 Permissions.ProductionView, Permissions.PlanningView, Permissions.QcView, Permissions.MerchandisingView,
                 Permissions.ApprovalsView, Permissions.InventoryView,
                 Permissions.ReportsView, Permissions.KnowledgeView, Permissions.NotificationsView, Permissions.InboxView,
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport,
                 // Reads the documents of every department and the status board; prepares, reviews and approves none.
                 Permissions.DocumentsView, Permissions.DocumentsMonitor,
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
@@ -586,6 +627,8 @@ public static class AccessCatalog
                 Permissions.ProductionView, Permissions.ProductionManage, Permissions.QcView, Permissions.MerchandisingView,
                 Permissions.PlanningView, Permissions.PlanningOrdersManage, Permissions.PlanningStylesManage, Permissions.PlanningAllocationsManage,
                 Permissions.PlanningTargetsManage, Permissions.PlanningPlansManage, Permissions.PlanningExceptionsReview,
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiApplyDraft, Permissions.ExcelAiScheduleReport,
                 Permissions.PlanningSetup, Permissions.PlanningReportsExport,
                 Permissions.ApprovalsView, Permissions.ReportsView, Permissions.KnowledgeView, Permissions.NotificationsView,
                 // Daily production, line-wise and WIP reports.
@@ -596,6 +639,8 @@ public static class AccessCatalog
             "Buying fabric, trims and accessories from suppliers: supplier purchase orders, fabric / trims bookings against buyer orders and proforma invoices, followed up against goods received. Approves nothing.",
             RoleScope.Factory, 40, AdminTier, new[]
             {
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiApplyDraft, Permissions.ExcelAiScheduleReport,
                 Permissions.LinesView, Permissions.MerchandisingView, Permissions.PlanningView, Permissions.InventoryView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatProcurement,
                 Permissions.NotificationsView, Permissions.InboxView,
@@ -606,6 +651,8 @@ public static class AccessCatalog
             RoleScope.Factory, 40, AdminTier, new[]
             {
                 Permissions.LinesView, Permissions.WorkersView, Permissions.OvertimeView, Permissions.InventoryView, Permissions.MerchandisingView,
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiScheduleReport,
                 Permissions.ReportsView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatAccounts,
                 Permissions.NotificationsView, Permissions.InboxView,
@@ -615,6 +662,8 @@ public static class AccessCatalog
             "Keeps the machines running: breakdown and maintenance records with the cause of each stoppage, preventive maintenance plans with due-date reminders, spare parts requisitions checked against store stock, and the machine downtime register. Reads machine health and production; approves nothing.",
             RoleScope.Factory, 40, AdminTier, new[]
             {
+                // Excel AI Analysis.
+                Permissions.ExcelAiView, Permissions.ExcelAiQueryInternal, Permissions.ExcelAiUploadExternal, Permissions.ExcelAiRunAnalysis, Permissions.ExcelAiSimulate, Permissions.ExcelAiExport, Permissions.ExcelAiScheduleReport,
                 Permissions.LinesView, Permissions.DevicesView, Permissions.ProductionView, Permissions.InventoryView,
                 Permissions.DocumentsView, Permissions.DocumentsCreate, Permissions.DocCatMaintenance,
                 Permissions.NotificationsView,

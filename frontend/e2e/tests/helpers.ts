@@ -5,9 +5,10 @@ import { expect, request, type APIRequestContext, type Locator, type Page } from
  * admin = Super Admin; operator = Factory Manager + Production Supervisor
  * (operational writes); viewer = Monitoring Operator; supervisor = Production
  * Supervisor with no lines (reads production, QC, merchandising, approvals,
- * knowledge; writes nothing there); manager = Factory Manager.
+ * knowledge; writes nothing there); manager = Factory Manager; mviewer =
+ * Management Viewer (read-only); planner = IE / Planning Officer.
  */
-export type Role = "admin" | "operator" | "viewer" | "supervisor" | "manager";
+export type Role = "admin" | "operator" | "viewer" | "supervisor" | "manager" | "mviewer" | "planner";
 
 /** The role names the UI shows for each persona (highest role first). */
 export const ROLE_NAME: Record<Role, string> = {
@@ -16,6 +17,8 @@ export const ROLE_NAME: Record<Role, string> = {
   viewer: "Monitoring Operator",
   supervisor: "Production Supervisor",
   manager: "Factory Manager",
+  mviewer: "Management Viewer",
+  planner: "IE / Planning Officer",
 };
 
 function need(name: string): string {
@@ -85,6 +88,8 @@ export async function fakeLlmStats(): Promise<{
   other: number;
   lastModel: string | null;
   lastKeySha256: string | null;
+  /** Excel AI agent replies the fake model gave. */
+  excelAi?: number;
 }> {
   const ctx = await request.newContext();
   const res = await ctx.get(`${env.fakeLlmUrl}/__stats`);

@@ -5,6 +5,7 @@ using BunonBrain.Application.Dtos.Brain;
 using BunonBrain.Application.ExcelAi;
 using BunonBrain.Domain.Entities;
 using BunonBrain.Domain.Enums;
+using BunonBrain.Infrastructure.Documents;
 using BunonBrain.Infrastructure.Persistence;
 using BunonBrain.Infrastructure.Production;
 using BunonBrain.Infrastructure.Qc;
@@ -41,9 +42,10 @@ public sealed class BrainMapService : IBrainMapService
     private readonly IPyRagClient _rag;
     private readonly QcOptions _qc;
     private readonly ExcelAiOptions _excel;
+    private readonly DocumentAiClient _ai;
 
-    public BrainMapService(BunonBrainDbContext db, IPyRagClient rag, QcOptions qc, ExcelAiOptions excel)
-    { _db = db; _rag = rag; _qc = qc; _excel = excel; }
+    public BrainMapService(BunonBrainDbContext db, IPyRagClient rag, QcOptions qc, ExcelAiOptions excel, DocumentAiClient ai)
+    { _db = db; _rag = rag; _qc = qc; _excel = excel; _ai = ai; }
 
     private sealed record Def(string Id, string Name, string Lobe, string Organ, string What, string[] Ai, string[] Reads, string[] Produces,
         string Permission, string Href, string Unit, bool Private = false);
@@ -222,9 +224,13 @@ public sealed class BrainMapService : IBrainMapService
     private IReadOnlyList<BrainModel> Models()
     {
         var o = _rag.Options;
+        // The model set in Settings → AI (Excel AI, Documents, Inbox, Medical insights) is not the RAG service's.
+        var settingsLlm = _ai.Status();
         return new[]
         {
-            new BrainModel(o.LlmModel, "LLM", "Answers, agents and Excel AI explanations", "on"),
+            new BrainModel(o.LlmModel, "LLM", "Ask answers and agents (through the knowledge base)", "on"),
+            new BrainModel(settingsLlm.Configured ? settingsLlm.Model! : "Language model (not set)", "LLM",
+                "Excel AI, Documents, Inbox and Medical insights (Settings → AI)", settingsLlm.Configured ? "on" : "off"),
             new BrainModel(o.EmbeddingModel, "Embeddings", $"Indexing the knowledge base ({o.Collection})", "on"),
             new BrainModel(string.IsNullOrWhiteSpace(_qc.VisionModel) ? "Vision AI" : _qc.VisionModel, "Vision", "QC camera: naming garments and boxing defects", _qc.Mode == QcOptions.ModeNone ? "off" : "on"),
             new BrainModel("Excel AI tools", "LLM + checked tools", "Analysis of factory data and sheets", _excel.Enabled ? "on" : "off"),

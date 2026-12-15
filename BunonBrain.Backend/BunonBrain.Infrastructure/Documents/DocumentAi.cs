@@ -120,6 +120,21 @@ public sealed class DocumentAiClient
     private async Task<(string? Content, int? InTokens, int? OutTokens)> SendOnceAsync(string provider, string model, string key, string system, string user,
         IReadOnlyList<AiImage>? images, int maxTokens, CancellationToken ct)
     {
+        // An OpenAI model that refuses temperature or the output-limit field is asked again with the field it takes (at most twice).
+        for (var adapted = 0; ; adapted++)
+        {
+            var (done, result) = await SendAttemptAsync(provider, model, key, system, user, images, maxTokens, adapted < 2, ct);
+            if (done) return result;
+            _log.LogInformation("Document AI call to {Provider} model={Model}: the model refused a request field; sending again with the field it takes.", provider, model);
+        }
+    }
+
+    private string OpenAiBaseUrl => (_settings.Startup.LlmBaseUrl ?? "https://api.openai.com").TrimEnd('/');
+
+    /// <summary>One request. Not done (and nothing thrown) only when <paramref name="mayAdapt"/> and an OpenAI 400 named a field <see cref="OpenAiChatParams"/> can change.</summary>
+    private async Task<(bool Done, (string? Content, int? InTokens, int? OutTokens) Result)> SendAttemptAsync(string provider, string model, string key, string system, string user,
+        IReadOnlyList<AiImage>? images, int maxTokens, bool mayAdapt, CancellationToken ct)
+    {
         using var msg = Build(provider, model, key, system, user, images, maxTokens);
         var client = _http.CreateClient(nameof(DocumentAiClient));
         client.Timeout = Timeout.InfiniteTimeSpan;
@@ -140,6 +155,8 @@ public sealed class DocumentAiClient
             var raw = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
             {
+                if (mayAdapt && provider == "openai" && resp.StatusCode == HttpStatusCode.BadRequest && OpenAiChatParams.Learn(OpenAiBaseUrl, model, raw))
+                    return (false, default);
                 // Status only: provider bodies can echo the request.
                 _log.LogWarning("Document AI call to {Provider} failed: status={Status}.", provider, (int)resp.StatusCode);
                 throw resp.StatusCode switch
@@ -157,7 +174,7 @@ public sealed class DocumentAiClient
                 throw new DocumentExtractionException(DocumentExtractionException.InvalidOutput, $"The {provider} response did not have the expected structure.", ex);
             }
             var (i, o) = Tokens(provider, raw);
-            return (content, i, o);
+            return (true, (content, i, o));
         }
     }
 
@@ -207,16 +224,18 @@ public sealed class DocumentAiClient
         {
             case "openai":
             {
-                var baseUrl = (_settings.Startup.LlmBaseUrl ?? "https://api.openai.com").TrimEnd('/');
+                var baseUrl = OpenAiBaseUrl;
                 msg = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/v1/chat/completions");
                 msg.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
                 var parts = new List<object> { new { type = "text", text = user } };
                 parts.AddRange(imgs.Select(i => (object)new { type = "image_url", image_url = new { url = $"data:{i.ContentType};base64,{Convert.ToBase64String(i.Content)}", detail = "high" } }));
-                body = new
+                var openAi = JsonSerializer.SerializeToNode(new
                 {
-                    model, temperature = 0, max_tokens = maxTokens, response_format = new { type = "json_object" },
+                    model, response_format = new { type = "json_object" },
                     messages = new object[] { new { role = "system", content = system }, new { role = "user", content = imgs.Count == 0 ? (object)user : parts } },
-                };
+                })!.AsObject();
+                OpenAiChatParams.Apply(openAi, baseUrl, model, maxTokens);
+                body = openAi;
                 break;
             }
             case "anthropic":

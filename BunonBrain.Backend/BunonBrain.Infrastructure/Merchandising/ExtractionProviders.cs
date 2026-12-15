@@ -5,6 +5,7 @@ using System.Text.Json;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Merchandising;
 using BunonBrain.Application.Settings;
+using BunonBrain.Infrastructure.Documents;
 using BunonBrain.Infrastructure.Qc;
 
 namespace BunonBrain.Infrastructure.Merchandising;
@@ -76,6 +77,20 @@ public sealed class LlmDocumentExtractionProvider : IDocumentExtractionProvider
         var model = status.Model!;
         var prompt = ExtractionOutputParser.BuildPrompt(request, _options.MaxPromptChars, out var truncated);
 
+        // An OpenAI model that refuses temperature (or the output-limit field) is asked again with what it takes, at most twice.
+        for (var adapted = 0; ; adapted++)
+        {
+            var result = await SendAsync(provider, model, key, prompt, truncated, adapted < 2, ct);
+            if (result is not null) return result;
+            _log.LogInformation("Document extraction call to {Provider} model={Model}: the model refused a request field; sending again with the field it takes.", provider, model);
+        }
+    }
+
+    private string OpenAiBaseUrl => (_settings.Startup.LlmBaseUrl ?? "https://api.openai.com").TrimEnd('/');
+
+    /// <summary>One request; null (nothing thrown) only when <paramref name="mayAdapt"/> and an OpenAI 400 named a field <see cref="OpenAiChatParams"/> can change.</summary>
+    private async Task<ExtractionResult?> SendAsync(string provider, string model, string key, string prompt, bool truncated, bool mayAdapt, CancellationToken ct)
+    {
         using var http = BuildRequest(provider, model, key, prompt);
         var client = _http.CreateClient(nameof(LlmDocumentExtractionProvider));
         client.Timeout = Timeout.InfiniteTimeSpan; // the linked token below enforces MERCH_EXTRACTION_TIMEOUT_SECONDS
@@ -104,6 +119,8 @@ public sealed class LlmDocumentExtractionProvider : IDocumentExtractionProvider
             var raw = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
             {
+                if (mayAdapt && provider == "openai" && resp.StatusCode == HttpStatusCode.BadRequest && OpenAiChatParams.Learn(OpenAiBaseUrl, model, raw))
+                    return null;
                 // Status only: provider bodies can echo the request (document text).
                 _log.LogWarning("Document extraction call to {Provider} failed: status={Status}.", provider, (int)resp.StatusCode);
                 throw resp.StatusCode switch
@@ -137,20 +154,21 @@ public sealed class LlmDocumentExtractionProvider : IDocumentExtractionProvider
         {
             case "openai":
             {
-                var baseUrl = (_settings.Startup.LlmBaseUrl ?? "https://api.openai.com").TrimEnd('/');
+                var baseUrl = OpenAiBaseUrl;
                 msg = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/v1/chat/completions");
                 msg.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
-                body = new
+                var openAi = JsonSerializer.SerializeToNode(new
                 {
                     model,
-                    temperature = 0,
                     response_format = new { type = "json_object" },
                     messages = new object[]
                     {
                         new { role = "system", content = ExtractionOutputParser.SystemPrompt },
                         new { role = "user", content = prompt },
                     },
-                };
+                })!.AsObject();
+                OpenAiChatParams.Apply(openAi, baseUrl, model, maxTokens: null);
+                body = openAi;
                 break;
             }
             case "anthropic":

@@ -11,10 +11,10 @@ import { Modal } from "@/components/ui/Modal";
 import { TextArea } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
-import { ChecksPanel, DocForm, DocRiskBadge, DocStatusBadge, DocsPage, Loaded, fmtDate, period, type DocScope } from "@/components/documents/shared";
+import { AutoBadge, ChecksPanel, DocForm, DocRiskBadge, DocStatusBadge, DocsPage, Loaded, fmtDate, period, type DocScope } from "@/components/documents/shared";
 import { useResource } from "@/lib/useResource";
 import { errorMessage } from "@/lib/api";
-import { ACTION_TEXT, APPROVAL_TEXT, SOURCE_TEXT, docsApi, type DocDetail, type DocFile } from "@/lib/documents";
+import { ACTION_TEXT, APPROVAL_TEXT, SOURCE_TEXT, byText, docsApi, type DocDetail, type DocFile } from "@/lib/documents";
 
 export default function Page() {
   return (
@@ -82,12 +82,13 @@ function Body({ d, scope, setData, reload }: { d: DocDetail; scope: DocScope; se
           <div className="flex flex-wrap gap-1.5 items-center">
             <DocStatusBadge status={doc.status} />
             <DocRiskBadge risk={doc.risk} />
+            <AutoBadge createdByEmail={doc.createdByEmail} />
             <Badge tone="info">{APPROVAL_TEXT[doc.approvalLevel]}</Badge>
             {d.stockPosted && <Badge tone="success">Stock posted</Badge>}
           </div>
         </div>
         <div className="grid gap-2 text-caption sm:grid-cols-2 lg:grid-cols-4">
-          <span>Prepared: {doc.createdByEmail}<br /><span className="text-fg-tertiary">{fmtDate(doc.createdAt)}</span></span>
+          <span>Prepared: {byText(doc.createdByEmail)}<br /><span className="text-fg-tertiary">{fmtDate(doc.createdAt)}</span></span>
           <span>Submitted: {d.submittedByEmail ?? "—"}<br /><span className="text-fg-tertiary">{fmtDate(doc.submittedAt)}</span></span>
           <span>Verified: {d.verifiedByEmail ?? "—"}<br /><span className="text-fg-tertiary">{fmtDate(d.verifiedAt)}</span></span>
           <span>{doc.status === "REJECTED" ? "Rejected" : "Approved"}: {doc.decidedByEmail ?? "—"}<br /><span className="text-fg-tertiary">{fmtDate(doc.decidedAt)}</span></span>
@@ -146,7 +147,7 @@ function Body({ d, scope, setData, reload }: { d: DocDetail; scope: DocScope; se
             {d.versions.map((v) => (
               <li key={v.number} className="px-4 py-2 text-caption flex flex-wrap items-center gap-2">
                 <span className="font-mono">v{v.number}</span>
-                <span className="text-fg-secondary">{fmtDate(v.createdAt)} · {v.createdByEmail}</span>
+                <span className="text-fg-secondary">{fmtDate(v.createdAt)} · {byText(v.createdByEmail)}</span>
                 {v.changeNote && <span className="text-fg-tertiary">“{v.changeNote}”</span>}
                 <span className="ml-auto flex gap-1">
                   {v.number !== doc.currentVersion && <Button size="sm" variant="ghost" onClick={() => setViewVersion(v.number)}>View</Button>}
@@ -162,7 +163,7 @@ function Body({ d, scope, setData, reload }: { d: DocDetail; scope: DocScope; se
               <li key={h.id} className="px-4 py-2 text-caption">
                 <span className="font-medium">{ACTION_TEXT[h.action] ?? h.action}</span>
                 {h.versionNumber ? <span className="text-fg-tertiary"> · v{h.versionNumber}</span> : null}
-                <span className="block text-fg-secondary">{h.actorEmail} · {fmtDate(h.occurredAt)}</span>
+                <span className="block text-fg-secondary">{byText(h.actorEmail)} · {fmtDate(h.occurredAt)}</span>
                 {h.note && <span className="block text-fg-tertiary">{h.note}</span>}
               </li>
             ))}

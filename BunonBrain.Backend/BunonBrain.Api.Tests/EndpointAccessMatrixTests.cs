@@ -293,6 +293,7 @@ public static class EndpointMatrix
         ("GET",   "/api/insights",              G(P.KnowledgeView)),
         ("GET",   "/api/insights/{id}",         G(P.KnowledgeView)),
         ("GET",   "/api/brain/graph",           G(P.KnowledgeView)),
+        ("GET",   "/api/brain/map",             G(P.KnowledgeView)),
         ("GET",   "/api/integrations/status",   G(P.DevicesView, P.KnowledgeView)),
         ("GET",   "/api/factories/{factoryId}/floor-status", G(P.MonitoringView, P.ProductionView)),
         ("GET",   "/api/rag/documents",         G(P.KnowledgeView)),

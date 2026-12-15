@@ -1,6 +1,7 @@
 "use client";
 
-// Factory graph from the server (GET /api/brain/graph): floors, lines,
+// The brain page. "One brain" (GET /api/brain/map) shows the whole platform
+// as one brain; "Factory graph" (GET /api/brain/graph) shows floors, lines,
 // machines, open orders with their buyers and styles, line targets and open
 // risks (real alerts and production exceptions).
 
@@ -55,6 +56,8 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
+import { Tabs } from "@/components/ui/Tabs";
+import { OneBrain } from "@/components/brain/OneBrain";
 
 const KIND_META: Record<BrainEntityPublic["kind"], { color: string; icon: any }> = {
   // Legacy aliases — kept so the previous string keys still resolve in
@@ -84,11 +87,39 @@ const STATUS_BORDER: Record<"healthy" | "at_risk" | "down", string> = {
   down: "rgba(226, 107, 107, 0.95)"
 };
 
+type BrainView = "brain" | "graph";
+
+/**
+ * Two views of the same brain: "One brain" (every module as a region of one
+ * brain, with the AI engines, data flows and roles) and "Factory graph"
+ * (floors, lines, machines, orders and risks). ?view=graph or ?node= opens the graph.
+ */
 export default function BrainPage() {
+  const search = useSearchParams();
+  const initial: BrainView = search?.get("view") === "graph" || search?.get("node") ? "graph" : "brain";
+  const [view, setView] = useState<BrainView>(initial);
   return (
-    <ReactFlowProvider>
-      <BrainInner />
-    </ReactFlowProvider>
+    <div className="h-full flex flex-col">
+      <Tabs<BrainView>
+        label="Brain views"
+        className="px-4 md:px-8 pt-2 shrink-0"
+        value={view}
+        onChange={setView}
+        items={[
+          { id: "brain", label: "One brain", testId: "brain-tab-brain" },
+          { id: "graph", label: "Factory graph", testId: "brain-tab-graph" }
+        ]}
+      />
+      <div className={cn("flex-1 min-h-0", view === "brain" && "overflow-y-auto")}>
+        {view === "brain" ? (
+          <OneBrain />
+        ) : (
+          <ReactFlowProvider>
+            <BrainInner />
+          </ReactFlowProvider>
+        )}
+      </div>
+    </div>
   );
 }
 

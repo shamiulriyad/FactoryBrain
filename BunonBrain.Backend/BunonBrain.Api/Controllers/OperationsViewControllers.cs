@@ -36,7 +36,22 @@ public class InsightsController : ControllerBase
 public class BrainController : ControllerBase
 {
     private readonly IOperationsViewService _svc;
-    public BrainController(IOperationsViewService svc) { _svc = svc; }
+    private readonly BunonBrain.Infrastructure.Brain.IBrainMapService _map;
+    public BrainController(IOperationsViewService svc, BunonBrain.Infrastructure.Brain.IBrainMapService map) { _svc = svc; _map = map; }
+
+    /// <summary><c>GET /api/brain/map?factoryId=</c>: the whole platform as one brain for one company. Regions the caller can't open come back locked, without numbers.</summary>
+    [HttpGet("map")]
+    [RequirePermission(Permissions.KnowledgeView)]
+    public async Task<IActionResult> Map([FromQuery] string? factoryId, CancellationToken ct)
+    {
+        Guid? fid = null;
+        if (!string.IsNullOrWhiteSpace(factoryId))
+        {
+            if (!AccessResults.TryId(factoryId, out var id)) return AccessResults.Problem(this, 404, "Not found", "factory_not_found", "Factory not found.");
+            fid = id;
+        }
+        return AccessResults.From(this, await _map.MapAsync(this.Caller(), fid, ct));
+    }
 
     [HttpGet("graph")]
     [RequirePermission(Permissions.KnowledgeView)]

@@ -790,6 +790,7 @@ builder.Services.AddScoped<IAgentRunService,   AgentRunService>();
 builder.Services.AddScoped<IBriefService,      BriefService>();
 builder.Services.AddScoped<IApprovalService,   ApprovalService>();
 builder.Services.AddScoped<IOperationsViewService, BunonBrain.Infrastructure.Operations.OperationsViewService>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Brain.IBrainMapService, BunonBrain.Infrastructure.Brain.BrainMapService>();
 
 // ─── Quality inspection (QC_* env vars, read once; see QcOptions) ──────────
 // Images go to Supabase Storage when configured, else the file store (QC_IMAGE_STORAGE_PATH); metadata and

@@ -12,6 +12,23 @@ test("protected routes send an anonymous visitor to login, preserving the destin
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 });
 
+test("a person signing in on a new browser goes straight to work, never to a demo welcome screen", async ({ page }) => {
+  // A new browser or device: nothing remembered from an earlier visit (runs after prepare()'s script).
+  await page.addInitScript(() => {
+    window.localStorage.removeItem("bunonbrain:onboardingComplete");
+    window.localStorage.removeItem("bunonbrain:onboardedAt");
+  });
+  await login(page, "manager", "/app/approvals");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enter demo" })).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe("/app/approvals");
+
+  // Old onboarding links open the app too.
+  await page.goto("/onboarding/welcome");
+  await page.waitForURL((u) => u.pathname.startsWith("/app"));
+  await expect(page.getByRole("button", { name: "Enter demo" })).toHaveCount(0);
+});
+
 test("a wrong password is refused with a generic message", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill(creds("viewer").email);

@@ -1,10 +1,9 @@
 "use client";
 
-// Shared redirect for the legacy onboarding steps (connect / ready /
-// understanding). Onboarding was shortened to welcome → profile → /app, but
-// the URLs are kept stable for back-compat with stale links from /app. A
-// fresh user landing on any of these must pass /app's gate; the defensive
-// completeOnboarding() ensures we don't bounce them through Welcome first.
+// Every /onboarding URL (welcome, profile and the older steps) now goes
+// straight to /app. People sign in to work, so there is no demo welcome screen
+// in front of the app; the URLs stay only so old links and bookmarks still work.
+// completeOnboarding() keeps the guided tour, which waits for that flag.
 
 import { redirect } from "next/navigation";
 import { businessService } from "@/services/business.service";

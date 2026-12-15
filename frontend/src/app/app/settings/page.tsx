@@ -254,7 +254,7 @@ function DataResetSection({ router }: { router: ReturnType<typeof useRouter> }) 
         tone="danger"
         onConfirm={() => {
           resetDemo();
-          router.replace("/onboarding/welcome");
+          router.replace("/app");
         }}
         onCancel={() => setConfirmReset(false)}
       />

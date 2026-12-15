@@ -1,7 +1,1 @@
-"use client";
-
-import { redirect } from "next/navigation";
-
-export default function OnboardingIndex() {
-  redirect("/onboarding/welcome");
-}
+export { default } from "./_legacyRedirect";

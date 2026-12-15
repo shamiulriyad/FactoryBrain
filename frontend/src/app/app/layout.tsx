@@ -24,8 +24,6 @@ function Inner({ children }: { children: React.ReactNode }) {
   const resetRequired = useAppStore((s) => s.resetRequired);
   const applyTheme = useAppStore((s) => s.applyTheme);
   const mounted = useMounted();
-  // Subscribe (don't getState()) so the gate re-runs the moment
-  // onboardingComplete flips — avoids a Welcome→/app→Welcome bounce.
   const onboarded = useBusinessStore((s) => s.onboardingComplete);
   const pathname = usePathname();
   const authStatus = useAuthStore((s) => s.status);
@@ -48,15 +46,14 @@ function Inner({ children }: { children: React.ReactNode }) {
     applyTheme();
   }, [applyTheme]);
 
+  // People sign in to work: there is no welcome screen before the app. The flag is still set
+  // (on a new browser or after "Reset") because the guided tour waits for it.
   useEffect(() => {
     if (!mounted) return;
+    if (!onboarded) useBusinessStore.getState().completeOnboarding();
     if (resetRequired) {
       useAppStore.setState({ resetRequired: false });
-      router.replace("/onboarding/welcome");
-      return;
-    }
-    if (!onboarded) {
-      router.replace("/onboarding/welcome");
+      router.replace("/app");
     }
   }, [router, resetRequired, mounted, onboarded]);
 

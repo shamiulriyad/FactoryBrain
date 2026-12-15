@@ -110,14 +110,19 @@ public sealed class DbQcInspectionTests
         var told = await Rag.WithDb(Api, db => (from n in db.UserNotifications
                                                 join r in db.UserRoles on n.UserId equals r.UserId
                                                 where n.EntityType == "qc_inspection" && (n.EntityId == hit || n.EntityId == clean)
-                                                select new { n.UserId, n.EntityId, r.RoleId, n.Kind, n.Link, n.Title, n.FactoryId }).ToListAsync());
+                                                select new { n.UserId, n.EntityId, r.RoleId, n.Kind, n.Link, n.Title, n.Body, n.FactoryId }).ToListAsync());
         Assert.DoesNotContain(told, t => t.EntityId == clean);
         Assert.Equal(new[] { R.ProductionSupervisor, R.QcOfficer }, told.Select(t => t.RoleId).OrderBy(r => r));
         Assert.All(told, t =>
         {
             Assert.Equal("qc.defect_found", t.Kind);
             Assert.Equal($"/app/qc/{hit}", t.Link);
-            Assert.StartsWith("Major defect found on", t.Title);
+            // The scripted detector finds a hole (the taxonomy rates it critical), a skipped stitch (major) and an
+            // unmapped mark (major by default): the title names the worst one, the body counts and names them.
+            Assert.StartsWith("Critical defect found on", t.Title);
+            Assert.Contains("1 critical, 2 major", t.Body);
+            Assert.Contains("Hole", t.Body);
+            Assert.Contains("Skipped stitch", t.Body);
             Assert.Equal(f, t.FactoryId);
         });
         var supervisorId = told.Single(t => t.RoleId == R.ProductionSupervisor).UserId;

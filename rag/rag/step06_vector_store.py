@@ -19,7 +19,7 @@ from typing import List, Optional
 from langchain_core.documents import Document
 from langchain_qdrant import QdrantVectorStore
 from qdrant_client import QdrantClient
-from qdrant_client.http.models import Distance, FieldCondition, Filter, MatchValue, VectorParams
+from qdrant_client.http.models import Distance, FieldCondition, Filter, MatchValue, PayloadSchemaType, VectorParams
 
 import config
 from rag import answer_cache, index_meta
@@ -63,6 +63,17 @@ def _existing_vector_size(client: QdrantClient, name: str):
     return None
 
 
+# Payload field every chunk carries (see api/ingest.py). Qdrant Cloud refuses a
+# filter on a field without an index (HTTP 400 "Index required"), so the
+# per-document delete needs this index.
+DOCUMENT_ID_FIELD = "metadata.document_id"
+
+
+def ensure_document_index(client: QdrantClient, collection_name: str) -> None:
+    """Create the keyword index on the document id (a no-op when it already exists)."""
+    client.create_payload_index(collection_name, field_name=DOCUMENT_ID_FIELD, field_schema=PayloadSchemaType.KEYWORD)
+
+
 def ensure_collection(client: QdrantClient, dimension: int, collection_name: str, recreate: bool = False) -> None:
     exists = client.collection_exists(collection_name)
 
@@ -86,6 +97,8 @@ def ensure_collection(client: QdrantClient, dimension: int, collection_name: str
             vectors_config=VectorParams(size=dimension, distance=Distance.COSINE),
         )
         print(f"    created collection '{collection_name}' (dim={dimension}, cosine)")
+    # Also for collections made before the index existed (e.g. by the CLI).
+    ensure_document_index(client, collection_name)
 
 
 def get_vector_store(embeddings, collection_name: str, client: Optional[QdrantClient] = None) -> QdrantVectorStore:
@@ -141,9 +154,10 @@ def delete_document(collection_name: str, document_id: str) -> None:
     client = get_client()
     if not client.collection_exists(collection_name):
         return
+    ensure_document_index(client, collection_name)
     client.delete(
         collection_name=collection_name,
-        points_selector=Filter(must=[FieldCondition(key="metadata.document_id", match=MatchValue(value=document_id))]),
+        points_selector=Filter(must=[FieldCondition(key=DOCUMENT_ID_FIELD, match=MatchValue(value=document_id))]),
     )
     answer_cache.clear(collection_name)
 

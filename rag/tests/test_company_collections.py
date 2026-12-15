@@ -131,3 +131,50 @@ def test_text_document_replaces_its_earlier_copy_and_tags_every_chunk(monkeypatc
     assert result == {"pages": 1, "chunks": len(chunks)} and len(chunks) > 1
     assert all(c.metadata["document_id"] == "doc-1" and c.metadata["source_file"] == "Needle SOP" for c in chunks)
     assert chunks[0].page_content.startswith("Needle SOP")
+
+
+def test_deleting_a_document_creates_the_document_id_index_first(monkeypatch):
+    """Qdrant Cloud refuses a filter on a field without an index (HTTP 400)."""
+    import rag.step06_vector_store as vs
+
+    calls = []
+
+    class FakeClient:
+        def collection_exists(self, name): return True
+        def create_payload_index(self, name, field_name, field_schema): calls.append(("index", name, field_name, str(field_schema)))
+        def delete(self, collection_name, points_selector): calls.append(("delete", collection_name))
+
+    monkeypatch.setattr(vs, "get_client", lambda: FakeClient())
+    monkeypatch.setattr(vs.answer_cache, "clear", lambda name: None)
+    vs.delete_document("pdf_rag", "doc-1")
+    assert calls[0][:3] == ("index", "pdf_rag", "metadata.document_id") and "keyword" in calls[0][3].lower()
+    assert calls[1] == ("delete", "pdf_rag")
+
+
+def test_new_and_existing_collections_get_the_document_id_index():
+    from qdrant_client import QdrantClient
+    import rag.step06_vector_store as vs
+
+    # Local Qdrant ignores payload indexes, so record the calls instead of reading them back.
+    indexed = []
+
+    class Recording(QdrantClient):
+        def create_payload_index(self, collection_name, field_name, field_schema, **kw):
+            indexed.append((collection_name, field_name))
+
+    client = Recording(":memory:")
+    vs.ensure_collection(client, 4, "fresh")
+    client.create_collection("older", vectors_config=vs.VectorParams(size=4, distance=vs.Distance.COSINE))
+    vs.ensure_collection(client, 4, "older")
+    assert indexed == [("fresh", "metadata.document_id"), ("older", "metadata.document_id")]
+
+
+def test_a_qdrant_refusal_is_reported_as_qdrant_with_its_reason():
+    from httpx import Headers
+    from qdrant_client.http.exceptions import UnexpectedResponse
+
+    exc = UnexpectedResponse(400, "Bad Request",
+                             b'{"status":{"error":"Bad request: Index required but not found for \\"metadata.document_id\\""}}', Headers())
+    detail = main.provider_failure_detail(exc)
+    assert detail.startswith("Qdrant (the vector store) refused the request (HTTP 400)")
+    assert "Index required" in detail

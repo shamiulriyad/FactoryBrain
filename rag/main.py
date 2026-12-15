@@ -303,11 +303,24 @@ def _provider_status(exc: BaseException) -> Optional[int]:
 
 def _provider_name(exc: BaseException) -> str:
     module = type(exc).__module__ or ""
+    if "qdrant" in module:
+        return "Qdrant (the vector store)"
     if "openai" in module:
         return "OpenAI"
     if "google" in module:
         return "Google Gemini"
     return "The AI provider"
+
+
+def _qdrant_reason(exc: BaseException) -> str:
+    """The error text from a Qdrant HTTP error body ({"status": {"error": "..."}}), shortened."""
+    content = getattr(exc, "content", b"") or b""
+    try:
+        import json
+        reason = (json.loads(content).get("status") or {}).get("error") or ""
+    except Exception:  # noqa: BLE001 - not JSON
+        reason = ""
+    return reason.strip()[:200]
 
 
 def provider_failure_detail(exc: BaseException) -> str:
@@ -317,6 +330,10 @@ def provider_failure_detail(exc: BaseException) -> str:
     status = _provider_status(exc)
     name = _provider_name(exc)
     text = str(exc).lower()
+    if name.startswith("Qdrant") and status is not None:
+        # Qdrant's own reason ("Index required ...") never holds a key and says what to fix.
+        reason = _qdrant_reason(exc)
+        return f"{name} refused the request (HTTP {status})" + (f": {reason}" if reason else ".")
     if status == 429 and any(w in text for w in ("credit", "quota", "billing", "insufficient")):
         return (f"{name} is out of credits or quota, so no answer can be written. "
                 "Add credits to that account (or switch PYRAG_LLM_PROVIDER) and try again.")

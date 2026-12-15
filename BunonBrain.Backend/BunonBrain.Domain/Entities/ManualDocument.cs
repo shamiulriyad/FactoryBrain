@@ -41,7 +41,31 @@ public class ManualDocument
     public string EmbeddingModel { get; set; } = "hash-md5";
     public int Dims { get; set; } = 384;
 
+    /// <summary>
+    /// The company this document belongs to. Null: BunonBrain's shared library,
+    /// which every company's Ask searches. A company's own document is only
+    /// ever searched for that company.
+    /// </summary>
+    public Guid? FactoryId { get; set; }
+
+    // Copy in the Python RAG service (what Ask and agents search), kept by
+    // KnowledgeAskSyncWorker: pending → synced, or failed (retried later).
+    public string AskStatus { get; set; } = KnowledgeAskStatus.Pending;
+    public int? AskChunks { get; set; }
+    public string? AskError { get; set; }
+    public int AskAttempts { get; set; }
+    public DateTime? AskNextAttemptAt { get; set; }
+    public DateTime? AskSyncedAt { get; set; }
+
     public List<DocumentChunk> Chunks { get; set; } = new();
+}
+
+/// <summary>Values of <see cref="ManualDocument.AskStatus"/>.</summary>
+public static class KnowledgeAskStatus
+{
+    public const string Pending = "pending";
+    public const string Synced  = "synced";
+    public const string Failed  = "failed";
 }
 
 public class DocumentChunk

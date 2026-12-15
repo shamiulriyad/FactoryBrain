@@ -6071,6 +6071,29 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.Property<string>("Id")
                         .HasColumnType("text");
 
+                    b.Property<int>("AskAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("AskChunks")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AskError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("AskNextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AskStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("pending");
+
+                    b.Property<DateTime?>("AskSyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("BodyBn")
                         .IsRequired()
                         .HasColumnType("text");
@@ -6101,6 +6124,9 @@ namespace BunonBrain.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("FactoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDemo")
                         .HasColumnType("boolean");
 
@@ -6125,6 +6151,10 @@ namespace BunonBrain.Infrastructure.Migrations
                         .HasColumnType("character varying(2048)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AskStatus");
+
+                    b.HasIndex("FactoryId");
 
                     b.HasIndex("Source");
 
@@ -13516,6 +13546,14 @@ namespace BunonBrain.Infrastructure.Migrations
                         .HasForeignKey("FactoryId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.ManualDocument", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("BunonBrain.Domain.Entities.MedicalAppointment", b =>

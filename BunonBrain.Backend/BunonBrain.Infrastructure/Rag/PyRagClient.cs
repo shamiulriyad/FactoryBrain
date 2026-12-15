@@ -21,14 +21,14 @@ public sealed class PyRagClient : IPyRagClient
     public PyRagClient(IHttpClientFactory http, PyRagOptions options, ILogger<PyRagClient> log)
     { _http = http; Options = options; _log = log; }
 
-    public async Task<PyRagAnswer> QueryAsync(string question, CancellationToken ct, bool useCache = true)
+    public async Task<PyRagAnswer> QueryAsync(string question, PyRagScope scope, CancellationToken ct, bool useCache = true)
     {
         using var client = Client(Options.Timeout);
-        var path = $"api/kb/{Uri.EscapeDataString(Options.Collection)}/query";
+        var path = $"api/kb/{Uri.EscapeDataString(scope.Collection)}/query";
         HttpResponseMessage resp;
         try
         {
-            resp = await client.PostAsJsonAsync(path, new { question, use_cache = useCache }, Json, ct);
+            resp = await client.PostAsJsonAsync(path, new { question, use_cache = useCache, extra_collections = scope.Extra }, Json, ct);
         }
         catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
         {
@@ -58,6 +58,41 @@ public sealed class PyRagClient : IPyRagClient
                 .Select(s => new PyRagSource(s.DocumentId, s.ChunkId, s.Page, s.Source ?? "document", s.Score, s.Excerpt ?? ""))
                 .ToList();
             return new PyRagAnswer(body.Answer?.Trim() ?? "", sources, body.Cached, body.CachedQuestion, body.CachedAt);
+        }
+    }
+
+    public async Task<int> PutTextDocumentAsync(string collection, string documentId, string title, string text, bool shared, CancellationToken ct)
+    {
+        using var client = Client(Options.Timeout);
+        var path = $"api/kb/{Uri.EscapeDataString(collection)}/documents/{Uri.EscapeDataString(documentId)}";
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await client.PutAsJsonAsync(path, new { title, text, shared }, Json, ct);
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new PyRagUnavailableException($"The RAG service did not answer within {Options.Timeout.TotalSeconds:F0} seconds.", null, ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new PyRagUnavailableException("The RAG service is not reachable.", null, ex);
+        }
+
+        using (resp)
+        {
+            if (!resp.IsSuccessStatusCode)
+            {
+                var detail = await DetailAsync(resp, ct);
+                _log.LogWarning("RAG service document upload failed: status={Status}.", (int)resp.StatusCode);
+                if (resp.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+                    throw new PyRagUnavailableException(
+                        "The RAG service rejected this API's key: PYRAG_API_KEY on the API must be exactly the same as PYRAG_API_KEY on the RAG service.",
+                        (int)resp.StatusCode);
+                throw new PyRagUnavailableException($"The RAG service returned {(int)resp.StatusCode}: {detail}", (int)resp.StatusCode);
+            }
+            var body = await resp.Content.ReadFromJsonAsync<IngestOut>(Json, ct);
+            return body?.Chunks ?? 0;
         }
     }
 
@@ -118,6 +153,12 @@ public sealed class PyRagClient : IPyRagClient
         public string? Source { get; set; }
         public double Score { get; set; }
         public string? Excerpt { get; set; }
+    }
+
+    private sealed class IngestOut
+    {
+        public int Pages { get; set; }
+        public int Chunks { get; set; }
     }
 
     private sealed class HealthOut

@@ -777,6 +777,14 @@ builder.Services.AddScoped<EmbeddingColumnAdmin>();
 // PYRAG_SERVICE_URL / PYRAG_API_KEY / PYRAG_COLLECTION_NAME from the shared .env.
 builder.Services.AddSingleton(PyRagOptions.FromEnvironment(Environment.GetEnvironmentVariable));
 builder.Services.AddSingleton<IPyRagClient, PyRagClient>();
+// Knowledge page documents are copied into the Python RAG service (one store
+// per company plus the shared library), which is what Ask and agents search.
+// On unless KNOWLEDGE_ASK_SYNC_ENABLED=false; never in the test hosts (their
+// tests run KnowledgeAskSync.SyncDueAsync themselves, so timing is theirs).
+builder.Services.AddSingleton<BunonBrain.Infrastructure.Rag.KnowledgeAskSync>();
+if (!builder.Environment.IsEnvironment("Testing") && !builder.Environment.IsEnvironment("IntegrationTesting")
+    && !string.Equals(Environment.GetEnvironmentVariable("KNOWLEDGE_ASK_SYNC_ENABLED")?.Trim(), "false", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddHostedService<BunonBrain.Infrastructure.Rag.KnowledgeAskSyncWorker>();
 
 // Scoped: each request gets a fresh instance with its own DbContext.
 builder.Services.AddScoped<IRagService,        RagService>();

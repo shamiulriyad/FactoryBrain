@@ -24,6 +24,13 @@ public class ManualDocumentConfiguration : IEntityTypeConfiguration<ManualDocume
         b.Property(x => x.IsDemo).IsRequired();
         b.Property(x => x.CreatedAt).IsRequired();
         b.HasIndex(x => x.Source);
+        // A company's own documents go when the company goes; never left behind
+        // as shared ones.
+        b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => x.FactoryId);
+        b.Property(x => x.AskStatus).HasMaxLength(16).IsRequired().HasDefaultValue(KnowledgeAskStatus.Pending);
+        b.Property(x => x.AskError).HasMaxLength(500);
+        b.HasIndex(x => x.AskStatus);
         b.HasMany(x => x.Chunks)
             .WithOne()
             .HasForeignKey(c => c.DocumentId)

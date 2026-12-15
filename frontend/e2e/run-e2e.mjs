@@ -211,7 +211,19 @@ function startFakeLlm(mailbox) {
         res.setHeader("Content-Type", "application/json");
         return res.end(JSON.stringify({ status: "ok", ready: true, qdrant: "healthy" }));
       }
-      if (req.method === "POST" && req.url === `/api/kb/${PYRAG_COLLECTION}/query`) {
+      // Knowledge page documents copied in by the API: the shared library is
+      // /api/kb/{PYRAG_COLLECTION}, a company's store /api/kb/{PYRAG_COLLECTION}_{company id}.
+      const kbDoc = req.method === "PUT" ? new RegExp(`^/api/kb/${PYRAG_COLLECTION}(_[0-9a-f]{32})?/documents/[^/]+$`).exec(req.url ?? "") : null;
+      if (kbDoc) {
+        stats.ragDocuments = (stats.ragDocuments ?? 0) + 1;
+        res.setHeader("Content-Type", "application/json");
+        if (req.headers["x-rag-api-key"] !== PYRAG_KEY) {
+          res.statusCode = 401;
+          return res.end(JSON.stringify({ detail: "invalid api key" }));
+        }
+        return res.end(JSON.stringify({ pages: 1, chunks: 2 }));
+      }
+      if (req.method === "POST" && new RegExp(`^/api/kb/${PYRAG_COLLECTION}(_[0-9a-f]{32})?/query$`).test(req.url ?? "")) {
         stats.rag = (stats.rag ?? 0) + 1;
         res.setHeader("Content-Type", "application/json");
         if (req.headers["x-rag-api-key"] !== PYRAG_KEY) {

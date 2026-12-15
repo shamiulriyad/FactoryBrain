@@ -51,7 +51,8 @@ public sealed class AgentRunService : IAgentRunService
         var factory = await ResolveFactoryAsync(caller, factoryId, ct);
 
         var context = await ReadContextAsync(caller, agent, factory.Id, ct);
-        var result = await _rag.QueryAsync(BuildQuestion(agent, factory, context), ct);
+        // This company's own documents plus the shared library, never another company's.
+        var result = await _rag.QueryAsync(BuildQuestion(agent, factory, context), _rag.Options.ScopeFor(factory.Id), ct);
         if (result.Sources.Count == 0 || string.IsNullOrWhiteSpace(result.Answer))
         {
             _log.LogInformation("Agent {AgentId} ({Factory}): RAG answer cited no source; nothing stored.", agent.Id, factory.Code);

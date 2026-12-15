@@ -2,6 +2,7 @@ using BunonBrain.Api.Authorization;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Ask;
 using BunonBrain.Application.Abstractions.Interfaces;
+using BunonBrain.Infrastructure.Rag;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BunonBrain.Api.Controllers;
@@ -31,7 +32,11 @@ public class AskController : ControllerBase
         AskAnswerResponse answer;
         try
         {
-            answer = await _svc.AskAsync(body, ct);
+            answer = await _svc.AskAsync(this.Caller(), body, ct);
+        }
+        catch (KnowledgeScopeException ex)
+        {
+            return StatusCode(ex.Status, new { error = ex.Code, message = ex.Message });
         }
         catch (PyRagUnavailableException ex)
         {

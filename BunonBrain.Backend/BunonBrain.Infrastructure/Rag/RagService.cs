@@ -416,6 +416,8 @@ public sealed class RagService : IRagService
             Category  = category,
             Url       = input.Url,
             IsDemo    = input.IsDemo,
+            FactoryId = input.FactoryId,
+            AskStatus = KnowledgeAskStatus.Pending,
             CreatedAt = DateTime.UtcNow,
             EmbeddingProvider = embedded ? cfg.Provider : "pending",
             EmbeddingModel    = embedded ? cfg.Model    : "pending",
@@ -504,11 +506,17 @@ public sealed class RagService : IRagService
             warning);
     }
 
-    public async Task<IReadOnlyList<DocumentListItem>> ListDocumentsAsync(string? source, CancellationToken ct = default)
+    public async Task<IReadOnlyList<DocumentListItem>> ListDocumentsAsync(string? source, IReadOnlyCollection<Guid>? factoryIds, CancellationToken ct = default)
     {
         var q = _db.ManualDocuments.AsNoTracking().AsQueryable();
         if (!string.IsNullOrWhiteSpace(source))
             q = q.Where(d => d.Source == source);
+        // The shared library plus the caller's own companies' documents, never another company's.
+        if (factoryIds is not null)
+        {
+            var ids = factoryIds.ToList();
+            q = q.Where(d => d.FactoryId == null || ids.Contains(d.FactoryId.Value));
+        }
         var rows = await q
             .OrderBy(d => d.CreatedAt)
             .Select(d => new
@@ -523,7 +531,12 @@ public sealed class RagService : IRagService
                 d.Dims,
                 d.IsDemo,
                 d.CreatedAt,
-                ChunkCount = d.Chunks.Count
+                ChunkCount = d.Chunks.Count,
+                d.FactoryId,
+                FactoryName = _db.Factories.Where(f => f.Id == d.FactoryId).Select(f => f.Name).FirstOrDefault(),
+                d.AskStatus,
+                d.AskError,
+                d.AskSyncedAt
             })
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -538,7 +551,12 @@ public sealed class RagService : IRagService
             r.EmbeddingModel,
             r.Dims,
             r.IsDemo,
-            r.CreatedAt
+            r.CreatedAt,
+            r.FactoryId,
+            r.FactoryName,
+            r.AskStatus,
+            r.AskError,
+            r.AskSyncedAt
         )).ToList();
     }
 

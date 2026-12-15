@@ -31,7 +31,9 @@ public sealed class DbRagServiceAnswerTests
         var c = Assert.Single(a.GetProperty("citations").EnumerateArray());
         Assert.Equal($"{DbApiFactory.FakeRagSourceFile} · page 2", c.GetProperty("title").GetString());
         Assert.Equal("doc-test:0", c.GetProperty("id").GetString());
-        Assert.Equal(DbApiFactory.FakeRagCollection, c.GetProperty("source").GetString());
+        // The viewer's company store (searched together with the shared library).
+        var mainFactory = await Rag.WithDb(Api, db => Task.FromResult(TestAccess.MainFactory(db).Id));
+        Assert.Equal($"{DbApiFactory.FakeRagCollection}_{mainFactory:N}", c.GetProperty("source").GetString());
         // Nothing the service didn't return.
         Assert.False(a.TryGetProperty("recommendation", out var rec) && rec.ValueKind != JsonValueKind.Null);
         Assert.Empty(a.GetProperty("factors").EnumerateArray());

@@ -220,8 +220,16 @@ export type RagDocument = {
   embeddingProvider: string;
   embeddingModel: string;
   dims: number;
+  /** Shipped with BunonBrain (the reference library). */
   isDemo: boolean;
   createdAt: string;
+  /** The company the document belongs to; null/absent: the shared library every company's Ask searches. */
+  factoryId?: string | null;
+  factoryName?: string | null;
+  /** Copy in the store Ask searches (the Python RAG service). */
+  askStatus?: "pending" | "synced" | "failed";
+  askError?: string | null;
+  askSyncedAt?: string | null;
 };
 
 /** GET /api/rag/status */
@@ -244,6 +252,8 @@ export type RagIngestRequest = {
   tags?: string[];
   content: string;
   url?: string;
+  /** The company it is for; left out: the shared library (platform administrators only). */
+  factoryId?: string;
 };
 
 /** 201 from POST /api/rag/ingest */
@@ -526,7 +536,9 @@ export const RAG_CATEGORIES = ["manuals", "compliance", "qc", "policy", "sop"] a
 
 export type AskRequest = {
   query: string;
-  filter?: { department?: (typeof RAG_DEPARTMENTS)[number]; category?: (typeof RAG_CATEGORIES)[number] };
+  filter?: { department?: (typeof RAG_DEPARTMENTS)[number]; category?: (typeof RAG_CATEGORIES)[number]   /** The company whose documents to search (with the shared library). */
+  factoryId?: string;
+};
   /** Saved chat to add this question to; omitted starts a new chat. */
   conversationId?: string;
   /** True: don't reuse an earlier answer, ask the model again. */

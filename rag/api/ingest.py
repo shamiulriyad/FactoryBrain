@@ -61,3 +61,30 @@ def ingest_document(
     store_chunks(chunks, embeddings, collection_name, recreate=False)   # 5 (embeddings passed in) + 6
 
     return {"pages": len(pages), "chunks": len(chunks)}
+
+
+def ingest_text(
+    *, collection_name: str, document_id: str, title: str, text: str,
+    chunk_size: int, chunk_overlap: int, embeddings,
+) -> Dict[str, int]:
+    """Chunk, embed and store one plain-text document (a Knowledge page document sent
+    by the BunonBrain API) into `collection_name`, replacing any earlier copy of the
+    same `document_id` - sending a document twice never duplicates its chunks."""
+    from langchain_core.documents import Document
+
+    from rag.step06_vector_store import delete_document
+
+    body = (text or "").strip()
+    if not body:
+        raise ValueError("The document has no text.")
+
+    page = Document(page_content=f"{title.strip()}\n\n{body}" if title.strip() else body, metadata={})
+    chunks = chunk_documents(clean_documents([page]), chunk_size, chunk_overlap)
+    for chunk in chunks:
+        chunk.metadata["document_id"] = document_id
+        chunk.metadata["source_file"] = title.strip() or document_id
+        chunk.metadata.pop("page_number", None)
+
+    delete_document(collection_name, document_id)
+    store_chunks(chunks, embeddings, collection_name, recreate=False)
+    return {"pages": 1, "chunks": len(chunks)}

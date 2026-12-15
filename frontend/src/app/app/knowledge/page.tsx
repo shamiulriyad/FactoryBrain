@@ -24,6 +24,7 @@ import { P } from "@/lib/access";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { useT } from "@/lib/useT";
 import { cn } from "@/lib/cn";
+import { useMyFactories } from "@/components/workers/shared";
 import {
   RAG_MAX_CONTENT_BYTES,
   RAG_SOURCES,
@@ -53,6 +54,20 @@ const STATE_BADGE: Record<DocState, { tone: "success" | "warning" | "danger"; la
   reindex: { tone: "warning", label: "Needs reindex", title: "Embedded with different settings; the next confirmed reindex re-embeds it." },
   pending: { tone: "danger", label: "No vectors", title: "Stored without vectors (embedder unavailable at ingest). Keyword search still finds it." }
 };
+
+const ASK_BADGE: Record<NonNullable<RagDocument["askStatus"]>, { tone: "success" | "neutral" | "danger"; label: string; title: string }> = {
+  synced: { tone: "success", label: "In Ask", title: "Ask and agents can answer from this document." },
+  pending: { tone: "neutral", label: "Waiting", title: "Being copied to Ask; usually within a few minutes." },
+  failed: { tone: "danger", label: "Not in Ask yet", title: "Copying to Ask failed; it is retried automatically." }
+};
+
+function AskBadge({ d }: { d: RagDocument }) {
+  const b = ASK_BADGE[d.askStatus ?? "pending"];
+  return <Badge tone={b.tone} dot title={d.askStatus === "failed" && d.askError ? `${b.title} ${d.askError}` : b.title} testId="kb-ask-status">{b.label}</Badge>;
+}
+
+/** Who a document is for: one company, or the library every company shares. */
+const forText = (d: RagDocument) => (d.factoryId ? d.factoryName ?? "One company" : "Shared library (every company)");
 
 export default function KnowledgePage() {
   const { locale } = useT();
@@ -94,7 +109,7 @@ export default function KnowledgePage() {
       <PageHeader
         eyebrow="Intelligence"
         title="Knowledge base"
-        description="The API's own pgvector document index. Ask and agent runs no longer answer from it; they use the Python RAG service."
+        description="The documents Ask and agents answer from: each company's own documents, plus the BunonBrain library every company shares."
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={reloadAll} disabled={docs.refreshing} aria-label="Refresh knowledge base">
@@ -114,8 +129,8 @@ export default function KnowledgePage() {
         }
       />
 
-      <Callout tone="warning" className="mt-5" title="Documents here are not used for answers" testId="kb-not-answer-source">
-        Ask and agent runs answer only from the PDFs indexed in the Python RAG service (<span className="font-mono">rag/</span>). To add a document there, put the PDF in <span className="font-mono">rag/data/</span> and run <span className="font-mono">python ingest.py --pdf data/your.pdf</span>.
+      <Callout tone="info" className="mt-5" title="Ask answers from these documents" testId="kb-ask-source">
+        A company&apos;s questions search its own documents and the shared library, never another company&apos;s. A new document reaches Ask within a few minutes; the <span className="font-medium">In Ask</span> column shows where each one is.
       </Callout>
 
       {!admin && (
@@ -223,6 +238,8 @@ export default function KnowledgePage() {
               <thead>
                 <tr>
                   <th>Title</th>
+                  <th>For</th>
+                  <th>In Ask</th>
                   <th>Source</th>
                   <th className="num">Chunks</th>
                   <th>Embedding</th>
@@ -244,7 +261,8 @@ export default function KnowledgePage() {
                       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setSelected(d))}
                     >
                       <td className="max-w-[340px]">
-                        <span className="block text-fg-primary font-medium truncate">{d.title}</span>
+                        <span className="block text-fg-primary font-medium truncate">{d.title}</span>
+
                         {d.tags.length > 0 && (
                           <span className="mt-1 flex flex-wrap gap-1">
                             {d.tags.slice(0, 4).map((t) => (
@@ -254,9 +272,11 @@ export default function KnowledgePage() {
                           </span>
                         )}
                       </td>
+                      <td className="whitespace-nowrap text-fg-secondary" data-testid="kb-for">{forText(d)}</td>
+                      <td><AskBadge d={d} /></td>
                       <td>
                         <Badge>{SOURCE_LABEL[d.source] ?? d.source}</Badge>
-                        {d.isDemo && <Badge tone="accent" className="ml-1">Demo seed</Badge>}
+                        {d.isDemo && <Badge tone="accent" className="ml-1">BunonBrain library</Badge>}
                       </td>
                       <td className="num">{d.chunks}</td>
                       <td className="font-mono text-[12px] whitespace-nowrap">{d.embeddingProvider}/{d.embeddingModel}/{d.dims}</td>
@@ -278,17 +298,25 @@ export default function KnowledgePage() {
         {selected && (
           <div className="p-5 space-y-4" data-testid="kb-detail">
             <div>
-              <h3 className="text-title font-semibold text-fg-primary">{selected.title}</h3>
+              <h3 className="text-title font-semibold text-fg-primary">{selected.title}</h3>
+
             </div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-caption">
               <dt className="text-fg-tertiary">Id</dt><dd className="font-mono text-fg-secondary break-all">{selected.id}</dd>
+              <dt className="text-fg-tertiary">For</dt><dd className="text-fg-secondary">{forText(selected)}</dd>
+              <dt className="text-fg-tertiary">In Ask</dt>
+              <dd className="text-fg-secondary">
+                <AskBadge d={selected} />
+                {selected.askStatus === "synced" && selected.askSyncedAt && <span className="ml-2">{formatRelative(selected.askSyncedAt, locale)}</span>}
+                {selected.askStatus === "failed" && selected.askError && <span className="block mt-1 text-caption">{selected.askError}</span>}
+              </dd>
               <dt className="text-fg-tertiary">Source</dt><dd className="text-fg-secondary">{SOURCE_LABEL[selected.source] ?? selected.source}</dd>
               <dt className="text-fg-tertiary">Chunks</dt><dd className="text-fg-secondary">{selected.chunks}</dd>
               <dt className="text-fg-tertiary">Embedded with</dt><dd className="font-mono text-fg-secondary">{selected.embeddingProvider} / {selected.embeddingModel} / {selected.dims}</dd>
               <dt className="text-fg-tertiary">Status</dt><dd><Badge tone={STATE_BADGE[docState(selected, embedding.data)].tone} dot>{STATE_BADGE[docState(selected, embedding.data)].label}</Badge></dd>
               <dt className="text-fg-tertiary">Added</dt><dd className="text-fg-secondary">{formatDateTime(selected.createdAt, locale)}</dd>
               <dt className="text-fg-tertiary">Tags</dt><dd className="text-fg-secondary">{selected.tags.length ? selected.tags.join(", ") : "—"}</dd>
-              <dt className="text-fg-tertiary">Origin</dt><dd className="text-fg-secondary">{selected.isDemo ? "Demo seed shipped with the app" : "Ingested through the API"}</dd>
+              <dt className="text-fg-tertiary">Origin</dt><dd className="text-fg-secondary">{selected.isDemo ? "Reference document shipped with BunonBrain" : "Added on this page"}</dd>
             </dl>
             <p className="text-caption text-fg-secondary">{STATE_BADGE[docState(selected, embedding.data)].title}</p>
             <Link href={`/app/ask?q=${encodeURIComponent(selected.title)}`} className="inline-flex text-caption text-accent hover:underline">
@@ -310,8 +338,8 @@ export default function KnowledgePage() {
 
 // ── Ingest ──────────────────────────────────────────────────────────────────
 
-type IngestDraft = { title: string; source: RagSource; tags: string; url: string; content: string };
-const EMPTY: IngestDraft = { title: "", source: "manual", tags: "", url: "", content: "" };
+type IngestDraft = { title: string; source: RagSource; tags: string; url: string; content: string; factoryId: string };
+const EMPTY: IngestDraft = { title: "", source: "manual", tags: "", url: "", content: "", factoryId: "" };
 const ACCEPTED_FILES = ".txt,.md,.markdown,.csv,text/plain,text/markdown";
 
 function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: () => void; onIngested: () => void }) {
@@ -322,6 +350,7 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
   const [failure, setFailure] = useState<string | null>(null);
   const [result, setResult] = useState<RagIngestResponse | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const { factories } = useMyFactories();
 
   const contentBytes = useMemo(() => new TextEncoder().encode(draft.content).length, [draft.content]);
   const tooLarge = contentBytes > RAG_MAX_CONTENT_BYTES;
@@ -354,7 +383,8 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
   function validate(): boolean {
     const next: Record<string, string> = {};
     if (!draft.title.trim()) next.title = "A title is required.";
-    else if (draft.title.trim().length > 280) next.title = "At most 280 characters.";
+    else if (draft.title.trim().length > 280) next.title = "At most 280 characters.";
+
     if (!draft.content.trim()) next.content = "Paste the document text or load a text file.";
     else if (tooLarge) next.content = "The text is larger than 200 KB.";
     if (tags.length > 32) next.tags = "At most 32 tags.";
@@ -378,9 +408,11 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
     const body: RagIngestRequest = {
       title: draft.title.trim(),
       source: draft.source,
-      content: draft.content,
+      content: draft.content,
+
       ...(tags.length ? { tags } : {}),
-      ...(draft.url.trim() ? { url: draft.url.trim() } : {})
+      ...(draft.url.trim() ? { url: draft.url.trim() } : {}),
+      ...(draft.factoryId ? { factoryId: draft.factoryId } : {})
     };
     try {
       const res = await apiJson<RagIngestResponse>("/api/rag/ingest", { method: "POST", body, timeoutMs: 120_000 });
@@ -407,7 +439,7 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
       onClose={close}
       locked={busy}
       title="Add a document"
-      description="The API splits the text into chunks, embeds them with the active embedder and makes them searchable in Ask."
+      description="Saved here, then copied to Ask within a few minutes: to the chosen company only, or to the shared library every company searches."
       className="sm:max-w-2xl"
       testId="kb-ingest-dialog"
       footer={
@@ -440,11 +472,20 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Title *" error={errors.title}>
               {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} value={draft.title} maxLength={280} onChange={(e) => set("title", e.target.value)} data-testid="kb-title" />}
-            </Field>
+            </Field>
+
             <Field label="Source *" error={errors.source}>
               {(p) => (
                 <Select id={p.id} aria-describedby={p.describedBy} value={draft.source} onChange={(e) => set("source", e.target.value as RagSource)} data-testid="kb-source">
                   {RAG_SOURCES.map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]}</option>)}
+                </Select>
+              )}
+            </Field>
+            <Field label="For *" hint="A company's document is only ever used for that company's questions." className="sm:col-span-2">
+              {(p) => (
+                <Select id={p.id} aria-describedby={p.describedBy} value={draft.factoryId} onChange={(e) => set("factoryId", e.target.value)} data-testid="kb-for-select">
+                  <option value="">Shared library (every company)</option>
+                  {(factories ?? []).map((f) => <option key={f.id} value={f.id}>{f.code} · {f.name}</option>)}
                 </Select>
               )}
             </Field>

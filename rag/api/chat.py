@@ -36,17 +36,23 @@ def strip_markers(text: str) -> str:
 def answer_question(
     *, collection_name: str, question: str, top_k: int,
     similarity_threshold: Optional[float], embeddings, llm, use_cache: bool = True,
+    extra_collections: Optional[List[str]] = None,
 ) -> Dict:
     """Answer one question. With `use_cache`, an earlier answer to the same question is
     returned without calling the LLM (see rag/answer_cache.py); the fresh answer is
     stored for next time either way."""
-    index_meta.check_before_query(collection_name)                       # model still matches the index?
+    # The collection itself first, then any extra ones searched with it (a company's
+    # store plus the shared library). Cached answers stay keyed on `collection_name`.
+    names = [collection_name] + [c for c in (extra_collections or []) if c != collection_name]
+    for name in names:
+        index_meta.check_before_query(name)                              # model still matches the index?
 
     scored_docs = []
     query_vector = None
     # A Knowledge Base with no documents yet can still chat (greetings etc.); the model is
     # told nothing was found and says so for real questions.
-    if collection_exists(collection_name):
+    existing = [name for name in names if collection_exists(name)]
+    if existing:
         query_vector = embed_question(embeddings, question)             # 8
         if use_cache:
             hit = answer_cache.lookup(collection_name, question, query_vector)
@@ -58,8 +64,10 @@ def answer_question(
                     "cached_question": hit.get("question"),
                     "cached_at": _iso(hit.get("created_at")),
                 }
-        store = get_vector_store(embeddings, collection_name)
-        scored_docs = retrieve(store, query_vector, top_k)              # 9
+        for name in existing:
+            scored_docs += retrieve(get_vector_store(embeddings, name), query_vector, top_k)  # 9
+        # Best matches across every searched collection, still at most top_k.
+        scored_docs = sorted(scored_docs, key=lambda pair: pair[1], reverse=True)[:top_k]
 
         if similarity_threshold is not None:
             scored_docs = [(doc, score) for doc, score in scored_docs if score >= similarity_threshold]

@@ -181,3 +181,16 @@ def clear(collection_name: str) -> None:
             print(f"[cache] cleared cached answers for '{collection_name}'")
     except Exception as exc:  # noqa: BLE001
         print(f"[cache] clear skipped: {type(exc).__name__}: {exc}")
+
+
+def clear_all() -> None:
+    """Forget the cached answers of every Knowledge Base (the shared library, which
+    other collections search too, changed)."""
+    try:
+        client = _client()
+        for item in client.get_collections().collections:
+            if item.name.endswith(CACHE_SUFFIX):
+                client.delete_collection(item.name)
+        print("[cache] cleared every collection's cached answers")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[cache] clear-all skipped: {type(exc).__name__}: {exc}")

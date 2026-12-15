@@ -16,7 +16,13 @@ public record RagIngestRequest(
     /// <summary>Plain text or markdown body. Max 200 KB.</summary>
     string Content,
     /// <summary>Optional canonical URL where this content is sourced from.</summary>
-    string? Url
+    string? Url,
+    /// <summary>
+    /// The company the document is for. Optional when the caller has one
+    /// company. Left out by a platform administrator: the shared library,
+    /// which every company's Ask searches.
+    /// </summary>
+    Guid? FactoryId = null
 );
 
 /// <summary>
@@ -53,7 +59,14 @@ public record DocumentListItem(
     string EmbeddingModel,
     int Dims,
     bool IsDemo,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    /// <summary>The owning company; null for the shared library.</summary>
+    Guid? FactoryId = null,
+    string? FactoryName = null,
+    /// <summary>Copy in the Python RAG service that Ask searches: pending | synced | failed.</summary>
+    string AskStatus = "pending",
+    string? AskError = null,
+    DateTime? AskSyncedAt = null
 );
 
 public static class RagSources

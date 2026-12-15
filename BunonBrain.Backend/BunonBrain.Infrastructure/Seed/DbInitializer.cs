@@ -355,13 +355,14 @@ public static class DbInitializer
         await db.SaveChangesAsync(ct);
     }
 
-    // --- RMG demo corpus (idempotent) -------------------------------------
+    // --- RMG reference library (idempotent) -------------------------------
     /// <summary>
-    /// Idempotent RMG demo corpus. Every row has <c>IsDemo = true</c> and
-    /// either a title prefix or a tag of <c>Demo</c> so the UI / list API
-    /// can mark them clearly. Seeds a needle-breakage SOP, AQL 1.5 +
+    /// Idempotent RMG reference library, shipped with the app: part of the
+    /// shared library every company's Ask searches (no company). Every row
+    /// has <c>IsDemo = true</c> (shown as "BunonBrain library") and a
+    /// <c>reference</c> tag. Seeds a needle-breakage SOP, AQL 1.5 +
     /// AQL 2.5 sampling tables, Juki / Brother lockstitch error-code
-    /// tables (clearly labelled demo, not vendor manuals), an
+    /// tables (clearly labelled condensed references, not vendor manuals), an
     /// ACCORD / RSC-style fire + electrical safety checklist, SMV + DHU
     /// definitions with a worked example, and a Bangla FAQ of 10 Q&amp;A
     /// pairs covering line efficiency, needle breakage and AQL.
@@ -459,10 +460,10 @@ public static class DbInitializer
 
     private static DemoSeed DemoNeedleBreakageSOP() => new(
         Id: "demo-needle-breakage-sop",
-        Title: "Demo · Needle-breakage SOP (lockstitch machines)",
+        Title: "Needle-breakage SOP (lockstitch machines)",
         Body:
-            "# Needle-breakage SOP — lockstitch machines (DEMO, not a vendor manual)\n\n" +
-            "This demo SOP lists the top causes of needle breakage on lockstitch heads (Juki DDL-8700, " +
+            "# Needle-breakage SOP — lockstitch machines (BunonBrain reference, not a vendor manual)\n\n" +
+            "This reference SOP lists the top causes of needle breakage on lockstitch heads (Juki DDL-8700, " +
             "Brother DB2-B755) and the field fixes mechanics apply first. Always isolate the machine " +
             "electrically before touching the needle bar.\n\n" +
             "## 1. Cause → fix table\n\n" +
@@ -486,15 +487,15 @@ public static class DbInitializer
             "RMS (last 30 min) and the fabric lot, and route to maintenance. SMV impact: a single " +
             "broken needle averages 90–180 seconds of downtime, so a spike of 5+ breakages/shift is " +
             "a 12–25 minute efficiency drag worth an investigation card.\n\n" +
-            "Tags: demo, sewing, needle, juki ddl-8700, brother db2-b755, smv 0.45, smv 0.55.",
-        Tags: new() { "demo", "sewing", "needle", "juki ddl-8700", "brother db2-b755", "smv:0.45", "smv:0.55" },
+            "Tags: reference, sewing, needle, juki ddl-8700, brother db2-b755, smv 0.45, smv 0.55.",
+        Tags: new() { "reference", "sewing", "needle", "juki ddl-8700", "brother db2-b755", "smv:0.45", "smv:0.55" },
         Source: "sop", Department: "sewing", Category: "sop");
 
     private static DemoSeed DemoAql15Table() => new(
         Id: "demo-aql-1.5-sampling",
-        Title: "Demo · AQL 1.5 sampling — single sampling plan (normal inspection)",
+        Title: "AQL 1.5 sampling — single sampling plan (normal inspection)",
         Body:
-            "# AQL 1.5 sampling plan (DEMO)\n\n" +
+            "# AQL 1.5 sampling plan (BunonBrain reference)\n\n" +
             "Acceptance Quality Limit 1.5% is the most common cut for premium / safety-critical " +
             "shipments (children's wear, technical outerwear, intimate apparel). Use the locked " +
             "tables below for normal inspection; switch to tightened when 2 of any 5 consecutive " +
@@ -517,14 +518,14 @@ public static class DbInitializer
             "Switch to tightened (move one row down the table) after 2 of 5 consecutive lots are " +
             "rejected on original inspection. Switch back to normal after 5 accepted lots on " +
             "tightened. Use skip-lot only after 10 consecutive accepted lots on tightened.",
-        Tags: new() { "demo", "qc", "aql", "aql:1.5", "compliance" },
+        Tags: new() { "reference", "qc", "aql", "aql:1.5", "compliance" },
         Source: "sop", Department: "qc", Category: "qc");
 
     private static DemoSeed DemoAql25Table() => new(
         Id: "demo-aql-2.5-sampling",
-        Title: "Demo · AQL 2.5 sampling — single sampling plan (normal inspection)",
+        Title: "AQL 2.5 sampling — single sampling plan (normal inspection)",
         Body:
-            "# AQL 2.5 sampling plan (DEMO)\n\n" +
+            "# AQL 2.5 sampling plan (BunonBrain reference)\n\n" +
             "AQL 2.5% is the default for general apparel export. Use the tables below for normal " +
             "inspection; switch to tightened or reduced per the switching rules in the AQL 1.5 " +
             "document. The same sample-size brackets apply; only the accept / reject numbers change.\n\n" +
@@ -548,15 +549,15 @@ public static class DbInitializer
             "Open a QC inspection card with lot code, sample size, accept / reject numbers, defect " +
             "category breakdown (stitch skip, open seam, oil stain, shading, measurement), and the " +
             "inspector's badge id. Route the card to the floor QC supervisor before disposition.",
-        Tags: new() { "demo", "qc", "aql", "aql:2.5", "compliance" },
+        Tags: new() { "reference", "qc", "aql", "aql:2.5", "compliance" },
         Source: "sop", Department: "qc", Category: "qc");
 
     private static DemoSeed DemoJukiErrorTable() => new(
         Id: "demo-juki-error-codes",
-        Title: "Demo · Juki lockstitch error-code table (DDL-8700 family)",
+        Title: "Juki lockstitch error-code table (DDL-8700 family)",
         Body:
-            "# Juki lockstitch error-code table — DDL-8700 family (DEMO)\n\n" +
-            "This is a demo, condensed reference for the most common Juki DDL-8700 / DDL-9000C " +
+            "# Juki lockstitch error-code table — DDL-8700 family (BunonBrain reference)\n\n" +
+            "This is a condensed reference for the most common Juki DDL-8700 / DDL-9000C " +
             "lockstitch alarms. Always confirm with the vendor manual before changing boards or " +
             "stepper drives.\n\n" +
             "## E-01 — needle-up position not detected\n\n" +
@@ -580,15 +581,15 @@ public static class DbInitializer
             "- Fix: clean the fan filter, drop the programmed max stitch rate to 4000 RPM, verify " +
             "  ambient with the floor thermometer. Replace the drive only after the above is " +
             "  confirmed.",
-        Tags: new() { "demo", "sewing", "juki ddl-8700", "error-code" },
+        Tags: new() { "reference", "sewing", "juki ddl-8700", "error-code" },
         Source: "sop", Department: "sewing", Category: "sop");
 
     private static DemoSeed DemoBrotherErrorTable() => new(
         Id: "demo-brother-error-codes",
-        Title: "Demo · Brother lockstitch error-code table (BAS-311H / DB2-B755)",
+        Title: "Brother lockstitch error-code table (BAS-311H / DB2-B755)",
         Body:
-            "# Brother lockstitch error-code table — BAS-311H / DB2-B755 (DEMO)\n\n" +
-            "Demo, condensed reference for the most common Brother lockstitch alarms. Confirm with " +
+            "# Brother lockstitch error-code table — BAS-311H / DB2-B755 (BunonBrain reference)\n\n" +
+            "Condensed reference for the most common Brother lockstitch alarms. Confirm with " +
             "the vendor manual before swapping control boards.\n\n" +
             "## Err-401 — bobbin thread exhaustion\n\n" +
             "- Cause: bobbin ran out mid-seam; rarely a false trip from a loose bobbin case.\n" +
@@ -613,15 +614,15 @@ public static class DbInitializer
             "- Cause: encoder disc dirty, or belt slip between the motor and the main shaft.\n" +
             "- Fix: clean the encoder disc with isopropyl alcohol, re-tension the belt to 35 N " +
             "  deflection, run a 200-RPM idle for 30 s. Replace the encoder only after both fail.",
-        Tags: new() { "demo", "sewing", "brother bas-311h", "error-code" },
+        Tags: new() { "reference", "sewing", "brother bas-311h", "error-code" },
         Source: "sop", Department: "sewing", Category: "sop");
 
     private static DemoSeed DemoAccordFireSafety() => new(
         Id: "demo-accord-fire-safety-checklist",
-        Title: "Demo · ACCORD / RSC fire & electrical safety checklist",
+        Title: "ACCORD / RSC fire & electrical safety checklist",
         Body:
-            "# ACCORD / RSC fire & electrical safety checklist (DEMO)\n\n" +
-            "Demo checklist inspired by the Accord and RSC fire, electrical and building safety " +
+            "# ACCORD / RSC fire & electrical safety checklist (BunonBrain reference)\n\n" +
+            "Checklist inspired by the Accord and RSC fire, electrical and building safety " +
             "programmes for Bangladesh RMG factories. Always refer to the latest Accord / RSC " +
             "guidance before signing off an audit; this is a working aid, not a substitute.\n\n" +
             "## 1. Fire detection and alarm\n\n" +
@@ -654,14 +655,14 @@ public static class DbInitializer
             "- Monthly self-audit signed by the factory manager and the safety officer.\n" +
             "- Quarterly third-party audit by an Accord / RSC approved firm.\n" +
             "- Every corrective action with a 30-day due date logged in the safety register.\n",
-        Tags: new() { "demo", "compliance", "fire-safety", "electrical", "accord", "rsc" },
+        Tags: new() { "reference", "compliance", "fire-safety", "electrical", "accord", "rsc" },
         Source: "compliance", Department: "general", Category: "compliance");
 
     private static DemoSeed DemoSmvDhuDefinition() => new(
         Id: "demo-smv-dhu-definition",
-        Title: "Demo · SMV & DHU definitions with a worked example",
+        Title: "SMV & DHU definitions with a worked example",
         Body:
-            "# SMV & DHU definitions (DEMO)\n\n" +
+            "# SMV & DHU definitions (BunonBrain reference)\n\n" +
             "Two of the most-quoted production-engineering numbers in apparel — SMV and DHU — " +
             "mean very different things and are easy to swap. This is a working definition, not a " +
             "substitute for the buyer-specific manuals.\n\n" +
@@ -689,14 +690,14 @@ public static class DbInitializer
             "The line is running well below throughput target and quality is healthy. The first " +
             "lever to pull is operator balance, not quality — at this DHU the rework cost is " +
             "negligible compared to the throughput gap.",
-        Tags: new() { "demo", "production-engineering", "smv", "dhu", "sah" },
+        Tags: new() { "reference", "production-engineering", "smv", "dhu", "sah" },
         Source: "manual", Department: "general", Category: "sop");
 
     private static DemoSeed DemoBanglaFaq() => new(
         Id: "demo-bangla-rag-faq",
-        Title: "Demo · বাংলা FAQ — লাইন দক্ষতা, সুই ভাঙা ও AQL",
+        Title: "বাংলা FAQ — লাইন দক্ষতা, সুই ভাঙা ও AQL",
         Body:
-            "# বাংলা FAQ — লাইন দক্ষতা, সুই ভাঙা ও AQL (DEMO)\n\n" +
+            "# বাংলা FAQ — লাইন দক্ষতা, সুই ভাঙা ও AQL (BunonBrain reference)\n\n" +
             "নিচে বাংলায় প্রায়শই জিজ্ঞাসিত প্রশ্ন ও উত্তরগুলো দেওয়া হলো। এগুলো শুধুমাত্র " +
             "ডেমো — চূড়ান্ত সিদ্ধান্তের আগে সুপারভাইজার বা কোয়ালিটি লিডের সাথে যাচাই করুন।\n\n" +
             "## ১. লাইন দক্ষতা কীভাবে বাড়াবো?\n" +
@@ -735,7 +736,7 @@ public static class DbInitializer
             "প্রথমে সেলাই সহায়ক বরাদ্দ দেখুন — বান্ডল স্ক্যান রেট কমে গেছে কিনা যাচাই করুন। " +
             "তারপর কিউসি ব্যাকলগ ও ফিনিশিং স্টেশনের ড্রায়ার সাইকেল দেখুন। সাধারণত এই তিনটি " +
             "জায়গায় ৯০% ক্ষেত্রে সমাধান পাওয়া যায়।",
-        Tags: new() { "demo", "faq", "bangla", "line-efficiency", "needle", "aql" },
+        Tags: new() { "reference", "faq", "bangla", "line-efficiency", "needle", "aql" },
         Source: "faq", Department: "general", Category: "policy");
 
     // --- line-board -------------------------------------------------------

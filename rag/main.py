@@ -2,13 +2,18 @@
 
     uvicorn main:app --port 8000          # run from this folder
 
-Not called by the BunonBrain backend yet (it has its own pgvector RAG). Routes:
+Called by the BunonBrain API for Ask and agent runs. Each company has its own
+collection (`<PYRAG_COLLECTION_NAME>_<company id>`) and the shared library is
+`PYRAG_COLLECTION_NAME`; a company's question searches both. Routes:
 
     GET    /health                                          -> {status, ready, qdrant}
     POST   /api/kb/{collection}/ingest?document_id=&filename=&chunk_size=&chunk_overlap=
                                                               -> {pages, chunks}
       (raw PDF bytes as the request body)
-    POST   /api/kb/{collection}/query   {question, top_k?, similarity_threshold?}
+    PUT    /api/kb/{collection}/documents/{document_id}  {title, text, shared?}
+                                                              -> {pages, chunks}
+      (a plain-text Knowledge page document; replaces an earlier copy)
+    POST   /api/kb/{collection}/query   {question, top_k?, similarity_threshold?, extra_collections?}
                                                               -> {answer, sources: [...]}
     DELETE /api/kb/{collection}/documents/{document_id}      -> 204
     DELETE /api/kb/{collection}                              -> 204
@@ -43,7 +48,8 @@ from pydantic import BaseModel
 import config
 from api.chat import KnowledgeBaseNotIndexedError, answer_question
 from api.health import qdrant_is_healthy
-from api.ingest import ScannedPdfError, UnreadablePdfError, ingest_document
+from api.ingest import ScannedPdfError, UnreadablePdfError, ingest_document, ingest_text
+from rag import answer_cache
 from rag.step05_embedding import get_embeddings
 from rag.step06_vector_store import delete_collection, delete_document
 from rag.step10_generate import get_llm
@@ -95,7 +101,9 @@ _COLLECTION_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 def _validate_collection(collection: str) -> str:
-    if not _COLLECTION_RE.fullmatch(collection):
+    # A name ending in the answer-cache suffix would read or write another
+    # collection's cached answers as if they were documents.
+    if not _COLLECTION_RE.fullmatch(collection) or collection.endswith(answer_cache.CACHE_SUFFIX):
         raise HTTPException(status_code=400, detail="Invalid Knowledge Base collection name.")
     return collection
 
@@ -106,6 +114,18 @@ class QueryIn(BaseModel):
     similarity_threshold: Optional[float] = None
     # False = ignore earlier answers and ask the model again ("ask fresh").
     use_cache: bool = True
+    # Other collections searched together with this one, e.g. a company's own
+    # store plus the shared library. Cached answers stay keyed on the path's
+    # collection, so one company never gets another company's cached answer.
+    extra_collections: Optional[List[str]] = None
+
+
+class TextDocumentIn(BaseModel):
+    title: str = ""
+    text: str
+    # True for the shared library, which other collections search too: every
+    # cached answer is then forgotten, not only this collection's.
+    shared: bool = False
 
 
 class SourceOut(BaseModel):
@@ -238,6 +258,9 @@ def query(collection: str, body: QueryIn) -> AnswerOut:
     question = body.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="question is required")
+    extra = [_validate_collection(c) for c in (body.extra_collections or [])]
+    if len(extra) > _MAX_EXTRA_COLLECTIONS:
+        raise HTTPException(status_code=400, detail=f"At most {_MAX_EXTRA_COLLECTIONS} extra collections.")
 
     try:
         _ensure_ready()
@@ -247,6 +270,7 @@ def query(collection: str, body: QueryIn) -> AnswerOut:
     try:
         result = answer_question(
             collection_name=collection,
+            extra_collections=[c for c in extra if c != collection],
             question=question,
             top_k=body.top_k or config.TOP_K,
             similarity_threshold=body.similarity_threshold,
@@ -303,6 +327,44 @@ def provider_failure_detail(exc: BaseException) -> str:
     if status is not None:
         return f"{name} failed to answer (HTTP {status}). Try again shortly."
     return f"Answering failed ({type(exc).__name__}). See the RAG service log."
+
+
+_MAX_EXTRA_COLLECTIONS = 3
+_MAX_TEXT_CHARS = 1_000_000
+_DOCUMENT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+
+@app.put("/api/kb/{collection}/documents/{document_id}", response_model=IngestOut)
+async def put_text_document(collection: str, document_id: str, body: TextDocumentIn) -> IngestOut:
+    """Store one plain-text document (a BunonBrain Knowledge page document) in
+    `collection`, replacing any earlier copy with the same id."""
+    _require_server_mode()
+    collection = _validate_collection(collection)
+    if not _DOCUMENT_ID_RE.fullmatch(document_id):
+        raise HTTPException(status_code=400, detail="Invalid document id.")
+    if not body.text.strip():
+        raise HTTPException(status_code=400, detail="The document has no text.")
+    if len(body.text) > _MAX_TEXT_CHARS:
+        raise HTTPException(status_code=413, detail=f"The document is longer than {_MAX_TEXT_CHARS} characters.")
+
+    try:
+        _ensure_ready()
+        result = await run_in_threadpool(
+            ingest_text,
+            collection_name=collection,
+            document_id=document_id,
+            title=body.title[:300],
+            text=body.text,
+            chunk_size=config.CHUNK_SIZE,
+            chunk_overlap=config.CHUNK_OVERLAP,
+            embeddings=_state["embeddings"],
+        )
+    except Exception as exc:  # noqa: BLE001 - an AI provider or Qdrant call failed
+        traceback.print_exc()
+        raise HTTPException(status_code=503, detail=provider_failure_detail(exc)) from exc
+    if body.shared:
+        answer_cache.clear_all()
+    return IngestOut(**result)
 
 
 @app.delete("/api/kb/{collection}/documents/{document_id}", status_code=204)

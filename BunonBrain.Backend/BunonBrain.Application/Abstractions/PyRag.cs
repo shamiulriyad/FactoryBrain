@@ -9,17 +9,32 @@ namespace BunonBrain.Application.Abstractions.Interfaces;
 public interface IPyRagClient
 {
     /// <summary>
-    /// POST /api/kb/{collection}/query. Throws <see cref="PyRagUnavailableException"/>
+    /// POST /api/kb/{collection}/query, searching <paramref name="scope"/>'s
+    /// collection and its extra ones. Throws <see cref="PyRagUnavailableException"/>
     /// when the service can't be reached or returns an error.
     /// </summary>
     /// <param name="useCache">False: never reuse an earlier answer (the service asks its model again).</param>
-    Task<PyRagAnswer> QueryAsync(string question, CancellationToken ct, bool useCache = true);
+    Task<PyRagAnswer> QueryAsync(string question, PyRagScope scope, CancellationToken ct, bool useCache = true);
+
+    /// <summary>
+    /// PUT /api/kb/{collection}/documents/{documentId}: store one plain-text
+    /// document, replacing an earlier copy. Returns the number of chunks.
+    /// Throws <see cref="PyRagUnavailableException"/> on any failure.
+    /// </summary>
+    /// <param name="shared">The shared library: the service then forgets every company's cached answers.</param>
+    Task<int> PutTextDocumentAsync(string collection, string documentId, string title, string text, bool shared, CancellationToken ct);
 
     /// <summary>GET /health. Never throws.</summary>
     Task<PyRagHealth> HealthAsync(CancellationToken ct);
 
     PyRagOptions Options { get; }
 }
+
+/// <summary>
+/// The collection a question is asked in (its cached answers are kept there)
+/// and the other collections searched with it.
+/// </summary>
+public sealed record PyRagScope(string Collection, IReadOnlyList<string> Extra);
 
 /// <summary>
 /// <c>Answer</c> is the model's text with the [S1] markers stripped;
@@ -52,6 +67,21 @@ public sealed record PyRagOptions(
     TimeSpan Timeout)
 {
     public const string DefaultUrl = "http://localhost:8000";
+
+    /// <summary>A company's own store in the service: <c>{Collection}_{company id}</c>.</summary>
+    public string CompanyCollection(Guid factoryId) => $"{Collection}_{factoryId:N}";
+
+    /// <summary>
+    /// What a question searches: a company's own store plus the shared
+    /// library (<see cref="Collection"/>), or the shared library alone when
+    /// no company is given. Never another company's store.
+    /// </summary>
+    public PyRagScope ScopeFor(Guid? factoryId) => factoryId is { } id
+        ? new PyRagScope(CompanyCollection(id), new[] { Collection })
+        : new PyRagScope(Collection, Array.Empty<string>());
+
+    /// <summary>Where a Knowledge document is stored: its company's store, or the shared library.</summary>
+    public string CollectionFor(Guid? factoryId) => factoryId is { } id ? CompanyCollection(id) : Collection;
 
     public static PyRagOptions FromEnvironment(Func<string, string?> env)
     {

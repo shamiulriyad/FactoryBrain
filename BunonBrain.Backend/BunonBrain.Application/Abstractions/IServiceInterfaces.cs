@@ -41,7 +41,8 @@ public interface IAskHistoryService
 
 public interface IAskService
 {
-    Task<AskAnswerResponse> AskAsync(AskRequest req, CancellationToken ct);
+    /// <summary>Answers from the caller's company store plus the shared library (see <c>KnowledgeScope</c>).</summary>
+    Task<AskAnswerResponse> AskAsync(BunonBrain.Application.Access.AccessContext caller, AskRequest req, CancellationToken ct);
 }
 
 /// <summary>
@@ -151,7 +152,9 @@ public interface IRagService
     /// (<c>manual | sop | compliance | faq</c>). Embedding vectors are
     /// never returned.
     /// </summary>
-    Task<IReadOnlyList<DocumentListItem>> ListDocumentsAsync(string? source, CancellationToken ct = default);
+    /// <param name="factoryIds">Companies whose own documents are listed next to the shared
+    /// library; null lists every company's (a platform caller).</param>
+    Task<IReadOnlyList<DocumentListItem>> ListDocumentsAsync(string? source, IReadOnlyCollection<Guid>? factoryIds, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -165,7 +168,9 @@ public sealed record IngestInput(
     IReadOnlyList<string> Tags,
     string Content,
     string? Url,
-    bool IsDemo
+    bool IsDemo,
+    /// <summary>The company the document belongs to; null for the shared library.</summary>
+    Guid? FactoryId = null
 );
 
 /// <summary>

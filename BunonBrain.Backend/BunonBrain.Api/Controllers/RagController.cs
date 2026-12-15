@@ -57,6 +57,7 @@ public class RagController : ControllerBase
     private readonly EmbeddingReindexService _reindex;
     private readonly IAiSettingsProvider _settings;
     private readonly BunonBrainDbContext _db;
+    private readonly KnowledgeAskSync _askSync;
     private readonly ILogger<RagController> _log;
 
     public RagController(
@@ -66,11 +67,12 @@ public class RagController : ControllerBase
         EmbeddingReindexService reindex,
         IAiSettingsProvider settings,
         BunonBrainDbContext db,
+        KnowledgeAskSync askSync,
         ILogger<RagController> log)
     {
         _rag = rag; _resolver = resolver; _admin = admin;
         _reindex = reindex; _settings = settings;
-        _db = db; _log = log;
+        _db = db; _askSync = askSync; _log = log;
     }
 
     /// <summary>
@@ -133,6 +135,18 @@ public class RagController : ControllerBase
         // (registered in Program.cs); on failure it short-circuits with a
         // 400 ValidationProblemDetails (RFC 7807 with an errors map) before
         // this method runs.
+        Guid? factoryId;
+        try
+        {
+            // The caller's company (or the one chosen); only a platform
+            // administrator can add to the shared library every company reads.
+            factoryId = await KnowledgeScope.ResolveAsync(_db, this.Caller(), body!.FactoryId, forDocument: true, ct);
+        }
+        catch (KnowledgeScopeException ex)
+        {
+            return StatusCode(ex.Status, new { error = ex.Code, message = ex.Message });
+        }
+
         var outcome = await _rag.IngestAsync(new IngestInput(
             Title:   body!.Title.Trim(),
             TitleBn: string.IsNullOrWhiteSpace(body.TitleBn) ? null : body.TitleBn.Trim(),
@@ -140,7 +154,10 @@ public class RagController : ControllerBase
             Tags:    body.Tags ?? new List<string>(),
             Content: body.Content,
             Url:     string.IsNullOrWhiteSpace(body.Url) ? null : body.Url.Trim(),
-            IsDemo:  false), ct);
+            IsDemo:  false,
+            FactoryId: factoryId), ct);
+        // Copy it to the store Ask searches now rather than at the next sweep.
+        _askSync.Nudge();
 
         _log.LogInformation(
             "Ingested {DocId}: {Chunks} chunks (provider={Provider} model={Model} dims={Dims} embedded={Embedded}).",
@@ -165,7 +182,8 @@ public class RagController : ControllerBase
     [RequirePermission(Permissions.KnowledgeView)]
     public async Task<IActionResult> ListDocuments([FromQuery] string? source, CancellationToken ct)
     {
-        var docs = await _rag.ListDocumentsAsync(source, ct);
+        var caller = this.Caller();
+        var docs = await _rag.ListDocumentsAsync(source, caller.IsPlatform ? null : caller.FactoryIds.ToList(), ct);
         return Ok(docs);
     }
 

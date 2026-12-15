@@ -1,5 +1,8 @@
+using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Ask;
 using BunonBrain.Application.Abstractions.Interfaces;
+using BunonBrain.Infrastructure.Persistence;
+using BunonBrain.Infrastructure.Rag;
 
 namespace BunonBrain.Infrastructure.Services;
 
@@ -14,19 +17,24 @@ namespace BunonBrain.Infrastructure.Services;
 public sealed class AskService : IAskService
 {
     private readonly IPyRagClient _rag;
+    private readonly BunonBrainDbContext _db;
     private readonly ILogger<AskService> _log;
 
-    public AskService(IPyRagClient rag, ILogger<AskService> log)
-    { _rag = rag; _log = log; }
+    public AskService(IPyRagClient rag, BunonBrainDbContext db, ILogger<AskService> log)
+    { _rag = rag; _db = db; _log = log; }
 
-    public async Task<AskAnswerResponse> AskAsync(AskRequest req, CancellationToken ct)
+    /// <exception cref="KnowledgeScopeException">The company asked for is out of reach, or one must be chosen.</exception>
+    public async Task<AskAnswerResponse> AskAsync(AccessContext caller, AskRequest req, CancellationToken ct)
     {
         // The Python service has no department/category metadata, so a filter can't narrow it.
         if (req.Filter is not null)
             _log.LogInformation("Ask filter ignored: the RAG service does not support metadata filters.");
 
-        var result = await _rag.QueryAsync(req.Query, ct, useCache: req.Fresh != true);
-        var citations = BuildCitations(result.Sources, _rag.Options.Collection);
+        // The company's own store plus the shared library; never another company's documents.
+        var factoryId = await KnowledgeScope.ResolveAsync(_db, caller, req.FactoryId, forDocument: false, ct);
+        var scope = _rag.Options.ScopeFor(factoryId);
+        var result = await _rag.QueryAsync(req.Query, scope, ct, useCache: req.Fresh != true);
+        var citations = BuildCitations(result.Sources, scope.Collection);
 
         // The service only returns sources the answer actually cited; an
         // answer citing nothing is the model saying the documents don't cover it

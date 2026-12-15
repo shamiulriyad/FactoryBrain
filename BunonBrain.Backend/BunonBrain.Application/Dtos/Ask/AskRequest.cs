@@ -8,7 +8,13 @@ public record AskRequest(
     /// <summary>Saved chat to add this question to; null starts a new chat.</summary>
     Guid? ConversationId = null,
     /// <summary>True: don't reuse an earlier answer, ask the model again.</summary>
-    bool? Fresh = null
+    bool? Fresh = null,
+    /// <summary>
+    /// The company whose documents to search (with the shared library).
+    /// Optional for someone with one company; a platform administrator who
+    /// leaves it out searches the shared library only.
+    /// </summary>
+    Guid? FactoryId = null
 );
 
 public record RagFilter(

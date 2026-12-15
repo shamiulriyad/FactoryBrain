@@ -270,12 +270,44 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
     /// <summary>A question containing this gets a reused ("cached") answer while use_cache is true.</summary>
     public const string RagCachedMarker = "REUSE-EARLIER-ANSWER";
 
+    /// <summary>Every question's collection (the URL's) and the extra collections it asked to search too.</summary>
+    public ConcurrentQueue<(string Question, string Collection, string[] Extra)> RagQueryScopes { get; } = new();
+
+    /// <summary>Every document the fake RAG service was sent: its collection, id, title, text and shared flag.</summary>
+    public ConcurrentQueue<(string Collection, string DocumentId, string Title, string Text, bool Shared)> RagDocuments { get; } = new();
+
+    /// <summary>A document whose title contains this is refused with 503 (the service down or out of quota).</summary>
+    public const string RagUploadFailureMarker = "FAIL-RAG-UPLOAD";
+
     private void InstallRagFake() => Http
         .Fake(FakeRagHost, "/health", (_, _) => OutboundHttpGuard.Json("""{"status":"ok","ready":true,"qdrant":"healthy"}"""))
-        .Fake(FakeRagHost, $"/api/kb/{FakeRagCollection}/query", (req, body) =>
+        // The shared library is /api/kb/{FakeRagCollection}, a company's store
+        // /api/kb/{FakeRagCollection}_{company id}: both start with this prefix.
+        .Fake(FakeRagHost, $"/api/kb/{FakeRagCollection}", (req, body) =>
+        {
+            var parts = req.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var collection = Uri.UnescapeDataString(parts[2]);
+            if (req.Method == HttpMethod.Put && parts.Length == 5 && parts[3] == "documents")
+            {
+                using var put = JsonDocument.Parse(body);
+                var title = put.RootElement.GetProperty("title").GetString() ?? "";
+                var text = put.RootElement.GetProperty("text").GetString() ?? "";
+                var shared = put.RootElement.TryGetProperty("shared", out var sh) && sh.ValueKind == JsonValueKind.True;
+                if (title.Contains(RagUploadFailureMarker))
+                    return OutboundHttpGuard.Json("""{"detail":"Google Gemini is out of credits or quota."}""", HttpStatusCode.ServiceUnavailable);
+                RagDocuments.Enqueue((collection, Uri.UnescapeDataString(parts[4]), title, text, shared));
+                return OutboundHttpGuard.Json("""{"pages":1,"chunks":3}""");
+            }
+            return AnswerQuestion(collection, req, body);
+        });
+
+    private HttpResponseMessage AnswerQuestion(string collection, HttpRequestMessage req, string body)
         {
             using var doc = JsonDocument.Parse(body);
             var question = doc.RootElement.GetProperty("question").GetString() ?? "";
+            var extra = doc.RootElement.TryGetProperty("extra_collections", out var ex) && ex.ValueKind == JsonValueKind.Array
+                ? ex.EnumerateArray().Select(e => e.GetString() ?? "").ToArray() : Array.Empty<string>();
+            RagQueryScopes.Enqueue((question, collection, extra));
             RagQuestions.Enqueue((question, req.Headers.TryGetValues("X-Rag-Api-Key", out var k) ? k.FirstOrDefault() : null));
             var useCache = !doc.RootElement.TryGetProperty("use_cache", out var uc) || uc.ValueKind != JsonValueKind.False;
             RagUseCache.Enqueue(useCache);
@@ -292,7 +324,7 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
                 cached_question = reused ? "the earlier question" : null,
                 cached_at = reused ? "2026-11-01T08:00:00+00:00" : null,
             }));
-        });
+        }
 
     public static DbApiFactory LocalEmbeddings(string connectionString) =>
         new(connectionString, new() { ["RAG_EMBEDDING_PROVIDER"] = "local" }, fakes: null);

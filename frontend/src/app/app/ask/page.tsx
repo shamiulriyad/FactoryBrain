@@ -26,6 +26,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { apiJson, errorMessage, isApiError } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
+import { useMyFactories } from "@/components/workers/shared";
 import { askModeLabel, resolveAskMode, shouldShowConfidence, type AskMode } from "@/lib/askMode";
 import type {
   AskConversationDetail,
@@ -75,6 +76,11 @@ export default function AskPage() {
 
   const chats = useResource<AskConversationSummary[]>("/api/ask/conversations");
 
+  // Whose documents to search. Someone with one company always searches it (plus the
+  // shared library); someone who reaches several picks one, or the shared library alone.
+  const { factories } = useMyFactories();
+  const [factoryId, setFactoryId] = useState("");
+
   // A hosted RAG service may be asleep (free hosting stops it after idle time); every
   // status read wakes it. Re-check every 10 s until it is ready, for at most 3 minutes.
   const [waitingForRag, setWaitingForRag] = useState(true);
@@ -123,7 +129,12 @@ export default function AskPage() {
       id: tempId, question: q, answer: "", mode: "live", confidence: 0, citations: [], cached: false,
       createdAt: new Date().toISOString(), pending: true,
     }]);
-    const body: AskRequest = { query: q, ...(activeId ? { conversationId: activeId } : {}), ...(opts.fresh ? { fresh: true } : {}) };
+    const body: AskRequest = {
+      query: q,
+      ...(activeId ? { conversationId: activeId } : {}),
+      ...(opts.fresh ? { fresh: true } : {}),
+      ...(factoryId ? { factoryId } : {}),
+    };
     try {
       const json = await apiJson<AskAnswer>("/api/ask", { method: "POST", body, timeoutMs: 120_000 });
       const answered: MessageView = {
@@ -155,7 +166,7 @@ export default function AskPage() {
         : { title: "No answer", body: errorMessage(e) };
       setMessages((cur) => cur.map((m) => (m.id === tempId ? { ...m, pending: false, error } : m)));
     }
-  }, [activeId, busy, chats, router]);
+  }, [activeId, busy, chats, router, factoryId]);
 
   function newChat() {
     setHistoryOpen(false);
@@ -221,6 +232,18 @@ export default function AskPage() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {factories && factories.length > 1 && (
+                <select
+                  value={factoryId}
+                  onChange={(e) => setFactoryId(e.target.value)}
+                  aria-label="Whose documents to search"
+                  className="control !h-8 !w-auto max-w-[12rem] !text-caption"
+                  data-testid="ask-factory"
+                >
+                  <option value="">Shared library only</option>
+                  {factories.map((f) => <option key={f.id} value={f.id}>{f.code} · {f.name}</option>)}
+                </select>
+              )}
               <RagPill state={ragState} />
               <Button variant="secondary" size="sm" className="md:hidden" onClick={() => setHistoryOpen(true)} aria-label="Open chat history">
                 <History size={14} /> History

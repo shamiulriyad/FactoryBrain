@@ -40,6 +40,7 @@ export const env = {
   highRiskId: need("E2E_HIGH_RISK_ID"),
   fakeLlmFinding: need("E2E_FAKE_LLM_FINDING"),
   forceLlmFailure: need("E2E_FORCE_LLM_FAILURE"),
+  forceRagFailure: need("E2E_FORCE_RAG_FAILURE"),
 };
 
 /**
@@ -90,6 +91,10 @@ export async function fakeLlmStats(): Promise<{
   lastKeySha256: string | null;
   /** Excel AI agent replies the fake model gave. */
   excelAi?: number;
+  /** Questions the fake RAG service answered (Ask, agent runs). */
+  rag?: number;
+  /** Questions the fake RAG service was told to fail. */
+  ragFailures?: number;
 }> {
   const ctx = await request.newContext();
   const res = await ctx.get(`${env.fakeLlmUrl}/__stats`);

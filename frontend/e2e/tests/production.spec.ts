@@ -23,7 +23,19 @@ let styleId = "";
 let orderId = "";
 let planId = "";
 
-async function as(browser: Browser, role: "admin" | "operator" | "supervisor", next: string) {
+/**
+ * Lines and styles belong to a company. The Super Admin works on "All factories",
+ * so the form asks which one: the scenario runs in the default company (MAIN).
+ */
+async function chooseMainFactory(page: Page, testId: string) {
+  const select = page.getByTestId(testId);
+  await expect(select).toBeVisible();
+  const value = await select.locator("option", { hasText: /^MAIN · / }).getAttribute("value");
+  expect(value, "the MAIN company is offered").toBeTruthy();
+  await select.selectOption(value!);
+}
+
+async function as(browser: Browser, role: "admin" | "operator" | "supervisor" | "mviewer", next: string) {
   const context = await browser.newContext();
   const page = await context.newPage();
   await prepare(page);
@@ -32,16 +44,18 @@ async function as(browser: Browser, role: "admin" | "operator" | "supervisor", n
 }
 
 /** Sign in on the production page, then open one of its tabs. */
-async function loginTo(page: Page, role: "admin" | "operator" | "supervisor", tab: string) {
+async function loginTo(page: Page, role: "admin" | "operator" | "supervisor" | "mviewer", tab: string) {
   await login(page, role, "/app/production");
   await page.goto(`/app/production?tab=${tab}`);
 }
 
 // Each user has one refresh-token slot: an API login as the user whose browser
 // session is open would sign that session out. Reads therefore go through the
-// supervisor (read-only here), and a user's own approvals through their browser session.
+// Management Viewer (read-only, whole company), and a user's own approvals through
+// their browser session. Not the Production Supervisor: they see only their own
+// lines, and this persona has none, so the scenario's line is (rightly) out of reach.
 async function planDetail() {
-  const api = await apiAs("supervisor");
+  const api = await apiAs("mviewer");
   const res = await api.get(`/api/production/plans/${planId}`);
   expect(res.status()).toBe(200);
   const body = await res.json();
@@ -84,6 +98,7 @@ test("a Production Supervisor reads production pages but has no write controls, 
 test("an Admin sets up a line, a shift and a style with its operation bulletin", async ({ page }) => {
   await loginTo(page, "admin", "setup");
   await page.getByTestId("line-new").click();
+  await chooseMainFactory(page, "line-factory");
   await page.getByTestId("line-id").fill(lineId);
   await page.getByTestId("line-name").fill("E2E Line");
   await page.getByTestId("line-workstations").fill("4");
@@ -113,6 +128,7 @@ test("an Admin sets up a line, a shift and a style with its operation bulletin",
   await page.getByTestId("shift-form").getByRole("button", { name: "Cancel" }).click();
 
   await page.getByTestId("style-new").click();
+  await chooseMainFactory(page, "style-factory");
   await page.getByTestId("style-code").fill("E2E-ST");
   await page.getByTestId("style-name").fill("E2E Polo");
   await page.getByTestId("style-smv").fill("2.6");
@@ -132,8 +148,10 @@ test("an Admin sets up a line, a shift and a style with its operation bulletin",
   expect(style.operations).toHaveLength(4);
   expect(style.smvBasis).toBe("approved");
   styleId = style.id;
-  // A second style without a bulletin, for the missing-inputs case.
-  expect((await api.post("/api/production/styles", { data: { code: "E2E-EMPTY", name: "No bulletin", approvedSmv: 5 } })).status()).toBe(201);
+  // A second style without a bulletin, for the missing-inputs case (in the same company: a style belongs to one).
+  const factories = (await (await api.get("/api/factories")).json()) as Array<{ id: string; code: string }>;
+  const mainId = factories.find((f) => f.code === "MAIN")!.id;
+  expect((await api.post("/api/production/styles", { data: { code: "E2E-EMPTY", name: "No bulletin", approvedSmv: 5, factoryId: mainId } })).status()).toBe(201);
   await api.dispose();
 });
 
@@ -141,6 +159,8 @@ test("an Operator creates an order and a plan; it goes live only after approval 
   await loginTo(page, "operator", "orders");
   await page.getByTestId("order-new").click();
   await page.getByTestId("order-number").fill(orderNumber);
+  // An order without a buyer is kept as a draft (hidden from the default "open" list); with one it is planned.
+  await page.getByTestId("order-form").getByLabel("Buyer (optional)").fill("E2E buyer");
   await page.getByTestId("order-style").selectOption(styleId);
   await page.getByTestId("order-quantity").fill("2000");
   await page.getByTestId("order-due").fill(day(3));
@@ -305,7 +325,7 @@ test("a line-balance proposal needs an Admin's approval before it becomes the re
   await page.getByTestId("proposal-submit").click();
   await expect(page.getByTestId("proposal-status")).toHaveText("Waiting for approval");
 
-  const api = await apiAs("supervisor");
+  const api = await apiAs("mviewer");
   const approvalId = (await (await api.get(`/api/production/balance/proposals/${proposalId}`)).json()).approval.id;
   await api.dispose();
   // High risk: the Operator can't decide it (the API's 403 is covered by the backend tests)…
@@ -323,7 +343,8 @@ test("a line-balance proposal needs an Admin's approval before it becomes the re
 });
 
 test("the history tab filters and pages through persisted records", async ({ page }: { page: Page }) => {
-  await loginTo(page, "supervisor", "history");
+  // A read-only role that sees the whole company (a supervisor would see only their own lines).
+  await loginTo(page, "mviewer", "history");
   await page.getByTestId("history-line").selectOption(lineId);
   await expect(page.getByTestId("history-row")).toHaveCount(4);
   await page.getByTestId("history-stage").selectOption("cutting");

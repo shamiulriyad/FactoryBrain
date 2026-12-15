@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiAs, creds, env, expandNav, login, prepare } from "./helpers";
 
 // Pages wired to the API in the frontend integration pass: role-aware
@@ -14,12 +14,45 @@ test.beforeEach(async ({ page }) => {
 
 const nav = (page: Page, id: string) => page.getByTestId(`nav-${id}`);
 
+/**
+ * Search, as a user does it: Ctrl K puts the cursor in the sidebar's search box, Enter hands
+ * the text to the search palette, which lists the pages and settings the user may open.
+ */
+async function searchPages(page: Page, query: string) {
+  await page.keyboard.press("Control+K");
+  await page.keyboard.type(query);
+  await page.keyboard.press("Enter");
+  const palette = page.getByRole("dialog", { name: "Search pages" });
+  await expect(palette).toBeVisible();
+  await expect(palette.locator("input")).toHaveValue(query);
+  return palette;
+}
+const pageOption = (scope: Locator, href: string) => scope.locator(`[id="cp-${href}"]`);
+
 test("navigation follows the signed-in user's permissions, and admin pages refuse other roles", async ({ page, browser }) => {
+  // A Production Supervisor gets a short menu for their daily work (lib/navigation.ts ROLE_MENUS).
   await login(page, "supervisor", "/app");
   await expandNav(page);
-  await expect(nav(page, "knowledge")).toBeVisible();
-  await expect(nav(page, "approvals")).toBeVisible();
-  await expect(nav(page, "audit")).toHaveCount(0);
+  for (const id of ["ask", "qc", "planning"]) await expect(nav(page, id)).toBeVisible();
+  // Test ids come from the page address (navTestId); Home (/app) and Floor board (/app/overview) share
+  // "nav-overview", so the Floor board is found by its address.
+  await expect(page.locator('[data-testid="nav-overview"][href="/app/overview"]')).toBeVisible();
+  // Pages they may open but that are not in their menu (knowledge base, approvals), and a page they may not open (audit).
+  for (const id of ["knowledge", "approvals", "audit"]) await expect(nav(page, id)).toHaveCount(0);
+
+  // A shorter menu never hides access: search finds the pages their permissions allow, and only those.
+  let palette = await searchPages(page, "approvals");
+  await expect(pageOption(palette, "/app/approvals")).toBeVisible();
+  await palette.locator("input").fill("knowledge");
+  await expect(pageOption(palette, "/app/knowledge")).toBeVisible();
+  await palette.locator("input").fill("audit");
+  await expect(pageOption(palette, "/app/audit")).toHaveCount(0);
+  await palette.locator("input").fill("knowledge");
+  await pageOption(palette, "/app/knowledge").click();
+  await expect(page).toHaveURL(/\/app\/knowledge/);
+  await expect(page.getByTestId("kb-readonly")).toBeVisible();
+  palette = page.getByRole("dialog", { name: "Search pages" });
+  await expect(palette).toHaveCount(0);
 
   // A deep link to an Admin page shows an explanation instead of the page.
   await page.goto("/app/audit");
@@ -139,11 +172,23 @@ test("agents come from the server; an Operator runs one and a supervisor can't",
   await opContext.close();
 });
 
-test("floor alerts: an Operator acknowledges one; a Factory Manager only reads", async ({ page, browser }) => {
-  await login(page, "manager", "/app/activity");
+test("floor alerts: an Operator acknowledges one; a Management Viewer only reads", async ({ page, browser }) => {
+  // The Management Viewer sees alerts (monitoring.view) but may not review them; the Factory
+  // Manager may (monitoring.alerts.review), as the Operator below, who holds that role, shows.
+  await login(page, "mviewer", "/app/activity");
   await page.getByTestId("alerts-tab-all").click();
-  await expect(page.getByTestId("floor-alert").first()).toBeVisible();
+  const shown = page.getByTestId("floor-alert").first();
+  await expect(shown).toBeVisible();
   await expect(page.getByTestId("floor-alert-toggle")).toHaveCount(0);
+  // The server agrees: it lists the alerts to this role but refuses a change
+  // (checked after the page: an API login replaces the browser session).
+  const viewerApi = await apiAs("mviewer");
+  const list = await viewerApi.get("/api/floor-alerts");
+  expect(list.status()).toBe(200);
+  const alertId = ((await list.json()) as { alerts: Array<{ id: string }> }).alerts[0]?.id;
+  expect(alertId, "the viewer can list at least one alert").toBeTruthy();
+  expect((await viewerApi.patch(`/api/floor-alerts/${encodeURIComponent(alertId!)}`, { data: { read: true } })).status()).toBe(403);
+  await viewerApi.dispose();
 
   const opContext = await browser.newContext();
   const op = await opContext.newPage();
@@ -164,10 +209,14 @@ test("an expired session returns to sign-in and says why", async ({ page, contex
   // The refresh cookie is gone and the API now refuses the access token.
   await context.clearCookies();
   await page.route("**/api/**", (route) => route.fulfill({ status: 401, contentType: "application/problem+json", body: "{}" }));
-  await page.getByRole("button", { name: "Refresh overview" }).click();
-  await page.waitForURL(/\/login\?.*reason=expired/);
+  const expired = page.waitForURL(/\/login\?.*reason=expired/);
+  // The next API call fails: the page the user opens next, or the current page's own
+  // background refresh, whichever comes first (if the refresh wins, the menu is already gone).
+  await page.getByTestId("nav-activity").click({ timeout: 5_000 }).catch(() => undefined);
+  await expired;
   await expect(page.getByTestId("session-expired")).toContainText("Your session expired");
-  expect(new URL(page.url()).searchParams.get("next")).toBe("/app");
+  // Signing in again returns to where the user was.
+  expect(new URL(page.url()).searchParams.get("next")).toMatch(/^\/app(\/activity)?$/);
 });
 
 test("phone layout: navigation drawer and no horizontal scrolling", async ({ browser }) => {
@@ -190,9 +239,11 @@ test("phone layout: navigation drawer and no horizontal scrolling", async ({ bro
     expect(overflow, `horizontal overflow on ${path}`).toBeLessThanOrEqual(1);
   }
 
+  // On a phone the signed-in account is on the top bar; the drawer opens with the company switcher.
+  await expect(page.getByRole("button", { name: `Account: ${email}, Factory Manager` })).toBeVisible();
   await page.getByRole("button", { name: "Open navigation" }).click();
   const drawer = page.getByRole("dialog", { name: "Navigation" });
-  await expect(drawer.getByText(email, { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: /^Main Factory, .*Switch factory$/ })).toBeVisible();
   await expandNav(drawer);
   await drawer.getByTestId("nav-ask").click();
   await page.waitForURL((u) => u.pathname === "/app/ask");

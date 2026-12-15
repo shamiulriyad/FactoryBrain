@@ -2,8 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { apiAs, env, fakeLlmStats, login, prepare } from "./helpers";
 
 // Every state below is produced by the real API for that request; nothing is
-// stubbed in the browser. "Live" uses the harness's local fake model, which
-// an Admin enables through the real Settings API (LLM_BASE_URL points at it).
+// stubbed in the browser. Ask answers through the Python RAG service (here the
+// harness's local fake of it): a cited answer is "Live", an answer citing
+// nothing is "No source", and a failed service is an error, never a substitute
+// answer. The model in Settings → AI does not take part in Ask.
 test.describe.configure({ mode: "serial" });
 
 async function ask(page: Page, question: string) {
@@ -13,7 +15,7 @@ async function ask(page: Page, question: string) {
   const res = await answered;
   expect(res.status()).toBe(200);
   const body = await res.json();
-  await expect(page.getByTestId("ask-finding")).toBeVisible();
+  await expect(page.getByTestId("ask-finding").last()).toBeVisible();
   return body as { mode: string; warning?: string | null; finding: string; citations: unknown[] };
 }
 
@@ -42,15 +44,25 @@ test.afterAll(async () => {
   await setModel(false);
 });
 
-test("no model configured: the answer is labelled Demo, cites sources and shows no confidence", async ({ page }) => {
+test("a cited answer from the RAG service is labelled Live, with its sources and best match", async ({ page }) => {
+  const before = await fakeLlmStats();
   const body = await ask(page, "needle breakage procedure");
-  expect(body.mode).toBe("demo");
-  await expect(chip(page)).toHaveAttribute("data-mode", "demo");
-  await expect(chip(page)).toHaveText("Demo");
-  await expect(page.getByTestId("ask-finding")).toContainText("Demo mode");
-  await expect(page.getByTestId("ask-citations")).toBeVisible();
-  await expect(page.getByText("Not a generated answer: no confidence score")).toBeVisible();
+  expect(body.mode).toBe("live");
+  expect(body.citations.length).toBeGreaterThan(0);
+  await expect(chip(page)).toHaveAttribute("data-mode", "live");
+  await expect(chip(page)).toHaveText("Live");
+  await expect(page.getByTestId("ask-finding")).toContainText("E2E-RAG-ANSWER");
+  const sources = page.getByTestId("ask-citations");
+  await expect(sources).toContainText("Sources (1)");
+  await expect(sources).toContainText("best match 80%");
+  await sources.locator("summary").click();
+  await expect(sources).toContainText("e2e-maintenance-manual.pdf");
   await expect(page.getByTestId("ask-notice")).toHaveCount(0);
+
+  // Answered by the (fake) RAG service, not by the model in Settings → AI.
+  const after = await fakeLlmStats();
+  expect(after.rag ?? 0).toBe((before.rag ?? 0) + 1);
+  expect(after.chat).toBe(before.chat);
 });
 
 test("nothing relevant retrieved: the answer is labelled No source", async ({ page }) => {
@@ -58,44 +70,37 @@ test("nothing relevant retrieved: the answer is labelled No source", async ({ pa
   expect(body.mode).toBe("no_source");
   await expect(chip(page)).toHaveAttribute("data-mode", "no_source");
   await expect(chip(page)).toHaveText("No source");
-  await expect(page.getByTestId("ask-finding")).toContainText("No confident source was found");
   await expect(page.getByTestId("ask-citations")).toHaveCount(0);
 });
 
-test("a model answer is labelled Live and shows its confidence", async ({ page }) => {
+test("Ask does not depend on the Settings model: Live with the model switched on or off", async ({ page }) => {
   await setModel(true);
   const before = await fakeLlmStats();
+  const on = await ask(page, "needle breakage procedure, model on");
+  expect(on.mode).toBe("live");
+  await expect(chip(page).last()).toHaveText("Live");
 
-  const body = await ask(page, "needle breakage procedure");
-  expect(body.mode).toBe("live");
-  await expect(chip(page)).toHaveAttribute("data-mode", "live");
-  await expect(chip(page)).toHaveText("Live");
-  await expect(page.getByTestId("ask-finding")).toContainText(env.fakeLlmFinding);
-  await expect(page.getByText(/^Confidence \d+%$/)).toBeVisible();
-  await expect(page.getByTestId("ask-citations")).toBeVisible();
-
-  const after = await fakeLlmStats();
-  expect(after.chat).toBe(before.chat + 1); // answered by the local fake, nothing else
-});
-
-test("a failed model call falls back to Demo and says why", async ({ page }) => {
-  await setModel(true);
-  const before = await fakeLlmStats();
-
-  const body = await ask(page, `needle breakage ${env.forceLlmFailure}`);
-  expect(body.mode).toBe("demo");
-  expect(body.warning).toContain("language model call failed");
-  await expect(chip(page)).toHaveText("Demo");
-  await expect(page.getByTestId("ask-notice")).toContainText("language model call failed");
-  await expect(page.getByText("Not a generated answer: no confidence score")).toBeVisible();
-
-  const after = await fakeLlmStats();
-  expect(after.failures).toBe(before.failures + 1);
-});
-
-test("with the model switched off again, answers are Demo, not Live", async ({ page }) => {
   await setModel(false);
-  const body = await ask(page, "AQL 1.5 sampling plan normal inspection");
-  expect(body.mode).toBe("demo");
-  await expect(chip(page)).toHaveText("Demo");
+  const off = await ask(page, "AQL 1.5 sampling plan normal inspection, model off");
+  expect(off.mode).toBe("live");
+  await expect(chip(page).last()).toHaveText("Live");
+
+  const after = await fakeLlmStats();
+  expect(after.chat).toBe(before.chat); // the Settings model is never called by Ask
+});
+
+test("when the RAG service fails, Ask shows the error and no made-up answer", async ({ page }) => {
+  const before = await fakeLlmStats();
+  const failed = page.waitForResponse((r) => r.url().endsWith("/api/ask") && r.request().method() === "POST");
+  await page.getByTestId("ask-input").fill(`needle breakage ${env.forceRagFailure}`);
+  await page.getByTestId("ask-input").press("Enter");
+  expect((await failed).status()).toBe(503);
+  await expect(page.getByText("The RAG service is unavailable")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByTestId("ask-finding")).toHaveCount(0);
+  await expect(chip(page)).toHaveCount(0);
+
+  const after = await fakeLlmStats();
+  expect(after.ragFailures ?? 0).toBeGreaterThan(before.ragFailures ?? 0);
+  expect(after.chat).toBe(before.chat);
 });

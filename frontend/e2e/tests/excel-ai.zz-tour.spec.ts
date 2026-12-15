@@ -31,9 +31,15 @@ async function ask(page: Page, text: string) {
 
 test.beforeEach(async ({ page }) => { await prepare(page); });
 
+/** Whether a model was switched on before this file switched one on (the other specs expect it off). */
+let modelWasLive = false;
+
 test.beforeAll(async () => {
   const admin = await apiAs("admin");
   const ok = async (r: Awaited<ReturnType<typeof admin.post>>) => { expect(r.ok(), await r.text()).toBeTruthy(); return (await r.json()) as { id: string }; };
+  const llm = await admin.get("/api/settings/llm");
+  expect(llm.ok(), await llm.text()).toBeTruthy();
+  modelWasLive = ((await llm.json()) as { mode?: string }).mode === "live";
   await ok(await admin.post("/api/settings/llm", { data: { provider: "openai", apiKey: "e2e-fake-key-not-a-real-key", model: "e2e-chat-model" } }));
   const factories = (await (await admin.get("/api/factories")).json()) as { id: string; code: string }[];
   s.factoryId = factories.find((f) => f.code === "MAIN")!.id;
@@ -49,6 +55,17 @@ test.beforeAll(async () => {
   await ok(await admin.post("/api/production/orders", {
     data: { orderNumber: s.orderNumber, styleId: style.id, buyer: "Nordic Wear", quantity: 3000, dueDate: day(20), factoryId: s.factoryId, productCategory: "Knit tops", startDate: day(0), plannedCompletionDate: day(19) },
   }));
+  await admin.dispose();
+});
+
+
+// Put the model back as it was, so files that run later (settings.spec) start from the same state.
+test.afterAll(async () => {
+  if (modelWasLive) return; // it was on before: leave it on (the key can't be read back to restore it exactly)
+  const admin = await apiAs("admin");
+  const res = await admin.post("/api/settings/llm", { data: { clearAll: true } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  expect(((await res.json()) as { mode?: string }).mode).toBe("demo");
   await admin.dispose();
 });
 

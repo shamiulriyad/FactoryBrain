@@ -189,7 +189,7 @@ public class RagController : ControllerBase
     [RequestFormLimits(MultipartBodyLengthLimit = 510L * 1024 * 1024)]
     // One form model, not loose IFormFile parameters: those make [ApiController] add a
     // multipart routing constraint that answers 415 before the permission check runs.
-    public async Task<IActionResult> IngestPdf([FromForm] KnowledgePdfForm form, CancellationToken ct)
+    public async Task<IActionResult> IngestPdf([FromForm] KnowledgePdfForm form, [FromServices] KnowledgeUsageService usage, CancellationToken ct)
     {
         var (file, title, titleBn, source, tags, url, factoryId) =
             (form.File, form.Title, form.TitleBn, form.Source, form.Tags, form.Url, form.FactoryId);
@@ -221,6 +221,20 @@ public class RagController : ControllerBase
         var (scope, scopeError) = await DocumentScopeAsync(factoryId, ct);
         if (scopeError is not null) return scopeError;
 
+        // The company's monthly limits: a warning near them; refused only when enforced and reached.
+        List<string>? usageWarnings = null;
+        if (scope is { } company && await usage.CheckUploadAsync(company, ct) is { } check)
+        {
+            if (check.UploadsBlocked)
+                return StatusCode(StatusCodes.Status429TooManyRequests, new
+                {
+                    error = "usage_limit_reached",
+                    message = "This company has reached a monthly Knowledge limit, so new PDFs are refused until next month. " + string.Join(" ", check.Warnings),
+                    usage = check,
+                });
+            if (check.Warnings.Count > 0) usageWarnings = check.Warnings;
+        }
+
         byte[] bytes;
         using (var buffer = new MemoryStream((int)file.Length))
         {
@@ -232,10 +246,12 @@ public class RagController : ControllerBase
 
         // The text layer, for the document body. A scan has none: Ask's service reads it with its vision model.
         string text;
+        var pageCount = 0;
         try
         {
             var parsed = DocumentTextParser.Parse(bytes, "pdf", MaxPdfPages, RagIngestRequestValidator.MaxContentBytes);
             text = string.Join("\n\n", parsed.Pages.Select(p => p.Text.Trim()).Where(t => t.Length > 0));
+            pageCount = parsed.PageCount;
         }
         catch (DocumentParseException ex) when (ex.Code is DocumentParseException.NoText or DocumentParseException.OcrRequired)
         {
@@ -262,19 +278,24 @@ public class RagController : ControllerBase
             await _files.DeleteAsync(key, CancellationToken.None);
             throw;
         }
+        // Counted before the sync is woken, so its reading updates this entry instead of racing it.
+        try
+        {
+            await usage.RecordUploadAsync(outcome.DocumentId, scope, pageCount, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The document is stored; a missed count must not turn that into an error.
+            _log.LogWarning(ex, "Knowledge usage for PDF {DocId} not recorded at upload; the sync records it.", outcome.DocumentId);
+        }
         _askSync.Nudge();
 
         _log.LogInformation("Ingested PDF {DocId} ({Bytes} bytes, {Chunks} text chunks); queued for the RAG service.",
             outcome.DocumentId, bytes.Length, outcome.Chunks);
         return StatusCode(StatusCodes.Status201Created, new RagIngestResponse(
-            outcome.DocumentId, outcome.Chunks, outcome.Provider, outcome.Model, outcome.Dims, outcome.Embedded, outcome.Warning));
+            outcome.DocumentId, outcome.Chunks, outcome.Provider, outcome.Model, outcome.Dims, outcome.Embedded, outcome.Warning, usageWarnings));
     }
 
-    /// <summary>
-    /// GET /api/rag/documents — list every manual document currently in
-    /// the index, optionally filtered by <c>?source=</c>. Embedding
-    /// vectors are never returned. Newest rows first.
-    /// </summary>
     /// <summary>
     /// The company a new document is for (see <see cref="KnowledgeScope"/>), or the
     /// error to answer. Only a holder of <c>knowledge.manage</c> (platform) adds to the
@@ -331,8 +352,15 @@ public class RagController : ControllerBase
         };
     }
 
+    /// <summary>
+    /// GET /api/rag/documents — the shared library plus the caller's own
+    /// companies' documents (every company's for a platform administrator),
+    /// optionally filtered by <c>?source=</c>. Embedding vectors are never
+    /// returned. Newest rows first. Readable by Ask users and by company
+    /// document managers (who may not use Ask themselves).
+    /// </summary>
     [HttpGet("documents")]
-    [RequirePermission(Permissions.KnowledgeView)]
+    [RequirePermission(Permissions.KnowledgeView, Permissions.KnowledgeCompanyManage)]
     public async Task<IActionResult> ListDocuments([FromQuery] string? source, CancellationToken ct)
     {
         var caller = this.Caller();
@@ -347,7 +375,7 @@ public class RagController : ControllerBase
     /// the API key or a key fragment.
     /// </summary>
     [HttpGet("status")]
-    [RequirePermission(Permissions.KnowledgeView)]
+    [RequirePermission(Permissions.KnowledgeView, Permissions.KnowledgeCompanyManage)]
     public async Task<IActionResult> Status(CancellationToken ct)
     {
         await _settings.GetAsync(ct);

@@ -274,6 +274,45 @@ export type RagIngestResponse = {
   dims: number;
   embedded: boolean;
   warning?: string | null;
+  /** A PDF upload to a company near or at its monthly Knowledge limits. */
+  usageWarnings?: string[] | null;
+};
+
+/** One measured quantity of a company's monthly Knowledge usage (GET /api/rag/usage). */
+export type KnowledgeUsageMetric = {
+  key: "pdfs" | "pages" | "figures" | "scannedPages";
+  label: string;
+  used: number;
+  /** 0 = no limit. */
+  limit: number;
+  percent?: number | null;
+  state: "ok" | "warning" | "reached" | "unlimited";
+};
+
+/** A company's own limits: null/absent uses the deployment default, 0 is no limit. */
+export type KnowledgeUsageLimits = {
+  maxPdfs?: number | null;
+  maxPages?: number | null;
+  maxFigures?: number | null;
+  maxScannedPages?: number | null;
+  enforce?: boolean | null;
+};
+
+export type KnowledgeUsageReport = {
+  factoryId: string;
+  factoryCode: string;
+  factoryName: string;
+  /** yyyy-MM, local time (Asia/Dhaka). */
+  month: string;
+  /** True: new PDFs are refused while a limit is reached. False: warnings only. */
+  enforced: boolean;
+  warnPercent: number;
+  metrics: KnowledgeUsageMetric[];
+  warnings: string[];
+  uploadsBlocked: boolean;
+  /** PDFs Ask hasn't read yet: their figures and scanned pages aren't counted until it has. */
+  pendingPdfs: number;
+  overrides: KnowledgeUsageLimits;
 };
 
 // ── Settings ────────────────────────────────────────────────────────────────

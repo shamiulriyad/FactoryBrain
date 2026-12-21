@@ -40,7 +40,9 @@ public record RagIngestResponse(
     string Model,
     int Dims,
     bool Embedded,
-    string? Warning
+    string? Warning,
+    /// <summary>A PDF upload to a company near or at its monthly Knowledge limits (warnings only unless enforced).</summary>
+    List<string>? UsageWarnings = null
 );
 
 /// <summary>

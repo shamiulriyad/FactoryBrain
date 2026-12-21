@@ -553,6 +553,8 @@ public static class AccessCatalog
                 Permissions.DocCatProduction, Permissions.DocCatHr, Permissions.DocCatStore, Permissions.DocCatQuality,
                 Permissions.DocCatMerchandising, Permissions.DocCatCompliance, Permissions.DocCatCommercial, Permissions.DocCatDevices, Permissions.DocCatProcurement, Permissions.DocCatAccounts, Permissions.DocCatMaintenance, Permissions.DocCatSecurity,
                 Permissions.InventoryView, Permissions.NotificationsView, Permissions.InboxView,
+                // Its own company's Knowledge documents for Ask (not Ask itself, not the shared library).
+                Permissions.KnowledgeCompanyManage,
             }),
 
         new RoleDefinition(SystemRoles.Merchandiser, "Merchandiser",

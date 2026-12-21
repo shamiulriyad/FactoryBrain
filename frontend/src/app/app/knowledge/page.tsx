@@ -26,6 +26,7 @@ import { formatDateTime, formatRelative } from "@/lib/format";
 import { useT } from "@/lib/useT";
 import { cn } from "@/lib/cn";
 import { useMyFactories } from "@/components/workers/shared";
+import { CompanyUsagePanel, PlatformUsagePanel } from "@/components/rag/KnowledgeUsagePanel";
 import {
   KNOWLEDGE_MAX_PDF_BYTES,
   RAG_MAX_CONTENT_BYTES,
@@ -89,6 +90,9 @@ export default function KnowledgePage() {
   const companyManager = useCan(P.KnowledgeCompanyManage);
   const canAdd = platformAdmin || companyManager;
   const canDelete = (d: RagDocument) => platformAdmin || (companyManager && !!d.factoryId);
+  // A Document Controller manages documents without using Ask itself.
+  const canAsk = useCan(P.KnowledgeView);
+  const [usageTick, setUsageTick] = useState(0);
   const [deleting, setDeleting] = useState<RagDocument | null>(null);
   const [source, setSource] = useState<string>("");
   const [query, setQuery] = useState("");
@@ -104,6 +108,7 @@ export default function KnowledgePage() {
     void docs.reload();
     void status.reload();
     void embedding.reload();
+    setUsageTick((n) => n + 1);
   };
 
   const rows = useMemo(() => {
@@ -195,6 +200,12 @@ export default function KnowledgePage() {
           testId="kb-stat-pending"
         />
       </section>
+
+      {platformAdmin ? (
+        <PlatformUsagePanel locale={locale} refreshKey={usageTick} />
+      ) : companyManager ? (
+        <CompanyUsagePanel locale={locale} refreshKey={usageTick} />
+      ) : null}
 
       {s?.degraded && (
         <Callout tone="warning" className="mt-3" title="Embedding provider unavailable">
@@ -346,9 +357,11 @@ export default function KnowledgePage() {
               <dt className="text-fg-tertiary">Origin</dt><dd className="text-fg-secondary">{selected.isDemo ? "Reference document shipped with BunonBrain" : "Added on this page"}</dd>
             </dl>
             <p className="text-caption text-fg-secondary">{STATE_BADGE[docState(selected, embedding.data)].title}</p>
-            <Link href={`/app/ask?q=${encodeURIComponent(selected.title)}`} className="inline-flex text-caption text-accent hover:underline">
-              Ask about this document
-            </Link>
+            {canAsk && (
+              <Link href={`/app/ask?q=${encodeURIComponent(selected.title)}`} className="inline-flex text-caption text-accent hover:underline">
+                Ask about this document
+              </Link>
+            )}
             {canDelete(selected) ? (
               <div className="border-t border-border-subtle pt-4">
                 <Button variant="danger" size="sm" onClick={() => setDeleting(selected)} data-testid="kb-delete">
@@ -562,7 +575,7 @@ function IngestDialog({ open, allowShared, onClose, onIngested }: { open: boolea
         : await apiJson<RagIngestResponse>("/api/rag/ingest", { method: "POST", body, timeoutMs: 120_000 });
       setResult(res);
       toast.push({
-        tone: res.embedded ? "success" : "info",
+        tone: res.embedded && !res.usageWarnings?.length ? "success" : "info",
         title: pdf ? "PDF added" : res.embedded ? "Document ingested" : "Document stored without vectors",
         description: pdf
           ? "Its text, tables, charts and scanned pages reach Ask within a few minutes."
@@ -615,6 +628,11 @@ function IngestDialog({ open, allowShared, onClose, onIngested }: { open: boolea
             {result.warning && <span className="block mt-1">{result.warning}</span>}
           </Callout>
           {!result.embedded && <p className="text-caption text-fg-secondary">Keyword search finds it now. Review a reindex once the embedder is available to add vectors.</p>}
+          {!!result.usageWarnings?.length && (
+            <Callout tone="warning" title="Monthly limit" testId="kb-ingest-usage-warning">
+              <ul className="space-y-0.5">{result.usageWarnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            </Callout>
+          )}
         </div>
       ) : (
         <form id="kb-ingest-form" onSubmit={submit} noValidate className="space-y-4">

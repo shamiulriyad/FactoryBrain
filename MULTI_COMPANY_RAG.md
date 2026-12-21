@@ -86,9 +86,101 @@ company now manages its own documents.
    - answers 503 when Qdrant fails;
    - takes `?shared=true`, which clears every company's cached answers.
 
-Nothing changes for Ask itself, and no migration is needed. The new permission
-is written to the `permissions` and `role_permissions` tables when the API
-starts.
+Nothing changes for Ask itself. The new permission is written to the
+`permissions` and `role_permissions` tables when the API starts.
+
+## Document Controller
+
+The **Document Controller** role also gets `knowledge.company.manage`. It can
+add and delete documents for its own company only, under the same rules as a
+Factory Admin:
+
+- another company's documents answer 404;
+- the shared library can't be added to (403) or deleted from (403).
+
+It does not get `knowledge.view`, so it still can't use Ask. To let it manage
+documents without Ask, these read endpoints now accept either permission:
+
+- the document list (`GET /api/rag/documents`);
+- the status (`GET /api/rag/status`);
+- the embedding settings (`GET /api/settings/embedding`).
+
+The Knowledge menu item shows for either permission. A user without Ask doesn't
+see the "Ask about this document" link.
+
+## Monthly usage limits per company
+
+Reading a PDF's charts and scans with the vision model costs money. Each
+company's PDF usage is now counted per month, against limits.
+
+**What is counted.** Four measures, kept separately:
+
+| Measure | Default limit per month |
+|---|---|
+| PDFs uploaded | 50 |
+| Pages | 3000 |
+| Charts, diagrams and pictures | 500 |
+| Scanned pages | 300 |
+
+- Text documents aren't counted, because they cost no vision calls. The shared
+  library isn't counted either.
+- A PDF is counted when it is uploaded, using the page count of its text layer.
+  When Ask has read the PDF, the RAG service's real figures replace that
+  estimate.
+- A deleted PDF still counts: its reading cost was already paid.
+- A month starts at midnight in `KNOWLEDGE_USAGE_TIME_ZONE` (Asia/Dhaka).
+
+**Warn first, enforce later.** By default the limits only warn:
+
+- From 80% of a limit, the Knowledge page shows a warning, and so does the
+  upload result.
+- Uploads are refused only when enforcement is on and a limit is reached. The
+  API then answers **429** (`usage_limit_reached`).
+- The PDF that crosses a limit is still accepted: its figures and scans aren't
+  known until Ask has read it.
+
+**Configuring it.**
+
+- Deployment defaults come from environment variables. None of them is required.
+
+  | Variable | Default |
+  |---|---|
+  | `KNOWLEDGE_LIMIT_PDFS_PER_MONTH` | 50 |
+  | `KNOWLEDGE_LIMIT_PAGES_PER_MONTH` | 3000 |
+  | `KNOWLEDGE_LIMIT_FIGURES_PER_MONTH` | 500 |
+  | `KNOWLEDGE_LIMIT_SCANNED_PAGES_PER_MONTH` | 300 |
+  | `KNOWLEDGE_LIMITS_ENFORCE` | `false` |
+  | `KNOWLEDGE_LIMIT_WARN_PERCENT` | 80 |
+  | `KNOWLEDGE_USAGE_TIME_ZONE` | Asia/Dhaka |
+
+  For the four limits, 0 means no limit.
+- A Super Admin can override any limit, and enforcement, for one company: on the
+  Knowledge page, "Limits" on that company's row. An empty field means the
+  deployment default. Each change is written to the audit log
+  (`knowledge.limits.updated`).
+
+**Who sees what.**
+
+| Caller | Sees |
+|---|---|
+| Factory Admin, Document Controller | their own company's meters and warnings |
+| Super Admin | every company, busiest first, and can edit each company's limits |
+
+**API.**
+
+| Endpoint | Permission |
+|---|---|
+| `GET /api/rag/usage?factoryId=&month=yyyy-MM` | `knowledge.manage` or `knowledge.company.manage` |
+| `GET /api/rag/usage/companies?month=yyyy-MM` | `knowledge.manage` |
+| `PUT /api/rag/usage/limits/{factoryId}` | `knowledge.manage` |
+
+**Database.** Migration `AddKnowledgeUsage` adds two tables and changes nothing
+else:
+
+- `knowledge_usage_entries`: one row per PDF, holding its month and counts;
+- `knowledge_usage_limits`: one optional row per company, holding its overrides.
+
+The migration runs automatically when Render deploys.
 
 ## When there are many companies
 
@@ -118,17 +210,12 @@ every search filters on it. Moving to it would mean:
 **50 companies** have documents, or when the Qdrant Cloud plan's memory gets
 tight. The switch is contained in the Python service plus `PyRagOptions`.
 
-## Decisions for the reviewer
+## Still open
 
-- **Document Controller role.** Should it also get "Manage company documents"?
-  It manages documents but can't use Ask today, because it doesn't have
-  `knowledge.view`. Left out for now.
-- **Limits per company.** Reading a PDF's charts and scans with the vision model
-  costs money per page.
-  - Today each PDF is capped: 60 figures and 40 scanned pages
-    (`PYRAG_MAX_FIGURES_PER_DOC`, `PYRAG_MAX_SCAN_PAGES_PER_DOC`), and 50 MB.
-  - A monthly cap per company (documents or pages) isn't built. Add it if
-    companies pay per plan.
+- **Per-PDF caps.** These are unchanged, alongside the monthly limits:
+  - 60 figures per PDF (`PYRAG_MAX_FIGURES_PER_DOC`);
+  - 40 scanned pages per PDF (`PYRAG_MAX_SCAN_PAGES_PER_DOC`);
+  - 50 MB per PDF.
 - **Removing a company.** Companies are deactivated, never deleted, so their
   store stays. If companies are ever deleted for real, also call
   `DELETE /api/kb/pdf_rag_<id>` to remove the store.
@@ -138,7 +225,21 @@ tight. The switch is contained in the Python service plus `PyRagOptions`.
 | Suite | Result |
 |---|---|
 | Python | 74 passed (4 new: delete route, shared delete clears every cache, bad input, store failure) |
-| .NET, full suite with Docker | 3362 passed, 0 failed |
+| .NET, full suite with Docker (delete and company stores) | 3362 passed, 0 failed |
+| .NET, without Docker (usage and Document Controller) | 3047 passed; the 6 failures are database tests that need Docker, run below |
+| .NET with Docker: Knowledge, demo, agents, brain map, model fields | all passed |
+
+The usage round adds:
+
+- `KnowledgeUsageUnitTests`: defaults and parsing of the settings, the Dhaka
+  month boundary, and the warning, reached and unlimited states;
+- 2 tests in `DbKnowledgeUsageTests`:
+  - A Document Controller adds, lists and deletes its company's PDF. It can't
+    use Ask (403). Its usage is counted, then corrected by the sync. The count
+    stays after the delete.
+  - Limits first warn. When enforced, they refuse new PDFs (429). Text documents
+    aren't counted. Resetting a company returns it to the defaults, and the
+    change is audited.
 
 The 3 new database tests in `DbKnowledgeCompanyStoresTests` cover:
 

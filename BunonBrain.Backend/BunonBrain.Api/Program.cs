@@ -786,6 +786,10 @@ builder.Services.AddSingleton<IPyRagClient, PyRagClient>();
 // tests run KnowledgeAskSync.SyncDueAsync themselves, so timing is theirs).
 builder.Services.AddSingleton<BunonBrain.Infrastructure.Rag.KnowledgeAskSync>();
 builder.Services.AddScoped<BunonBrain.Infrastructure.Rag.KnowledgeDocumentRemover>();
+// Each company's monthly PDF / page / figure / scanned-page usage and its limits
+// (KNOWLEDGE_LIMIT_* defaults, per-company overrides; warnings only unless enforced).
+builder.Services.AddSingleton(BunonBrain.Infrastructure.Rag.KnowledgeUsageOptions.FromEnvironment(Environment.GetEnvironmentVariable));
+builder.Services.AddScoped<BunonBrain.Infrastructure.Rag.KnowledgeUsageService>();
 if (!builder.Environment.IsEnvironment("Testing") && !builder.Environment.IsEnvironment("IntegrationTesting")
     && !string.Equals(Environment.GetEnvironmentVariable("KNOWLEDGE_ASK_SYNC_ENABLED")?.Trim(), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<BunonBrain.Infrastructure.Rag.KnowledgeAskSyncWorker>();

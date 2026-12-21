@@ -26,10 +26,11 @@ public sealed class KnowledgeAskSync
     private readonly IPyRagClient _rag;
     private readonly IKnowledgeFileStore _files;
     private readonly ILogger<KnowledgeAskSync> _log;
+    private readonly KnowledgeUsageOptions _usage;
     private readonly SemaphoreSlim _nudge = new(0, 1);
 
-    public KnowledgeAskSync(IPyRagClient rag, IKnowledgeFileStore files, ILogger<KnowledgeAskSync> log)
-    { _rag = rag; _files = files; _log = log; }
+    public KnowledgeAskSync(IPyRagClient rag, IKnowledgeFileStore files, KnowledgeUsageOptions usage, ILogger<KnowledgeAskSync> log)
+    { _rag = rag; _files = files; _usage = usage; _log = log; }
 
     /// <summary>Wake the worker now (a document was just added) instead of at its next sweep.</summary>
     public void Nudge()
@@ -75,6 +76,8 @@ public sealed class KnowledgeAskSync
                     doc.AskTables = result.Tables;
                     doc.AskFigures = result.Figures;
                     doc.AskScannedPages = result.ScannedPages;
+                    // The company's monthly usage: what Ask actually read from it.
+                    await KnowledgeUsageService.ApplyProcessedAsync(db, _usage, doc, result, ct);
                 }
                 else
                 {

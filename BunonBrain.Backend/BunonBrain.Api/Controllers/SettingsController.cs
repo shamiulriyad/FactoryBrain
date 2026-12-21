@@ -60,7 +60,7 @@ public class SettingsController : ControllerBase
     }
 
     [HttpGet("embedding")]
-    [RequirePermission(Permissions.KnowledgeView, Permissions.PlatformSettingsManage)]
+    [RequirePermission(Permissions.KnowledgeView, Permissions.KnowledgeCompanyManage, Permissions.PlatformSettingsManage)]
     public async Task<IActionResult> GetEmbedding(CancellationToken ct)
     {
         StampNoStore();

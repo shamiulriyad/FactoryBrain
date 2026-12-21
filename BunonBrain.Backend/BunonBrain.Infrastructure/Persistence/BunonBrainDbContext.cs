@@ -25,6 +25,8 @@ public class BunonBrainDbContext : DbContext
     public DbSet<QcDefect>          QcDefects          => Set<QcDefect>();
     public DbSet<SensorReading>     SensorReadings     => Set<SensorReading>();
     public DbSet<ManualDocument>    ManualDocuments    => Set<ManualDocument>();
+    public DbSet<KnowledgeUsageEntry> KnowledgeUsageEntries => Set<KnowledgeUsageEntry>();
+    public DbSet<KnowledgeUsageLimit> KnowledgeUsageLimits  => Set<KnowledgeUsageLimit>();
     public DbSet<DocumentChunk>     DocumentChunks     => Set<DocumentChunk>();
     public DbSet<PolicyDocument>    Policies           => Set<PolicyDocument>();
     public DbSet<AgentDefinition>   Agents             => Set<AgentDefinition>();

@@ -114,7 +114,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "workers", labelKey: "nav.workers", href: "/app/workers", icon: IdCard, perms: [P.WorkersView], keywords: "workers worker directory register employee staff id w-001 import csv export status hr profile" },
       { id: "workforce", labelKey: "nav.workforce", href: "/app/workforce", icon: UsersRound, perms: [P.WorkersView, P.AttendanceView, P.OvertimeView], keywords: "workers hr headcount attendance leave overtime performance" },
       { id: "ask", labelKey: "nav.ask", href: "/app/ask", icon: MessageSquareText, perms: [P.KnowledgeView], keywords: "question rag assistant search manuals" },
-      { id: "knowledge", labelKey: "nav.knowledge", href: "/app/knowledge", icon: BookOpenText, perms: [P.KnowledgeView], keywords: "documents rag ingest reindex embeddings manuals" },
+      { id: "knowledge", labelKey: "nav.knowledge", href: "/app/knowledge", icon: BookOpenText, perms: [P.KnowledgeView, P.KnowledgeCompanyManage], keywords: "documents rag ingest reindex embeddings manuals" },
       { id: "agents", labelKey: "nav.agents", href: "/app/agents", icon: Bot, perms: [P.KnowledgeView], keywords: "run agent roster" },
       { id: "audit", labelKey: "nav.audit", href: "/app/audit", icon: ScrollText, perms: [P.AuditView], keywords: "log history trail" },
       { id: "insights", labelKey: "nav.insights", href: "/app/insights", icon: Lightbulb, perms: [P.KnowledgeView], keywords: "insights findings agents qc recommendations" },

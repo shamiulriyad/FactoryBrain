@@ -207,11 +207,13 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 // ─── PostgreSQL + EF Core (BunonBrainDbContext) ─────────────────────────
-var pgConn =
+// TuneConnectionString: no Kerberos attempt, and on the Supabase pooler idle
+// connections are given back quickly (see the helper).
+var pgConn = TuneConnectionString(
     Environment.GetEnvironmentVariable("BUNONBRAIN_DB")
     ?? Environment.GetEnvironmentVariable("DOTNET_CONNECTION_STRING")
     ?? builder.Configuration.GetConnectionString("Postgres")
-    ?? "Host=localhost;Port=5432;Database=bunonbrain;Username=postgres;Password=postgres;Include Error Detail=true";
+    ?? "Host=localhost;Port=5432;Database=bunonbrain;Username=postgres;Password=postgres;Include Error Detail=true");
 
 // Development conveniences (detailed EF errors, SQL parameter values in
 // logs) are only safe against a database on this machine. Against a remote
@@ -246,6 +248,7 @@ if (demoOptions.Enabled && SameDatabase(demoOptions.ConnectionString, pgConn))
     throw new InvalidOperationException(
         "DEMO_BUNONBRAIN_DB points at the production database (BUNONBRAIN_DB). The demo needs its own, separate database.");
 builder.Services.AddSingleton(demoOptions);
+var demoConn = demoOptions.Enabled ? TuneConnectionString(demoOptions.ConnectionString) : null;
 
 // Judge demo (JUDGE_DEMO_FACTORY = a company code, e.g. NEXTGEN): competition
 // judges open that real company in THIS database without a password, as its own
@@ -261,7 +264,7 @@ if (demoOptions.Enabled)
 builder.Services.AddDbContext<BunonBrainDbContext>(opts =>
 {
     // Chosen per service scope: the demo database only for demo work.
-    var connection = BunonBrain.Application.Demo.DemoRoute.IsDemo && demoOptions.Enabled ? demoOptions.ConnectionString : pgConn;
+    var connection = BunonBrain.Application.Demo.DemoRoute.IsDemo && demoConn is not null ? demoConn : pgConn;
     opts.UseNpgsql(connection, npg =>
     {
         npg.EnableRetryOnFailure(maxRetryCount: 3);
@@ -1095,6 +1098,11 @@ using (var scope = app.Services.CreateScope())
     var lf    = scope.ServiceProvider.GetRequiredService<ILoggerFactory>();
     var resolver = scope.ServiceProvider.GetRequiredService<EmbeddingProviderResolver>();
 
+    // During a deploy the previous instance still holds connections, and the
+    // Supabase session pooler allows only 15 clients: wait for room instead
+    // of crashing on the first query (Render would restart us in a loop).
+    WaitForDatabase(pgConn, log, TimeSpan.FromMinutes(10));
+
     // Ensure the pgvector extension is present before EF tries to use it.
     db.Database.ExecuteSqlRaw("CREATE EXTENSION IF NOT EXISTS vector;");
 
@@ -1439,6 +1447,105 @@ public partial class Program
         catch (ArgumentException)
         {
             return string.Equals(a.Trim(), b.Trim(), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Fills in connection settings the operator did not set themselves:
+    /// <list type="bullet">
+    /// <item>GSS (Kerberos) encryption off. Npgsql tries it by default, and in the
+    /// container that only fails to load libgssapi_krb5 on every new connection.</item>
+    /// <item>On the Supabase pooler (*.pooler.supabase.com, 15 clients in session
+    /// mode), idle connections close after 30 s instead of 5 min. The pooler slots
+    /// then go back fast, for the next deploy's instance and for other clients.</item>
+    /// </list>
+    /// A value written in the string always wins. An unparseable string is
+    /// returned unchanged.
+    /// </summary>
+    internal static string TuneConnectionString(string connectionString)
+    {
+        try
+        {
+            var given = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = connectionString };
+            var keys = given.Keys.Cast<string>()
+                .Select(k => k.Replace(" ", "", StringComparison.Ordinal))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var csb = new Npgsql.NpgsqlConnectionStringBuilder(connectionString);
+            var changed = false;
+            if (!keys.Contains("GssEncryptionMode"))
+            {
+                csb.GssEncryptionMode = Npgsql.GssEncryptionMode.Disable;
+                changed = true;
+            }
+            var onSupabasePooler = (csb.Host ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(h => h.Split(':')[0].EndsWith(".pooler.supabase.com", StringComparison.OrdinalIgnoreCase));
+            if (onSupabasePooler)
+            {
+                if (!keys.Contains("ConnectionIdleLifetime")) { csb.ConnectionIdleLifetime = 30; changed = true; }
+                if (!keys.Contains("ConnectionPruningInterval")) { csb.ConnectionPruningInterval = 5; changed = true; }
+            }
+            return changed ? csb.ConnectionString : connectionString;
+        }
+        catch (ArgumentException)
+        {
+            return connectionString;
+        }
+    }
+
+    /// <summary>
+    /// True for "the database has no room for another client right now":
+    /// Postgres' too_many_connections (53300), or the Supabase pooler's
+    /// EMAXCONNSESSION (sent as XX000), anywhere in the exception chain.
+    /// </summary>
+    internal static bool IsDatabaseFull(Exception? ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is Npgsql.PostgresException pg
+                && (pg.SqlState == "53300"
+                    || pg.MessageText.Contains("EMAXCONNSESSION", StringComparison.OrdinalIgnoreCase)
+                    || pg.MessageText.Contains("max clients reached", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Opens (and returns to the pool) one connection, waiting while the
+    /// database is full (<see cref="IsDatabaseFull"/>), up to <paramref name="limit"/>.
+    /// Any other error, or a database still full at the limit, is thrown as before.
+    /// </summary>
+    internal static void WaitForDatabase(
+        string connectionString, ILogger log, TimeSpan limit,
+        Action<TimeSpan>? sleep = null, Action<string>? open = null)
+    {
+        sleep ??= Thread.Sleep;
+        open ??= cs =>
+        {
+            using var connection = new Npgsql.NpgsqlConnection(cs);
+            connection.Open();
+        };
+        var waited = TimeSpan.Zero;
+        var delay = TimeSpan.FromSeconds(2);
+        while (true)
+        {
+            try
+            {
+                open(connectionString);
+                if (waited > TimeSpan.Zero)
+                    log.LogInformation("Database has room again after {Seconds:0} s.", waited.TotalSeconds);
+                return;
+            }
+            catch (Exception ex) when (IsDatabaseFull(ex) && waited < limit)
+            {
+                log.LogWarning(
+                    "Database is full (another instance, e.g. the one this deploy replaces, holds the connections); retrying in {Delay:0} s ({Waited:0} s waited, limit {Limit:0} s).",
+                    delay.TotalSeconds, waited.TotalSeconds, limit.TotalSeconds);
+                sleep(delay);
+                waited += delay;
+                delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 15));
+            }
         }
     }
 

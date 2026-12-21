@@ -144,6 +144,11 @@ services:
         value: "50"
       - key: PYRAG_INGEST_TIMEOUT_SECONDS
         value: "600"
+      # Each company's monthly Knowledge limits (see MULTI_COMPANY_RAG.md). The four
+      # limits stay at their defaults (50 PDFs, 3000 pages, 500 figures, 300 scanned
+      # pages); true refuses new PDFs once one is reached, false only warns.
+      - key: KNOWLEDGE_LIMITS_ENFORCE
+        value: "true"
 
       # Computer-vision service (runs in the factory). Copy this generated value
       # into computer-vision/.env as CV_BACKEND_SERVICE_KEY.

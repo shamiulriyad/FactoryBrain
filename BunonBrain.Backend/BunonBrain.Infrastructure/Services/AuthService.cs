@@ -141,7 +141,9 @@ public sealed class AuthService : IAuthService
         var now = DateTimeOffset.UtcNow;
         var expiry = now.AddDays(RefreshTokenLifetimeDays);
 
-        var user = await _db.Users.FirstAsync(u => u.Id == userId, ct);
+        // Usually already tracked (login and refresh just loaded it): no second round trip then.
+        var user = await _db.Users.FindAsync([userId], ct)
+            ?? throw new InvalidOperationException($"User {userId} not found.");
         user.RefreshTokenHash = hash;
         user.RefreshTokenExpiresAt = expiry;
         if (markLogin)

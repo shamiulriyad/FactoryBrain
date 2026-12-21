@@ -21,7 +21,7 @@ public sealed class DbBrainMapTests
     public DbBrainMapTests(PostgresStack stack) { _stack = stack; }
     private DbApiFactory Api => _stack.Local;
 
-    private sealed record Rig(Guid Factory, string Tag, string L1, string L2, string QcOne, string QcTwo, string InsightTitle);
+    private sealed record Rig(Guid Factory, string Tag, string L1, string L2, string QcOne, string QcTwo, string InsightTitle, string AlertBody);
 
     private static QcInspection Qc(Guid f, string line, string reference) => new()
     {
@@ -31,13 +31,14 @@ public sealed class DbBrainMapTests
         CreatedByEmail = "qa@tests.local",
     };
 
-    /// <summary>One company: a QC check on each of two lines, one agent finding, one clinic visit.</summary>
+    /// <summary>One company: a QC check on each of two lines, one agent finding, one floor alert, one clinic visit.</summary>
     private async Task<Rig> SeedAsync(bool medicalVisit = true)
     {
         var t = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var f = Guid.NewGuid();
         var (l1, l2) = ($"bm1-{t}".ToLowerInvariant(), $"bm2-{t}".ToLowerInvariant());
         var title = $"Line A is behind plan {t}";
+        var alert = $"Needle broke on Line A {t}";
         await Rag.WithDb(Api, async db =>
         {
             db.Factories.Add(new Factory { Id = f, Code = $"BM{t}", Name = $"Brain map {t}" });
@@ -58,6 +59,7 @@ public sealed class DbBrainMapTests
                 },
                 Stage = Stage.Approved, Confidence = 0.7,
             });
+            db.FloorAlerts.Add(new FloorAlert { Id = $"alert-bm-{t}", FactoryId = f, BodyEn = alert, BodyBn = "সুই ভেঙেছে" });
             if (medicalVisit)
             {
                 var w = Guid.NewGuid();
@@ -68,7 +70,7 @@ public sealed class DbBrainMapTests
             await db.SaveChangesAsync();
             return 0;
         });
-        return new Rig(f, t, l1, l2, $"QC-BM1-{t}", $"QC-BM2-{t}", title);
+        return new Rig(f, t, l1, l2, $"QC-BM1-{t}", $"QC-BM2-{t}", title, alert);
     }
 
     private static async Task<JsonElement> MapAsync(HttpClient c, Guid factory)
@@ -97,6 +99,12 @@ public sealed class DbBrainMapTests
         Assert.Equal(rig.Factory, map.GetProperty("factoryId").GetGuid());
         Assert.Equal(18, map.GetProperty("regions").GetArrayLength());
         Assert.Equal(2, Region(map, "qc-camera").GetProperty("week").GetInt64());
+        Assert.Equal(2, Region(map, "qc-camera").GetProperty("total").GetInt64());
+        Assert.False(Missing(Region(map, "qc-camera"), "lastAt"));
+        Assert.Equal(1, Region(map, "alerts").GetProperty("week").GetInt64());
+        Assert.False(Missing(Region(map, "alerts"), "lastAt"));
+        Assert.Equal(1, Region(map, "agents").GetProperty("total").GetInt64());
+        Assert.True(Missing(Region(map, "store"), "lastAt"));
         Assert.Equal(1, Region(map, "agents").GetProperty("week").GetInt64());
         Assert.Equal("live", Region(map, "agents").GetProperty("status").GetString());
         Assert.Equal("idle", Region(map, "store").GetProperty("status").GetString());
@@ -111,6 +119,8 @@ public sealed class DbBrainMapTests
         Assert.True(map.GetProperty("core").GetProperty("models").GetArrayLength() >= 4);
         Assert.Contains(rig.InsightTitle, Feed(map));
         Assert.Contains(rig.QcOne, Feed(map));
+        Assert.Contains($"Floor alert: {rig.AlertBody}", Feed(map));
+        Assert.Contains($"({rig.QcOne}): reject", Feed(map));
         var roles = map.GetProperty("roles").EnumerateArray().ToList();
         Assert.Equal(BunonBrain.Application.Access.AccessCatalog.AllRoles.Count, roles.Count);
         Assert.Equal("full", roles.Single(r => r.GetProperty("roleId").GetString() == R.FactoryManager).GetProperty("reach").GetString());

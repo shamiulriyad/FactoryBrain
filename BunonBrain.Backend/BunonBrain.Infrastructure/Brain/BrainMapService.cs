@@ -179,6 +179,7 @@ public sealed class BrainMapService : IBrainMapService
         IQueryable<string>? mine = caller.IsLineScoped ? ProductionScope.LineIds(_db, caller, fid) : null;
 
         var defs = Regions();
+        var stats = await StatsAsync(defs.Where(d => caller.Has(d.Permission)).Select(d => d.Id), fid, mine, since, sinceUtc, sinceDay, ct);
         var regions = new List<BrainRegion>();
         foreach (var d in defs)
         {
@@ -188,7 +189,7 @@ public sealed class BrainMapService : IBrainMapService
                 regions.Add(Region(d, roles, "locked", null));
                 continue;
             }
-            var stat = await StatAsync(d.Id, fid, mine, since, sinceUtc, sinceDay, ct);
+            var stat = stats.GetValueOrDefault(d.Id) ?? new Stat(0, 0, null);
             var status = stat.Off ? "off" : stat.Week > 0 ? "live" : "idle";
             if (d.Private && stat.Week is > 0 and < SmallCount) stat = stat with { Week = SmallCount - 1 }; // shown as "fewer than 3"
             regions.Add(Region(d, roles, status, stat));
@@ -240,120 +241,166 @@ public sealed class BrainMapService : IBrainMapService
 
     // ── Live numbers per region (one company) ───────────────────────────────
 
-    private async Task<Stat> StatAsync(string id, Guid fid, IQueryable<string>? mine, DateTimeOffset since, DateTime sinceUtc, DateOnly sinceDay, CancellationToken ct)
+    /// <summary>One region's numbers as the database returns them; the last time comes from whichever column fits its table.</summary>
+    private sealed class StatRow
     {
+        public string Id { get; set; } = "";
+        public int Week { get; set; }
+        public int Total { get; set; }
+        public DateTime? LastUtc { get; set; }
+        public DateTimeOffset? Last { get; set; }
+        public DateTimeOffset? Last2 { get; set; }
+    }
+
+    /// <summary>
+    /// The numbers of every region in <paramref name="ids"/>, in ONE database round trip:
+    /// each region is a row of scalar subqueries, and the rows are joined with UNION ALL.
+    /// (One query per number meant about 60 round trips: some 16 seconds from Render to Supabase.)
+    /// </summary>
+    private async Task<Dictionary<string, Stat>> StatsAsync(IEnumerable<string> ids, Guid fid, IQueryable<string>? mine, DateTimeOffset since, DateTime sinceUtc, DateOnly sinceDay, CancellationToken ct)
+    {
+        IQueryable<StatRow>? all = null;
+        foreach (var id in ids)
+        {
+            if (RowOf(id, fid, mine, since, sinceUtc, sinceDay) is not { } row) continue;
+            all = all is null ? row : all.Concat(row);
+        }
+        var rows = all is null ? new List<StatRow>() : await all.ToListAsync(ct);
+        return rows.ToDictionary(r => r.Id, r => new Stat(r.Week, r.Total,
+            Max(Max(r.LastUtc is { } t ? Utc(t) : null, r.Last), r.Last2),
+            Off: (r.Id == "qc-camera" && _qc.Mode == QcOptions.ModeNone) || (r.Id == "excel-ai" && !_excel.Enabled)));
+    }
+
+    /// <summary>One region's row (null for a region without numbers). The single company row carries the subqueries.</summary>
+    private IQueryable<StatRow>? RowOf(string id, Guid fid, IQueryable<string>? mine, DateTimeOffset since, DateTime sinceUtc, DateOnly sinceDay)
+    {
+        var one = _db.Factories.AsNoTracking().Where(f => f.Id == fid);
         switch (id)
         {
             case "qc-camera":
             {
-                var q = _db.QcInspections.AsNoTracking().Where(x => x.FactoryId == fid);
+                var q = _db.QcInspections.Where(x => x.FactoryId == fid);
                 if (mine is not null) q = q.Where(x => x.LineId != null && mine.Contains(x.LineId));
-                return new(await q.CountAsync(x => x.CreatedAt >= sinceUtc, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTime?)x.CreatedAt, ct) is { } t ? Utc(t) : null,
-                    Off: _qc.Mode == QcOptions.ModeNone);
+                return one.Select(_ => new StatRow { Id = "qc-camera", Week = q.Count(x => x.CreatedAt >= sinceUtc), Total = q.Count(),
+                    LastUtc = q.Max(x => (DateTime?)x.CreatedAt), Last = null, Last2 = null });
             }
             case "floor-cameras":
             {
-                var q = _db.MonitoringEvents.AsNoTracking().Where(x => x.FactoryId == fid);
+                var q = _db.MonitoringEvents.Where(x => x.FactoryId == fid);
                 if (mine is not null) q = q.Where(x => x.LineId != null && mine.Contains(x.LineId));
-                return new(await q.CountAsync(x => x.OccurredAt >= since, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTimeOffset?)x.OccurredAt, ct));
+                return one.Select(_ => new StatRow { Id = "floor-cameras", Week = q.Count(x => x.OccurredAt >= since), Total = q.Count(),
+                    LastUtc = null, Last = q.Max(x => (DateTimeOffset?)x.OccurredAt), Last2 = null });
             }
             case "machines":
             {
-                var q = _db.Devices.AsNoTracking().Where(x => x.FactoryId == fid && x.Status != "Disabled");
-                return new(await q.CountAsync(x => x.LastSeenAt >= since, ct), await q.CountAsync(ct), await q.MaxAsync(x => x.LastSeenAt, ct));
+                var q = _db.Devices.Where(x => x.FactoryId == fid && x.Status != "Disabled");
+                return one.Select(_ => new StatRow { Id = "machines", Week = q.Count(x => x.LastSeenAt >= since), Total = q.Count(),
+                    LastUtc = null, Last = q.Max(x => x.LastSeenAt), Last2 = null });
             }
             case "attendance":
             {
-                var q = _db.AttendanceEvents.AsNoTracking().Where(x => x.FactoryId == fid);
-                return new(await q.CountAsync(x => x.OccurredAt >= since, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTimeOffset?)x.OccurredAt, ct));
+                var q = _db.AttendanceEvents.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "attendance", Week = q.Count(x => x.OccurredAt >= since), Total = q.Count(),
+                    LastUtc = null, Last = q.Max(x => (DateTimeOffset?)x.OccurredAt), Last2 = null });
             }
             case "production-output":
             {
                 var lines = mine ?? _db.ProductionLines.Where(l => l.FactoryId == fid).Select(l => l.Id);
-                var q = _db.ProductionOutputEvents.AsNoTracking().Where(x => !x.IsSuperseded && lines.Contains(x.LineId));
-                return new(await q.CountAsync(x => x.RecordedAt >= sinceUtc, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTime?)x.RecordedAt, ct) is { } t ? Utc(t) : null);
+                var q = _db.ProductionOutputEvents.Where(x => !x.IsSuperseded && lines.Contains(x.LineId));
+                return one.Select(_ => new StatRow { Id = "production-output", Week = q.Count(x => x.RecordedAt >= sinceUtc), Total = q.Count(),
+                    LastUtc = q.Max(x => (DateTime?)x.RecordedAt), Last = null, Last2 = null });
             }
             case "documents":
             {
-                var d = _db.FactoryDocuments.AsNoTracking().Where(x => x.FactoryId == fid);
-                var m = _db.InboxMessages.AsNoTracking().Where(x => x.FactoryId == fid);
-                var lastD = await d.MaxAsync(x => (DateTimeOffset?)x.CreatedAt, ct);
-                var lastM = await m.MaxAsync(x => (DateTimeOffset?)x.ReceivedAt, ct);
-                return new(await d.CountAsync(x => x.CreatedAt >= since, ct) + await m.CountAsync(x => x.ReceivedAt >= since, ct),
-                    await d.CountAsync(ct) + await m.CountAsync(ct), Max(lastD, lastM));
+                var d = _db.FactoryDocuments.Where(x => x.FactoryId == fid);
+                var m = _db.InboxMessages.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "documents",
+                    Week = d.Count(x => x.CreatedAt >= since) + m.Count(x => x.ReceivedAt >= since), Total = d.Count() + m.Count(),
+                    LastUtc = null, Last = d.Max(x => (DateTimeOffset?)x.CreatedAt), Last2 = m.Max(x => (DateTimeOffset?)x.ReceivedAt) });
             }
             case "merchandising":
             {
                 var orders = _db.MerchOrders.Where(o => o.FactoryId == fid).Select(o => o.Id);
-                var q = _db.MerchDocumentVersions.AsNoTracking().Where(v => orders.Contains(v.OrderId));
-                return new(await q.CountAsync(x => x.CreatedAt >= sinceUtc, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTime?)x.CreatedAt, ct) is { } t ? Utc(t) : null);
+                var q = _db.MerchDocumentVersions.Where(v => orders.Contains(v.OrderId));
+                return one.Select(_ => new StatRow { Id = "merchandising", Week = q.Count(x => x.CreatedAt >= sinceUtc), Total = q.Count(),
+                    LastUtc = q.Max(x => (DateTime?)x.CreatedAt), Last = null, Last2 = null });
             }
             case "knowledge":
             {
-                var q = _db.ManualDocuments.AsNoTracking();
-                return new(await q.CountAsync(x => x.CreatedAt >= sinceUtc, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTime?)x.CreatedAt, ct) is { } t ? Utc(t) : null);
+                var q = _db.ManualDocuments.AsQueryable();
+                return one.Select(_ => new StatRow { Id = "knowledge", Week = q.Count(x => x.CreatedAt >= sinceUtc), Total = q.Count(),
+                    LastUtc = q.Max(x => (DateTime?)x.CreatedAt), Last = null, Last2 = null });
             }
             case "store":
             {
-                var q = _db.StockMovements.AsNoTracking().Where(x => x.FactoryId == fid);
-                return new(await q.CountAsync(x => x.MovementDate >= sinceDay, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTimeOffset?)x.RecordedAt, ct));
+                var q = _db.StockMovements.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "store", Week = q.Count(x => x.MovementDate >= sinceDay), Total = q.Count(),
+                    LastUtc = null, Last = q.Max(x => (DateTimeOffset?)x.RecordedAt), Last2 = null });
             }
             case "ask":
             {
                 var users = _db.UserFactories.Where(u => u.FactoryId == fid).Select(u => u.UserId);
                 var convs = _db.AskConversations.Where(c => users.Contains(c.UserId)).Select(c => c.Id);
-                var q = _db.AskMessages.AsNoTracking().Where(m => convs.Contains(m.ConversationId));
-                return new(await q.CountAsync(x => x.CreatedAt >= since, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTimeOffset?)x.CreatedAt, ct));
+                var q = _db.AskMessages.Where(m => convs.Contains(m.ConversationId));
+                return one.Select(_ => new StatRow { Id = "ask", Week = q.Count(x => x.CreatedAt >= since), Total = q.Count(),
+                    LastUtc = null, Last = q.Max(x => (DateTimeOffset?)x.CreatedAt), Last2 = null });
             }
             case "agents":
             {
-                var q = _db.Insights.AsNoTracking().Where(x => x.FactoryId == fid);
-                return new(await q.CountAsync(x => x.CreatedAt >= sinceUtc, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTime?)x.CreatedAt, ct) is { } t ? Utc(t) : null);
+                var q = _db.Insights.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "agents", Week = q.Count(x => x.CreatedAt >= sinceUtc), Total = q.Count(),
+                    LastUtc = q.Max(x => (DateTime?)x.CreatedAt), Last = null, Last2 = null });
             }
             case "excel-ai":
             {
-                var q = _db.ExcelAiRuns.AsNoTracking().Where(x => x.FactoryId == fid);
-                return new(await q.CountAsync(x => x.StartedAt >= since, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTimeOffset?)x.StartedAt, ct), Off: !_excel.Enabled);
+                var q = _db.ExcelAiRuns.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "excel-ai", Week = q.Count(x => x.StartedAt >= since), Total = q.Count(),
+                    LastUtc = null, Last = q.Max(x => (DateTimeOffset?)x.StartedAt), Last2 = null });
             }
             case "production-analysis":
             {
-                var q = _db.ProductionExceptions.AsNoTracking().Where(x => x.FactoryId == fid);
+                var q = _db.ProductionExceptions.Where(x => x.FactoryId == fid);
                 if (mine is not null) q = q.Where(x => x.LineId != null && mine.Contains(x.LineId));
-                return new(await q.CountAsync(x => x.DetectedAt >= since, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTimeOffset?)x.LastDetectedAt, ct));
+                return one.Select(_ => new StatRow { Id = "production-analysis", Week = q.Count(x => x.DetectedAt >= since), Total = q.Count(),
+                    LastUtc = null, Last = q.Max(x => (DateTimeOffset?)x.LastDetectedAt), Last2 = null });
             }
             case "planning":
             {
-                var a = _db.ProductionAllocations.AsNoTracking().Where(x => x.FactoryId == fid);
-                var p = _db.DailyProductionPlans.AsNoTracking().Where(x => x.FactoryId == fid);
-                return new(await a.CountAsync(x => x.CreatedAt >= since, ct) + await p.CountAsync(x => x.CreatedAt >= since, ct),
-                    await a.CountAsync(ct) + await p.CountAsync(ct),
-                    Max(await a.MaxAsync(x => (DateTimeOffset?)x.UpdatedAt, ct), await p.MaxAsync(x => (DateTimeOffset?)x.UpdatedAt, ct)));
+                var a = _db.ProductionAllocations.Where(x => x.FactoryId == fid);
+                var p = _db.DailyProductionPlans.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "planning",
+                    Week = a.Count(x => x.CreatedAt >= since) + p.Count(x => x.CreatedAt >= since), Total = a.Count() + p.Count(),
+                    LastUtc = null, Last = a.Max(x => (DateTimeOffset?)x.UpdatedAt), Last2 = p.Max(x => (DateTimeOffset?)x.UpdatedAt) });
             }
             case "approvals":
             {
-                var q = _db.Approvals.AsNoTracking().Where(x => x.FactoryId == fid);
-                return new(await q.CountAsync(x => x.CreatedAt >= sinceUtc, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTime?)x.CreatedAt, ct) is { } t ? Utc(t) : null);
+                var q = _db.Approvals.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "approvals", Week = q.Count(x => x.CreatedAt >= sinceUtc), Total = q.Count(),
+                    LastUtc = q.Max(x => (DateTime?)x.CreatedAt), Last = null, Last2 = null });
             }
             case "alerts":
             {
-                var a = _db.FloorAlerts.AsNoTracking().Where(x => x.FactoryId == fid);
-                var n = _db.UserNotifications.AsNoTracking().Where(x => x.FactoryId == fid);
-                var lastA = await a.MaxAsync(x => (DateTime?)x.CreatedAt, ct) is { } t ? Utc(t) : (DateTimeOffset?)null;
-                return new(await a.CountAsync(x => x.CreatedAt >= sinceUtc, ct) + await n.CountAsync(x => x.CreatedAt >= since, ct),
-                    await a.CountAsync(ct) + await n.CountAsync(ct), Max(lastA, await n.MaxAsync(x => (DateTimeOffset?)x.CreatedAt, ct)));
+                var a = _db.FloorAlerts.Where(x => x.FactoryId == fid);
+                var n = _db.UserNotifications.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "alerts",
+                    Week = a.Count(x => x.CreatedAt >= sinceUtc) + n.Count(x => x.CreatedAt >= since), Total = a.Count() + n.Count(),
+                    LastUtc = a.Max(x => (DateTime?)x.CreatedAt), Last = n.Max(x => (DateTimeOffset?)x.CreatedAt), Last2 = null });
             }
             case "medical":
             {
-                var q = _db.MedicalVisits.AsNoTracking().Where(x => x.FactoryId == fid);
-                return new(await q.CountAsync(x => x.ArrivedAt >= since, ct), 0, null);
+                // Anonymised: only this week's count, never a total or a date.
+                var q = _db.MedicalVisits.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "medical", Week = q.Count(x => x.ArrivedAt >= since), Total = 0,
+                    LastUtc = null, Last = null, Last2 = null });
             }
             case "guard":
             {
-                var q = _db.AuditLog.AsNoTracking().Where(x => x.FactoryId == fid);
-                return new(await q.CountAsync(x => x.OccurredAt >= sinceUtc, ct), await q.CountAsync(ct), await q.MaxAsync(x => (DateTime?)x.OccurredAt, ct) is { } t ? Utc(t) : null);
+                var q = _db.AuditLog.Where(x => x.FactoryId == fid);
+                return one.Select(_ => new StatRow { Id = "guard", Week = q.Count(x => x.OccurredAt >= sinceUtc), Total = q.Count(),
+                    LastUtc = q.Max(x => (DateTime?)x.OccurredAt), Last = null, Last2 = null });
             }
             default:
-                return new(0, 0, null);
+                return null;
         }
     }
 

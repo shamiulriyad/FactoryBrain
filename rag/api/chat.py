@@ -7,7 +7,8 @@ import re
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from rag import answer_cache, index_meta
+import config
+from rag import answer_cache, asset_store, index_meta
 from rag.step06_vector_store import collection_exists, get_vector_store
 from rag.step08_query_embedding import embed_question
 from rag.step09_retrieve import retrieve
@@ -17,6 +18,37 @@ from rag.step10_generate import generate_answer
 # prose; the same information is returned structured in `sources`.
 _MARKER_RE = re.compile(r"[ \t]*(?:\[S\d+\])+")
 _CITED_RE = re.compile(r"\[S(\d+)\]")
+
+
+# Element types whose picture is worth showing the answering model. Tables are left
+# out: their cells are already in the chunk text, exactly.
+_ATTACH_TYPES = {"chart", "diagram", "image", "figure", "page_scan"}
+_COLLECTION_KEY = "_collection"
+
+
+def answer_images(scored_docs) -> List:
+    """(marker, label, jpeg) for the best-ranked chunks that have a picture, at most
+    PYRAG_MAX_ANSWER_IMAGES, each picture once. Never raises: without pictures the
+    model still has the written descriptions."""
+    if not config.ANSWER_IMAGES or config.MAX_ANSWER_IMAGES <= 0:
+        return []
+    images, seen = [], set()
+    for marker, (doc, _score) in enumerate(scored_docs, start=1):
+        if len(images) >= config.MAX_ANSWER_IMAGES:
+            break
+        meta = doc.metadata
+        asset_id, kind = meta.get("asset_id"), meta.get("element_type")
+        if not asset_id or kind not in _ATTACH_TYPES or asset_id in seen:
+            continue
+        try:
+            found = asset_store.get(meta.get(_COLLECTION_KEY, ""), asset_id)
+        except Exception as exc:  # noqa: BLE001
+            print(f"    ! picture {asset_id} not loaded ({type(exc).__name__})")
+            continue
+        if found:
+            seen.add(asset_id)
+            images.append((marker, f"{kind.replace('_', ' ')}, page {meta.get('page_number', '?')}", found[0]))
+    return images
 
 
 class KnowledgeBaseNotIndexedError(ValueError):
@@ -65,14 +97,19 @@ def answer_question(
                     "cached_at": _iso(hit.get("created_at")),
                 }
         for name in existing:
-            scored_docs += retrieve(get_vector_store(embeddings, name), query_vector, top_k)  # 9
+            for doc, score in retrieve(get_vector_store(embeddings, name), query_vector, top_k):  # 9
+                doc.metadata[_COLLECTION_KEY] = name   # where its picture is, if it has one
+                scored_docs.append((doc, score))
         # Best matches across every searched collection, still at most top_k.
         scored_docs = sorted(scored_docs, key=lambda pair: pair[1], reverse=True)[:top_k]
 
         if similarity_threshold is not None:
             scored_docs = [(doc, score) for doc, score in scored_docs if score >= similarity_threshold]
 
-    raw_answer = generate_answer(question, scored_docs, llm=llm)         # 10
+    images = answer_images(scored_docs)
+    # Without pictures the call is exactly the text-only one it always was.
+    extra = {"images": images} if images else {}
+    raw_answer = generate_answer(question, scored_docs, llm=llm, **extra)  # 10
     answer = strip_markers(raw_answer)
 
     # Only the chunks the model actually cited are sources - a greeting or a "not covered"
@@ -88,6 +125,10 @@ def answer_question(
             "source": doc.metadata.get("source_file", "document"),
             "score": float(score),
             "excerpt": doc.page_content[:280],
+            "element_type": doc.metadata.get("element_type") or "text",
+            "asset_id": doc.metadata.get("asset_id"),
+            # Which searched collection it came from: the company's store or the shared library.
+            "collection": doc.metadata.get(_COLLECTION_KEY),
         }
         for doc, score in used_docs
     ]

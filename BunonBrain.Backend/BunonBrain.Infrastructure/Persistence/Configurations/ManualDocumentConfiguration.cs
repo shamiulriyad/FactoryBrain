@@ -31,6 +31,8 @@ public class ManualDocumentConfiguration : IEntityTypeConfiguration<ManualDocume
         b.Property(x => x.AskStatus).HasMaxLength(16).IsRequired().HasDefaultValue(KnowledgeAskStatus.Pending);
         b.Property(x => x.AskError).HasMaxLength(500);
         b.HasIndex(x => x.AskStatus);
+        b.Property(x => x.FileName).HasMaxLength(255);
+        b.Property(x => x.FileKey).HasMaxLength(128);
         b.HasMany(x => x.Chunks)
             .WithOne()
             .HasForeignKey(c => c.DocumentId)

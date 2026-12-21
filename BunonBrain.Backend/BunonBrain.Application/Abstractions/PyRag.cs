@@ -24,6 +24,20 @@ public interface IPyRagClient
     /// <param name="shared">The shared library: the service then forgets every company's cached answers.</param>
     Task<int> PutTextDocumentAsync(string collection, string documentId, string title, string text, bool shared, CancellationToken ct);
 
+    /// <summary>
+    /// POST /api/kb/{collection}/ingest?replace=true: store one PDF, replacing an
+    /// earlier copy. The service reads its text, tables, figures and scanned
+    /// pages. Throws <see cref="PyRagUnavailableException"/> on any failure.
+    /// </summary>
+    Task<PyRagPdfResult> PutPdfDocumentAsync(string collection, string documentId, string fileName, byte[] pdf, bool shared, CancellationToken ct);
+
+    /// <summary>
+    /// GET /api/kb/{collection}/assets/{assetId}: the picture behind a table or
+    /// figure source. Null when that collection has no such picture.
+    /// Throws <see cref="PyRagUnavailableException"/> when the service fails.
+    /// </summary>
+    Task<PyRagAsset?> GetAssetAsync(string collection, string assetId, CancellationToken ct);
+
     /// <summary>GET /health. Never throws.</summary>
     Task<PyRagHealth> HealthAsync(CancellationToken ct);
 
@@ -44,8 +58,18 @@ public sealed record PyRagScope(string Collection, IReadOnlyList<string> Extra);
 public sealed record PyRagAnswer(string Answer, IReadOnlyList<PyRagSource> Sources,
     bool Cached = false, string? CachedQuestion = null, DateTimeOffset? CachedAt = null);
 
+/// <param name="ElementType">What the chunk was read from: text (default), table, chart, diagram, image, figure or page_scan.</param>
+/// <param name="AssetId">The picture behind a table/figure/scan chunk (<see cref="IPyRagClient.GetAssetAsync"/>).</param>
+/// <param name="Collection">The collection the chunk came from; null from older services.</param>
 public sealed record PyRagSource(
-    string? DocumentId, string? ChunkId, int? Page, string Source, double Score, string Excerpt);
+    string? DocumentId, string? ChunkId, int? Page, string Source, double Score, string Excerpt,
+    string? ElementType = null, string? AssetId = null, string? Collection = null);
+
+/// <summary>What the service made of one PDF.</summary>
+public sealed record PyRagPdfResult(int Pages, int Chunks, int Tables, int Figures, int ScannedPages, int VisualsSkipped);
+
+/// <summary>A stored picture and its media type.</summary>
+public sealed record PyRagAsset(byte[] Content, string ContentType);
 
 /// <param name="LlmProvider">The answering model's provider as the service reports it; null for older services.</param>
 /// <param name="LlmModel">The answering model as the service reports it; null for older services.</param>
@@ -64,8 +88,32 @@ public sealed record PyRagOptions(
     string LlmModel,
     string EmbeddingProvider,
     string EmbeddingModel,
-    TimeSpan Timeout)
+    TimeSpan Timeout,
+    TimeSpan? IngestTimeout = null)
 {
+    /// <summary>The token for the shared library in picture links.</summary>
+    public const string SharedStore = "shared";
+
+    /// <summary>
+    /// How long a PDF upload may take: the service reads every figure and
+    /// scanned page with a vision model. <c>PYRAG_INGEST_TIMEOUT_SECONDS</c>, default 10 minutes.
+    /// </summary>
+    public TimeSpan PdfTimeout => IngestTimeout ?? TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The store a collection is, for a picture link: <see cref="SharedStore"/>,
+    /// a company id (32 hex), or null for any other collection.
+    /// </summary>
+    public string? StoreOf(string? collection)
+    {
+        if (collection is null) return null;
+        if (collection == Collection) return SharedStore;
+        var prefix = Collection + "_";
+        return collection.StartsWith(prefix, StringComparison.Ordinal)
+               && Guid.TryParseExact(collection[prefix.Length..], "N", out var id)
+            ? id.ToString("N") : null;
+    }
+
     public const string DefaultUrl = "http://localhost:8000";
 
     /// <summary>A company's own store in the service: <c>{Collection}_{company id}</c>.</summary>
@@ -93,6 +141,7 @@ public sealed record PyRagOptions(
 
         var provider = (Clean(env("PYRAG_EMBEDDING_PROVIDER")) ?? "google").ToLowerInvariant();
         var seconds = int.TryParse(Clean(env("PYRAG_TIMEOUT_SECONDS")), out var s) && s > 0 ? s : 90;
+        var ingestSeconds = int.TryParse(Clean(env("PYRAG_INGEST_TIMEOUT_SECONDS")), out var i) && i > 0 ? i : 600;
 
         // Defaults mirror rag/config.py so the label matches what the service runs.
         return new PyRagOptions(
@@ -103,7 +152,8 @@ public sealed record PyRagOptions(
             EmbeddingProvider: provider,
             EmbeddingModel: Clean(env("PYRAG_EMBEDDING_MODEL"))
                 ?? (provider == "huggingface" ? "sentence-transformers/all-MiniLM-L6-v2" : "gemini-embedding-001"),
-            Timeout: TimeSpan.FromSeconds(seconds));
+            Timeout: TimeSpan.FromSeconds(seconds),
+            IngestTimeout: TimeSpan.FromSeconds(ingestSeconds));
     }
 }
 

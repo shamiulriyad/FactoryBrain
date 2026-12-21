@@ -7,6 +7,7 @@
 import sys
 
 import config
+from api.chat import answer_images
 from rag import index_meta
 from rag.step05_embedding import get_embeddings
 from rag.step06_vector_store import get_vector_store
@@ -20,7 +21,10 @@ from rag.step11_answer import present
 def answer_once(question: str, embeddings, vector_store, llm) -> dict:
     query_vector = embed_question(embeddings, question)             # 8
     scored_docs = retrieve(vector_store, query_vector, config.TOP_K)  # 9
-    answer = generate_answer(question, scored_docs, llm=llm)        # 10
+    for doc, _score in scored_docs:
+        doc.metadata["_collection"] = config.COLLECTION_NAME        # where its picture is
+    images = answer_images(scored_docs)                             # charts/figures to show the model
+    answer = generate_answer(question, scored_docs, llm=llm, images=images)  # 10
     return present(question, answer, scored_docs)                   # 11
 
 

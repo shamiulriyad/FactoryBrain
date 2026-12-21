@@ -279,6 +279,15 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
     /// <summary>A document whose title contains this is refused with 503 (the service down or out of quota).</summary>
     public const string RagUploadFailureMarker = "FAIL-RAG-UPLOAD";
 
+    /// <summary>Every PDF the fake RAG service was sent: collection, id, file name, replace and shared flags, and whether it began with %PDF-.</summary>
+    public ConcurrentQueue<(string Collection, string DocumentId, string FileName, bool Replace, bool Shared, bool IsPdf)> RagPdfs { get; } = new();
+
+    /// <summary>A question containing this is answered from a chart, citing the picture <see cref="FakeRagAsset"/>.</summary>
+    public const string RagChartMarker = "SHOW-THE-CHART";
+    /// <summary>The one picture the fake RAG service keeps, in every collection.</summary>
+    public const string FakeRagAsset = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    public static readonly byte[] FakeRagJpeg = { 0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02, 0x03 };
+
     private void InstallRagFake() => Http
         .Fake(FakeRagHost, "/health", (_, _) => OutboundHttpGuard.Json("""{"status":"ok","ready":true,"qdrant":"healthy"}"""))
         // The shared library is /api/kb/{FakeRagCollection}, a company's store
@@ -298,6 +307,19 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
                 RagDocuments.Enqueue((collection, Uri.UnescapeDataString(parts[4]), title, text, shared));
                 return OutboundHttpGuard.Json("""{"pages":1,"chunks":3}""");
             }
+            if (req.Method == HttpMethod.Post && parts.Length == 4 && parts[3] == "ingest")
+            {
+                var query = System.Web.HttpUtility.ParseQueryString(req.RequestUri.Query);
+                RagPdfs.Enqueue((collection, query["document_id"] ?? "", query["filename"] ?? "",
+                    query["replace"] == "true", query["shared"] == "true", body.StartsWith("%PDF-", StringComparison.Ordinal)));
+                return OutboundHttpGuard.Json("""{"pages":3,"chunks":7,"tables":2,"figures":1,"scanned_pages":1,"visuals_skipped":0}""");
+            }
+            if (req.Method == HttpMethod.Get && parts.Length == 5 && parts[3] == "assets")
+            {
+                return parts[4] == FakeRagAsset
+                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(FakeRagJpeg) { Headers = { ContentType = new("image/jpeg") } } }
+                    : OutboundHttpGuard.Json("""{"detail":"No such picture in this Knowledge Base."}""", HttpStatusCode.NotFound);
+            }
             return AnswerQuestion(collection, req, body);
         });
 
@@ -315,6 +337,13 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
                 return OutboundHttpGuard.Json("""{"detail":"Gemini quota exceeded"}""", HttpStatusCode.InternalServerError);
             if (question.Contains(RagNoSourceMarker))
                 return OutboundHttpGuard.Json(JsonSerializer.Serialize(new { answer = FakeRagNoSourceAnswer, sources = Array.Empty<object>() }));
+            if (question.Contains(RagChartMarker))
+                return OutboundHttpGuard.Json(JsonSerializer.Serialize(new
+                {
+                    answer = "Month 4 had the most defects.",
+                    sources = new[] { new { document_id = "doc-chart", chunk_id = "5", page = 2, source = "qc-report.pdf", score = 0.9,
+                        excerpt = "Chart on page 2: Monthly defect rate", element_type = "chart", asset_id = FakeRagAsset, collection } },
+                }));
             var reused = useCache && question.Contains(RagCachedMarker);
             return OutboundHttpGuard.Json(JsonSerializer.Serialize(new
             {
@@ -499,6 +528,9 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
     /// <summary>Per-host Excel AI upload store under the temp folder, removed with the host.</summary>
     public string ExcelAiStoragePath { get; } = Path.Combine(Path.GetTempPath(), "bunonbrain-excel-ai-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>Per-host store of uploaded Knowledge PDFs under the temp folder, removed with the host.</summary>
+    public string KnowledgeStoragePath { get; } = Path.Combine(Path.GetTempPath(), "bunonbrain-knowledge-tests", Guid.NewGuid().ToString("N"));
+
     /// <summary>Per-host worker photo store under the temp folder, removed with the host.</summary>
     public string WorkerPhotoStoragePath { get; } = Path.Combine(Path.GetTempPath(), "bunonbrain-worker-photo-tests", Guid.NewGuid().ToString("N"));
 
@@ -517,6 +549,8 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
         try { if (Directory.Exists(MerchStoragePath)) Directory.Delete(MerchStoragePath, recursive: true); }
         catch (IOException) { /* best effort: temp folder */ }
         try { if (Directory.Exists(QcStoragePath)) Directory.Delete(QcStoragePath, recursive: true); }
+        catch (IOException) { /* best effort: temp folder */ }
+        try { if (Directory.Exists(KnowledgeStoragePath)) Directory.Delete(KnowledgeStoragePath, recursive: true); }
         catch (IOException) { /* best effort: temp folder */ }
         try { if (Directory.Exists(DocumentStoragePath)) Directory.Delete(DocumentStoragePath, recursive: true); }
         catch (IOException) { /* best effort: temp folder */ }
@@ -674,6 +708,7 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
             ["PYRAG_API_KEY"]               = FakeRagKey,
             ["PYRAG_COLLECTION_NAME"]       = FakeRagCollection,
             ["QC_IMAGE_STORAGE_PATH"]       = QcStoragePath,
+            ["KNOWLEDGE_FILE_STORAGE_PATH"] = KnowledgeStoragePath,
             ["MERCH_DOCUMENT_STORAGE_PATH"] = MerchStoragePath,
             ["DOCUMENT_STORAGE_PATH"]       = DocumentStoragePath,
             ["WORKER_PHOTO_STORAGE_PATH"]   = WorkerPhotoStoragePath,

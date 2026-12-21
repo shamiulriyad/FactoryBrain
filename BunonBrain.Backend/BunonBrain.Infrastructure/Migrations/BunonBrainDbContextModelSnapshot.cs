@@ -6081,8 +6081,14 @@ namespace BunonBrain.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<int?>("AskFigures")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("AskNextAttemptAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("AskScannedPages")
+                        .HasColumnType("integer");
 
                     b.Property<string>("AskStatus")
                         .IsRequired()
@@ -6093,6 +6099,9 @@ namespace BunonBrain.Infrastructure.Migrations
 
                     b.Property<DateTime?>("AskSyncedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("AskTables")
+                        .HasColumnType("integer");
 
                     b.Property<string>("BodyBn")
                         .IsRequired()
@@ -6126,6 +6135,17 @@ namespace BunonBrain.Infrastructure.Migrations
 
                     b.Property<Guid?>("FactoryId")
                         .HasColumnType("uuid");
+
+                    b.Property<long?>("FileBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("FileKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<bool>("IsDemo")
                         .HasColumnType("boolean");

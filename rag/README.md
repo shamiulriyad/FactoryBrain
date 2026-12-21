@@ -3,20 +3,30 @@
 Standalone Python RAG over PDFs, inside BunonBrain. Quick start (Bangla):
 [`../docs/rag-pdf-setup.txt`](../docs/rag-pdf-setup.txt).
 
-**Not wired into the app.** The BunonBrain backend has its own RAG
-(pgvector + hybrid BM25, in `BunonBrain.Backend/.../Rag/`), and it does not call
-this service. Use `rag/` from the CLI (`ingest.py` / `ask.py`), or run `main.py`
-as an HTTP service if you want to integrate it later.
+**This is what Ask and agents use.** The BunonBrain API calls `main.py` over HTTP
+(`PyRagClient`): Knowledge page documents and PDFs are copied in, one collection
+per company plus the shared library, and every Ask question is answered here.
+`ingest.py` / `ask.py` run the same pipeline from the CLI.
+
+**Multimodal.** A PDF's tables, charts, diagrams, pictures and scanned pages are
+read too, not only its text layer: see [`../MULTIMODAL_RAG.md`](../MULTIMODAL_RAG.md).
+`PYRAG_MULTIMODAL=false` gives the text-only pipeline exactly as before.
 
 Every step in the pipeline is its own module, in order.
 
 ```
 1  PDF                    ->  rag/step01_load_pdf.py
 2  Text extraction        ->  rag/step02_extract_text.py  (+ rag/pdf_font_repair.py)
+2b Tables, pictures,      ->  rag/step02b_extract_visuals.py
+   figures, scans
+2c Vision model reads     ->  rag/step02c_describe_visuals.py
+   figures and scans
 3  Text cleaning          ->  rag/step03_clean_text.py
 4  Chunking               ->  rag/step04_chunking.py
+4b Table/figure chunks    ->  rag/step04b_visual_chunks.py
+                              (2-4b together: rag/multimodal.py)
 5  Embedding              ->  rag/step05_embedding.py
-6  Store in Qdrant        ->  rag/step06_vector_store.py
+6  Store in Qdrant        ->  rag/step06_vector_store.py  (+ pictures: rag/asset_store.py)
                               (steps 1-6 run from ingest.py)
 7  User question          ->  rag/step07_user_question.py
 8  Query embedding        ->  rag/step08_query_embedding.py
@@ -86,8 +96,10 @@ uvicorn main:app --port 8000
 | Method | Route | Body / result |
 |---|---|---|
 | GET | `/health` | `{status, ready, qdrant}` |
-| POST | `/api/kb/{collection}/ingest?document_id=&filename=` | raw PDF bytes → `{pages, chunks}` |
-| POST | `/api/kb/{collection}/query` | `{question, top_k?, similarity_threshold?}` → `{answer, sources}` |
+| POST | `/api/kb/{collection}/ingest?document_id=&filename=&replace=&shared=` | raw PDF bytes → `{pages, chunks, tables, figures, scanned_pages, visuals_skipped}` |
+| PUT | `/api/kb/{collection}/documents/{document_id}` | `{title, text, shared?}` → `{pages, chunks}` |
+| POST | `/api/kb/{collection}/query` | `{question, top_k?, similarity_threshold?, extra_collections?}` → `{answer, sources}`; each source has `element_type`, `asset_id`, `collection` |
+| GET | `/api/kb/{collection}/assets/{asset_id}` | the picture behind a table/figure source (image/jpeg) |
 | DELETE | `/api/kb/{collection}/documents/{document_id}` | 204 |
 | DELETE | `/api/kb/{collection}` | 204 |
 
@@ -137,8 +149,9 @@ library traceback.
   PDF in a minute or two; `bge-m3` is far heavier (minutes to tens of minutes) but
   much better for Bangla. For a very large PDF, prefer a small model, a GPU, or
   `PYRAG_EMBEDDING_PROVIDER=google`.
-- **Scanned PDFs will not work.** Step 2 warns you if a page yields no text.
-  Add OCR (pytesseract / ocrmypdf) before step 3 in that case.
+- **Scanned PDFs** are transcribed page by page by the vision model (step 2c)
+  when `PYRAG_MULTIMODAL` is on and a vision model is configured. Without one,
+  a PDF with no text layer is refused with a clear message, as before.
 - **Broken font encodings.** Some PDFs embed subset fonts with no `ToUnicode`
   map, so every extractor returns scrambled glyphs (`& ? ! & &`). Step 2 runs
   through `rag/pdf_font_repair.py`, which reverses that substitution cipher, and

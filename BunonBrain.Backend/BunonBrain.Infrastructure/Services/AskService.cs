@@ -34,7 +34,7 @@ public sealed class AskService : IAskService
         var factoryId = await KnowledgeScope.ResolveAsync(_db, caller, req.FactoryId, forDocument: false, ct);
         var scope = _rag.Options.ScopeFor(factoryId);
         var result = await _rag.QueryAsync(req.Query, scope, ct, useCache: req.Fresh != true);
-        var citations = BuildCitations(result.Sources, scope.Collection);
+        var citations = BuildCitations(result.Sources, scope.Collection, _rag.Options);
 
         // The service only returns sources the answer actually cited; an
         // answer citing nothing is the model saying the documents don't cover it
@@ -62,16 +62,47 @@ public sealed class AskService : IAskService
 
     /// <summary>
     /// One citation per cited chunk. <c>Confidence</c> is the chunk's
-    /// similarity score from Qdrant, clamped to [0,1].
+    /// similarity score from Qdrant, clamped to [0,1]. A chunk read from a
+    /// table, chart, diagram, picture or scanned page says so in its title and
+    /// <c>Kind</c>, and links its picture when the service stored one.
     /// </summary>
-    internal static IReadOnlyList<CitationDto> BuildCitations(IReadOnlyList<PyRagSource> sources, string collection)
-        => sources.Select((s, i) => new CitationDto(
-            // Chunk ids restart at 0 in every document, so qualify them.
-            Id: $"{s.DocumentId ?? s.Source}:{s.ChunkId ?? (i + 1).ToString()}",
-            Title: s.Page is { } page ? $"{s.Source} · page {page}" : s.Source,
-            Snippet: s.Excerpt,
-            Confidence: Math.Clamp(s.Score, 0.0, 1.0),
-            Source: collection,
-            Url: string.Empty
-        )).ToList();
+    internal static IReadOnlyList<CitationDto> BuildCitations(IReadOnlyList<PyRagSource> sources, string collection, PyRagOptions options)
+        => sources.Select((s, i) =>
+        {
+            var kind = string.IsNullOrWhiteSpace(s.ElementType) ? "text" : s.ElementType.Trim().ToLowerInvariant();
+            var title = s.Page is { } page ? $"{s.Source} · page {page}" : s.Source;
+            if (kind != "text" && KindLabels.TryGetValue(kind, out var label)) title += $" · {label}";
+            return new CitationDto(
+                // Chunk ids restart at 0 in every document, so qualify them.
+                Id: $"{s.DocumentId ?? s.Source}:{s.ChunkId ?? (i + 1).ToString()}",
+                Title: title,
+                Snippet: s.Excerpt,
+                Confidence: Math.Clamp(s.Score, 0.0, 1.0),
+                Source: collection,
+                Url: string.Empty,
+                Kind: kind,
+                ImageUrl: ImageUrl(s, collection, options));
+        }).ToList();
+
+    private static readonly Dictionary<string, string> KindLabels = new(StringComparer.Ordinal)
+    {
+        ["table"] = "table", ["chart"] = "chart", ["diagram"] = "diagram",
+        ["image"] = "picture", ["figure"] = "figure", ["page_scan"] = "scanned page",
+    };
+
+    /// <summary>
+    /// <c>/api/ask/images/{store}/{assetId}</c>, where store is "shared" or the
+    /// company id the picture is kept under. Null without a picture, or when the
+    /// collection is not one the API knows how to check access for.
+    /// </summary>
+    internal static string? ImageUrl(PyRagSource s, string askedCollection, PyRagOptions options)
+    {
+        if (s.AssetId is not { } asset || !IsAssetId(asset)) return null;
+        var store = options.StoreOf(s.Collection ?? askedCollection);
+        return store is null ? null : $"/api/ask/images/{store}/{asset}";
+    }
+
+    /// <summary>A picture id as the RAG service makes them: 32 lowercase hex characters.</summary>
+    public static bool IsAssetId(string? id) =>
+        id is { Length: 32 } && id.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 }

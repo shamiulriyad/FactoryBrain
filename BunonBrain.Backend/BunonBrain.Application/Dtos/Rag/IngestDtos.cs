@@ -66,7 +66,13 @@ public record DocumentListItem(
     /// <summary>Copy in the Python RAG service that Ask searches: pending | synced | failed.</summary>
     string AskStatus = "pending",
     string? AskError = null,
-    DateTime? AskSyncedAt = null
+    DateTime? AskSyncedAt = null,
+    /// <summary>The uploaded PDF's file name; null for a text document.</summary>
+    string? FileName = null,
+    /// <summary>What the RAG service read from the PDF (null until it has).</summary>
+    int? AskTables = null,
+    int? AskFigures = null,
+    int? AskScannedPages = null
 );
 
 public static class RagSources

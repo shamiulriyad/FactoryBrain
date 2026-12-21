@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import Dict
 
 import config
+from rag import asset_store
+from rag.multimodal import build_pdf_chunks
 from rag.step01_load_pdf import load_pdf
 from rag.step02_extract_text import extract_text
 from rag.step03_clean_text import clean_documents
 from rag.step04_chunking import chunk_documents
-from rag.step06_vector_store import store_chunks
+from rag.step06_vector_store import delete_document, store_chunks
 
 
 class ScannedPdfError(ValueError):
@@ -24,14 +26,17 @@ class UnreadablePdfError(ValueError):
 
 def ingest_document(
     *, collection_name: str, document_id: str, pdf_path: Path, filename: str,
-    chunk_size: int, chunk_overlap: int, embeddings,
+    chunk_size: int, chunk_overlap: int, embeddings, vision_llm=None, replace: bool = False,
 ) -> Dict[str, int]:
-    """Extract, clean, chunk, embed and store one PDF into `collection_name`.
+    """Extract, clean, chunk, embed and store one PDF into `collection_name`:
+    its text, and (PYRAG_MULTIMODAL) its tables, figures, pictures and scanned pages.
 
     Appends onto the collection (recreate=False) - a Knowledge Base holds many
     documents, so a new upload must not erase the others. Each chunk is tagged
     with `document_id` so it can be deleted independently later (see
-    step06_vector_store.delete_document).
+    step06_vector_store.delete_document). With `replace`, an earlier copy of the
+    same document is removed first - but only once the new one has been read, so
+    a failure leaves the old copy searchable.
     """
     try:
         raw_pages = extract_text(load_pdf(pdf_path))                    # 1-2
@@ -46,21 +51,33 @@ def ingest_document(
             "Re-export it from the original program and try again."
         )
 
-    pages = clean_documents(raw_pages)                                  # 3
-    extractable = sum(len(p.page_content) for p in pages)
-    if not pages or extractable < config.MIN_TEXT_CHARS:
-        raise ScannedPdfError(
-            "This PDF appears to be scanned/image-based. OCR is required before indexing."
-        )
+    built = build_pdf_chunks(                                           # 2b-2c, 3, 4, 4b
+        pdf_path, raw_pages, filename=filename,
+        chunk_size=chunk_size, chunk_overlap=chunk_overlap, vision_llm=vision_llm,
+    )
+    # Too little to index: no text layer worth the name and no table/figure either.
+    if not built.chunks or (built.text_chars < config.MIN_TEXT_CHARS and not (built.tables or built.figures)):
+        hint = ("OCR is required before indexing." if not config.MULTIMODAL or vision_llm is None
+                else "Its pages could not be read by the vision model either.")
+        raise ScannedPdfError(f"This PDF appears to be scanned/image-based. {hint}")
 
-    chunks = chunk_documents(pages, chunk_size, chunk_overlap)          # 4
-    for chunk in chunks:
+    for chunk in built.chunks:
         chunk.metadata["document_id"] = document_id
         chunk.metadata["source_file"] = filename
 
-    store_chunks(chunks, embeddings, collection_name, recreate=False)   # 5 (embeddings passed in) + 6
+    if replace:
+        delete_document(collection_name, document_id)                   # chunks + pictures + cached answers
+    if built.assets:
+        try:
+            asset_store.put_many(collection_name, document_id, built.assets)
+        except Exception as exc:  # noqa: BLE001 - the descriptions still answer questions
+            print(f"    ! pictures not stored ({type(exc).__name__}: {exc}); indexing the text only")
+            for chunk in built.chunks:
+                chunk.metadata.pop("asset_id", None)
+    store_chunks(built.chunks, embeddings, collection_name, recreate=False)  # 5 (embeddings passed in) + 6
 
-    return {"pages": len(pages), "chunks": len(chunks)}
+    return {"pages": built.pages, "chunks": len(built.chunks), **{
+        k: v for k, v in built.counts().items() if k != "pages"}}
 
 
 def ingest_text(

@@ -829,6 +829,15 @@ else
     Console.WriteLine("[startup] QC photos: local disk (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to keep them across deploys).");
     builder.Services.AddSingleton<IQcImageStore, BunonBrain.Infrastructure.Qc.LocalFileQcImageStore>();
 }
+// Uploaded Knowledge PDFs (KNOWLEDGE_* env vars): kept so their copy in the
+// Python RAG service, which reads their tables, figures and scanned pages, can
+// be resent. Same Supabase-or-local-disk choice as the QC photos.
+builder.Services.AddSingleton(BunonBrain.Infrastructure.Rag.KnowledgeFileOptions.FromEnvironment(
+    Environment.GetEnvironmentVariable, builder.Environment.ContentRootPath));
+if (supabaseStorage.Enabled)
+    builder.Services.AddSingleton<BunonBrain.Infrastructure.Rag.IKnowledgeFileStore, BunonBrain.Infrastructure.Rag.SupabaseKnowledgeFileStore>();
+else
+    builder.Services.AddSingleton<BunonBrain.Infrastructure.Rag.IKnowledgeFileStore, BunonBrain.Infrastructure.Rag.LocalKnowledgeFileStore>();
 builder.Services.AddSingleton<IDefectDetectionProvider, BunonBrain.Infrastructure.Qc.ConfiguredDefectDetectionProvider>();
 builder.Services.AddSingleton<IQcWorkSignal, BunonBrain.Infrastructure.Qc.QcWorkSignal>();
 builder.Services.AddScoped<IQcInspectionService, BunonBrain.Infrastructure.Qc.QcInspectionService>();

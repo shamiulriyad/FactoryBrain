@@ -86,12 +86,18 @@ public record EvidenceRefDto(
 /// <c>EvidenceBlock.tsx</c> brief expects (id, title, snippet, confidence,
 /// source, url). Empty when no confident source was found.
 /// </summary>
+/// <param name="Kind">What the cited chunk was read from: text, table, chart, diagram, image, figure or
+/// page_scan. Null on answers saved before PDFs' visuals were indexed (read it as text).</param>
+/// <param name="ImageUrl">API path of the picture behind a table/figure/scan citation
+/// (GET /api/ask/images/{store}/{assetId}); null when there is none.</param>
 public record CitationDto(
     string Id,
     string Title,
     string Snippet,
     double Confidence,
     string Source,
-    string Url
+    string Url,
+    string? Kind = null,
+    string? ImageUrl = null
 );
 

@@ -138,6 +138,12 @@ services:
         value: pdf_rag
       - key: PYRAG_TIMEOUT_SECONDS   # leaves room for the RAG service to wake up
         value: "120"
+      # Knowledge PDFs: same limit as PYRAG_MAX_UPLOAD_MB on bunonbrain-rag, and time
+      # for that service to read every table, figure and scanned page.
+      - key: KNOWLEDGE_MAX_PDF_MB
+        value: "50"
+      - key: PYRAG_INGEST_TIMEOUT_SECONDS
+        value: "600"
 
       # Computer-vision service (runs in the factory). Copy this generated value
       # into computer-vision/.env as CV_BACKEND_SERVICE_KEY.
@@ -249,4 +255,13 @@ services:
         value: pdf_rag
       - key: PYRAG_MAX_UPLOAD_MB
         value: "50"
+      # Multimodal PDFs: figures, charts and scanned pages are read by a vision
+      # model (a cheap one; answers keep PYRAG_LLM_MODEL). Uses PYRAG_OPENAI_API_KEY.
+      - key: PYRAG_VISION_PROVIDER
+        value: openai
+      - key: PYRAG_VISION_MODEL
+        value: gpt-5.4-mini
+      # The free plan has 512 MB: read two figures at a time.
+      - key: PYRAG_VISION_CONCURRENCY
+        value: "2"
 

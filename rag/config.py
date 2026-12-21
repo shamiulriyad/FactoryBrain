@@ -7,6 +7,7 @@ LLM_MODEL, for example).
 
 import os
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
 
@@ -120,6 +121,48 @@ OPENAI_BASE_URL = _env("OPENAI_BASE_URL") or None
 # their default and reject any other value, so the default is empty for openai.
 _temperature = _env("TEMPERATURE", "0.2" if LLM_PROVIDER == "google" else "").strip()
 TEMPERATURE = float(_temperature) if _temperature else None
+
+
+# --- Multimodal PDFs (steps 2b, 2c, 4b; rag/asset_store.py) -----------------
+def _flag(name: str, default: str) -> bool:
+    return _env(name, default).strip().lower() not in ("0", "false", "no", "off")
+
+
+# Off = the text-only pipeline exactly as before (no tables, figures or scans).
+MULTIMODAL = _flag("MULTIMODAL", "true")
+# The model that reads figures, charts, diagrams and scanned pages. Defaults to the
+# answering model; set these to use a cheaper vision model (e.g. openai / gpt-5.4-mini).
+VISION_PROVIDER = (_env("VISION_PROVIDER", "") or LLM_PROVIDER).strip().lower()
+VISION_MODEL = (
+    _env("VISION_MODEL", "").strip()
+    or (LLM_MODEL if VISION_PROVIDER == LLM_PROVIDER else _DEFAULT_LLM_MODEL.get(VISION_PROVIDER, "gemini-2.5-flash"))
+)
+# Cost ceilings per document: figures past the first N, and scanned pages past the
+# first N, are not sent to the vision model (they are counted as skipped).
+MAX_FIGURES_PER_DOC = int(_env("MAX_FIGURES_PER_DOC", "60"))
+MAX_SCAN_PAGES_PER_DOC = int(_env("MAX_SCAN_PAGES_PER_DOC", "40"))
+VISION_CONCURRENCY = max(1, int(_env("VISION_CONCURRENCY", "4")))
+# A picture or drawing smaller than this share of its page is an icon or ornament.
+MIN_FIGURE_AREA = float(_env("MIN_FIGURE_AREA", "0.02"))
+# Stored images: longest side in pixels and JPEG quality. Kept small on purpose:
+# they live in Qdrant (<collection>__assets) next to the vectors.
+ASSET_MAX_SIDE = int(_env("ASSET_MAX_SIDE", "1280"))
+ASSET_JPEG_QUALITY = int(_env("ASSET_JPEG_QUALITY", "80"))
+# Answering: attach the pictures behind the best-matching figures to the question,
+# so the model reads the chart itself and not only its description.
+ANSWER_IMAGES = _flag("ANSWER_IMAGES", "true")
+MAX_ANSWER_IMAGES = int(_env("MAX_ANSWER_IMAGES", "3"))
+
+
+def vision_api_key_problem() -> Optional[str]:
+    """Why the vision model cannot be used, or None when it can."""
+    if VISION_PROVIDER not in KNOWN_LLM_PROVIDERS:
+        return f"PYRAG_VISION_PROVIDER='{VISION_PROVIDER}' is not valid (use {', '.join(KNOWN_LLM_PROVIDERS)})"
+    if VISION_PROVIDER == "openai" and not OPENAI_API_KEY:
+        return "PYRAG_VISION_PROVIDER=openai but PYRAG_OPENAI_API_KEY is not set"
+    if VISION_PROVIDER == "google" and not GOOGLE_API_KEY:
+        return "PYRAG_VISION_PROVIDER=google but GOOGLE_API_KEY is not set"
+    return None
 
 
 # --- Answer cache (rag/answer_cache.py) -------------------------------------

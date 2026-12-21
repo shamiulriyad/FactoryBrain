@@ -55,7 +55,8 @@ public sealed class PyRagClient : IPyRagClient
             var body = await resp.Content.ReadFromJsonAsync<QueryOut>(Json, ct)
                 ?? throw new PyRagUnavailableException("The RAG service returned an empty response.");
             var sources = (body.Sources ?? new())
-                .Select(s => new PyRagSource(s.DocumentId, s.ChunkId, s.Page, s.Source ?? "document", s.Score, s.Excerpt ?? ""))
+                .Select(s => new PyRagSource(s.DocumentId, s.ChunkId, s.Page, s.Source ?? "document", s.Score, s.Excerpt ?? "",
+                    s.ElementType, s.AssetId, s.Collection))
                 .ToList();
             return new PyRagAnswer(body.Answer?.Trim() ?? "", sources, body.Cached, body.CachedQuestion, body.CachedAt);
         }
@@ -94,6 +95,60 @@ public sealed class PyRagClient : IPyRagClient
             var body = await resp.Content.ReadFromJsonAsync<IngestOut>(Json, ct);
             return body?.Chunks ?? 0;
         }
+    }
+
+    public async Task<PyRagPdfResult> PutPdfDocumentAsync(string collection, string documentId, string fileName, byte[] pdf, bool shared, CancellationToken ct)
+    {
+        using var client = Client(Options.PdfTimeout);
+        var path = $"api/kb/{Uri.EscapeDataString(collection)}/ingest?document_id={Uri.EscapeDataString(documentId)}"
+                   + $"&filename={Uri.EscapeDataString(fileName)}&replace=true&shared={(shared ? "true" : "false")}";
+        using var content = new ByteArrayContent(pdf);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
+        using var resp = await SendAsync(() => client.PostAsync(path, content, ct), Options.PdfTimeout, ct);
+        await EnsureSuccessAsync(resp, "PDF upload", ct);
+        var body = await resp.Content.ReadFromJsonAsync<IngestOut>(Json, ct);
+        return new PyRagPdfResult(body?.Pages ?? 0, body?.Chunks ?? 0, body?.Tables ?? 0, body?.Figures ?? 0,
+            body?.ScannedPages ?? 0, body?.VisualsSkipped ?? 0);
+    }
+
+    public async Task<PyRagAsset?> GetAssetAsync(string collection, string assetId, CancellationToken ct)
+    {
+        using var client = Client(Options.Timeout);
+        var path = $"api/kb/{Uri.EscapeDataString(collection)}/assets/{Uri.EscapeDataString(assetId)}";
+        using var resp = await SendAsync(() => client.GetAsync(path, ct), Options.Timeout, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        await EnsureSuccessAsync(resp, "picture download", ct);
+        var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+        var type = resp.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+        return new PyRagAsset(bytes, type);
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(Func<Task<HttpResponseMessage>> send, TimeSpan timeout, CancellationToken ct)
+    {
+        try
+        {
+            return await send();
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new PyRagUnavailableException($"The RAG service did not answer within {timeout.TotalSeconds:F0} seconds.", null, ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new PyRagUnavailableException("The RAG service is not reachable.", null, ex);
+        }
+    }
+
+    private async Task EnsureSuccessAsync(HttpResponseMessage resp, string what, CancellationToken ct)
+    {
+        if (resp.IsSuccessStatusCode) return;
+        var detail = await DetailAsync(resp, ct);
+        _log.LogWarning("RAG service {What} failed: status={Status}.", what, (int)resp.StatusCode);
+        if (resp.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            throw new PyRagUnavailableException(
+                "The RAG service rejected this API's key: PYRAG_API_KEY on the API must be exactly the same as PYRAG_API_KEY on the RAG service.",
+                (int)resp.StatusCode);
+        throw new PyRagUnavailableException($"The RAG service returned {(int)resp.StatusCode}: {detail}", (int)resp.StatusCode);
     }
 
     public async Task<PyRagHealth> HealthAsync(CancellationToken ct)
@@ -153,12 +208,19 @@ public sealed class PyRagClient : IPyRagClient
         public string? Source { get; set; }
         public double Score { get; set; }
         public string? Excerpt { get; set; }
+        [JsonPropertyName("element_type")] public string? ElementType { get; set; }
+        [JsonPropertyName("asset_id")] public string? AssetId { get; set; }
+        public string? Collection { get; set; }
     }
 
     private sealed class IngestOut
     {
         public int Pages { get; set; }
         public int Chunks { get; set; }
+        public int Tables { get; set; }
+        public int Figures { get; set; }
+        [JsonPropertyName("scanned_pages")] public int ScannedPages { get; set; }
+        [JsonPropertyName("visuals_skipped")] public int VisualsSkipped { get; set; }
     }
 
     private sealed class HealthOut

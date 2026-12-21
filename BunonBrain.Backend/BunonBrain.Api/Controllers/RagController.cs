@@ -2,6 +2,8 @@ using BunonBrain.Api.Authorization;
 using BunonBrain.Application.Access;
 using BunonBrain.Infrastructure.Persistence;
 using BunonBrain.Application.Dtos.Rag;
+using BunonBrain.Application.Validation;
+using BunonBrain.Infrastructure.Merchandising;
 using BunonBrain.Api.Middleware;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Settings;
@@ -58,6 +60,8 @@ public class RagController : ControllerBase
     private readonly IAiSettingsProvider _settings;
     private readonly BunonBrainDbContext _db;
     private readonly KnowledgeAskSync _askSync;
+    private readonly IKnowledgeFileStore _files;
+    private readonly KnowledgeFileOptions _fileOptions;
     private readonly ILogger<RagController> _log;
 
     public RagController(
@@ -68,11 +72,13 @@ public class RagController : ControllerBase
         IAiSettingsProvider settings,
         BunonBrainDbContext db,
         KnowledgeAskSync askSync,
+        IKnowledgeFileStore files,
+        KnowledgeFileOptions fileOptions,
         ILogger<RagController> log)
     {
         _rag = rag; _resolver = resolver; _admin = admin;
         _reindex = reindex; _settings = settings;
-        _db = db; _askSync = askSync; _log = log;
+        _db = db; _askSync = askSync; _files = files; _fileOptions = fileOptions; _log = log;
     }
 
     /// <summary>
@@ -173,6 +179,111 @@ public class RagController : ControllerBase
             outcome.Warning));
     }
 
+    /// <summary>Pages read from an uploaded PDF's text layer, for the page preview and the legacy index.</summary>
+    private const int MaxPdfPages = 2000;
+
+    /// <summary>
+    /// POST /api/rag/ingest-pdf (multipart: <c>file</c>, <c>title</c>?, <c>titleBn</c>?,
+    /// <c>source</c>?, <c>tags</c>? comma-separated, <c>url</c>?, <c>factoryId</c>?) — add a PDF
+    /// to the Knowledge library. The original is kept in the knowledge file store and sent
+    /// to the Python RAG service, which reads its text, tables, charts, diagrams, pictures
+    /// and scanned pages for Ask. The PDF's own text layer becomes the document body here
+    /// (a placeholder for a scan, which only the RAG service can read).
+    /// </summary>
+    [HttpPost("ingest-pdf")]
+    [RequirePermission(Permissions.KnowledgeManage)]
+    [RequestSizeLimit(510L * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 510L * 1024 * 1024)]
+    // One form model, not loose IFormFile parameters: those make [ApiController] add a
+    // multipart routing constraint that answers 415 before the permission check runs.
+    public async Task<IActionResult> IngestPdf([FromForm] KnowledgePdfForm form, CancellationToken ct)
+    {
+        var (file, title, titleBn, source, tags, url, factoryId) =
+            (form.File, form.Title, form.TitleBn, form.Source, form.Tags, form.Url, form.FactoryId);
+        IActionResult Bad(string field, string message) =>
+            BadRequest(new { error = "validation_failed", message, errors = new Dictionary<string, string[]> { [field] = new[] { message } } });
+
+        if (file is null || file.Length == 0) return Bad("file", "Choose a PDF file.");
+        if (file.Length > _fileOptions.MaxPdfBytes)
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, new
+            {
+                error = "file_too_large",
+                message = $"The PDF is larger than {_fileOptions.MaxPdfBytes / (1024 * 1024)} MB.",
+            });
+        var fileName = Path.GetFileName(file.FileName ?? "");
+        if (!fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) return Bad("file", "Only .pdf files can be uploaded here.");
+        if (fileName.Length > 255) fileName = fileName[^255..];
+
+        var docTitle = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(fileName).Trim() : title.Trim();
+        if (docTitle.Length is 0 or > 280) return Bad("title", "The title must be 1 to 280 characters.");
+        if (titleBn is { Length: > 280 }) return Bad("titleBn", "The Bangla title can be at most 280 characters.");
+        var docSource = string.IsNullOrWhiteSpace(source) ? RagSources.Manual : source.Trim().ToLowerInvariant();
+        if (!RagSources.IsValid(docSource)) return Bad("source", "source must be one of: manual, sop, compliance, faq");
+        var tagList = (tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        if (tagList.Count > 32 || tagList.Any(t => t.Length > 64)) return Bad("tags", "At most 32 tags of up to 64 characters.");
+        var docUrl = string.IsNullOrWhiteSpace(url) ? null : url.Trim();
+        if (docUrl is not null && (docUrl.Length > 2048 || !Uri.TryCreate(docUrl, UriKind.Absolute, out _)))
+            return Bad("url", "url: must be an absolute URL");
+
+        Guid? scope;
+        try
+        {
+            scope = await KnowledgeScope.ResolveAsync(_db, this.Caller(), factoryId, forDocument: true, ct);
+        }
+        catch (KnowledgeScopeException ex)
+        {
+            return StatusCode(ex.Status, new { error = ex.Code, message = ex.Message });
+        }
+
+        byte[] bytes;
+        using (var buffer = new MemoryStream((int)file.Length))
+        {
+            await file.CopyToAsync(buffer, ct);
+            bytes = buffer.ToArray();
+        }
+        if (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8))
+            return Bad("file", "That file is not a valid PDF.");
+
+        // The text layer, for the document body. A scan has none: Ask's service reads it with its vision model.
+        string text;
+        try
+        {
+            var parsed = DocumentTextParser.Parse(bytes, "pdf", MaxPdfPages, RagIngestRequestValidator.MaxContentBytes);
+            text = string.Join("\n\n", parsed.Pages.Select(p => p.Text.Trim()).Where(t => t.Length > 0));
+        }
+        catch (DocumentParseException ex) when (ex.Code is DocumentParseException.NoText or DocumentParseException.OcrRequired)
+        {
+            text = "";
+        }
+        catch (DocumentParseException ex)
+        {
+            return UnprocessableEntity(new { error = ex.Code, message = ex.Message });
+        }
+        if (string.IsNullOrWhiteSpace(text))
+            text = $"{docTitle}: a scanned PDF. Its pages are read for Ask by the RAG service.";
+
+        var key = await _files.SaveAsync(bytes, ct);
+        IngestOutcome outcome;
+        try
+        {
+            outcome = await _rag.IngestAsync(new IngestInput(
+                Title: docTitle, TitleBn: string.IsNullOrWhiteSpace(titleBn) ? null : titleBn.Trim(),
+                Source: docSource, Tags: tagList, Content: text, Url: docUrl, IsDemo: false, FactoryId: scope,
+                FileName: fileName, FileKey: key, FileBytes: bytes.LongLength), ct);
+        }
+        catch
+        {
+            await _files.DeleteAsync(key, CancellationToken.None);
+            throw;
+        }
+        _askSync.Nudge();
+
+        _log.LogInformation("Ingested PDF {DocId} ({Bytes} bytes, {Chunks} text chunks); queued for the RAG service.",
+            outcome.DocumentId, bytes.Length, outcome.Chunks);
+        return StatusCode(StatusCodes.Status201Created, new RagIngestResponse(
+            outcome.DocumentId, outcome.Chunks, outcome.Provider, outcome.Model, outcome.Dims, outcome.Embedded, outcome.Warning));
+    }
+
     /// <summary>
     /// GET /api/rag/documents — list every manual document currently in
     /// the index, optionally filtered by <c>?source=</c>. Embedding
@@ -255,4 +366,17 @@ public class RagController : ControllerBase
             return 0;
         }
     }
+}
+
+/// <summary>The multipart form of POST /api/rag/ingest-pdf.</summary>
+public sealed class KnowledgePdfForm
+{
+    public IFormFile? File { get; set; }
+    public string? Title { get; set; }
+    public string? TitleBn { get; set; }
+    public string? Source { get; set; }
+    /// <summary>Comma-separated.</summary>
+    public string? Tags { get; set; }
+    public string? Url { get; set; }
+    public Guid? FactoryId { get; set; }
 }

@@ -22,7 +22,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.models import Distance, FieldCondition, Filter, MatchValue, PayloadSchemaType, VectorParams
 
 import config
-from rag import answer_cache, index_meta
+from rag import answer_cache, asset_store, index_meta
 
 
 def get_client() -> QdrantClient:
@@ -159,6 +159,7 @@ def delete_document(collection_name: str, document_id: str) -> None:
         collection_name=collection_name,
         points_selector=Filter(must=[FieldCondition(key=DOCUMENT_ID_FIELD, match=MatchValue(value=document_id))]),
     )
+    asset_store.delete_document(collection_name, document_id)
     answer_cache.clear(collection_name)
 
 
@@ -168,6 +169,7 @@ def delete_collection(collection_name: str) -> None:
     client = get_client()
     if client.collection_exists(collection_name):
         client.delete_collection(collection_name)
+    asset_store.delete_collection(collection_name)
     answer_cache.clear(collection_name)
     if config.QDRANT_PATH:
         _reset_local_storage(collection_name)

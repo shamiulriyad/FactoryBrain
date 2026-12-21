@@ -13,7 +13,9 @@ namespace BunonBrain.Infrastructure.Rag;
 /// store; a shared-library document (no company) to the shared store every
 /// company's questions search too. Each document carries its own status
 /// (<see cref="ManualDocument.AskStatus"/>), so a failure (the free-plan
-/// service asleep, a quota) is simply retried later.
+/// service asleep, a quota) is simply retried later. An uploaded PDF is sent as
+/// the PDF itself (from <see cref="IKnowledgeFileStore"/>), so the service also
+/// reads its tables, figures and scanned pages; a text document as its text.
 /// </summary>
 public sealed class KnowledgeAskSync
 {
@@ -22,10 +24,12 @@ public sealed class KnowledgeAskSync
     private const int MaxErrorLength = 500;
 
     private readonly IPyRagClient _rag;
+    private readonly IKnowledgeFileStore _files;
     private readonly ILogger<KnowledgeAskSync> _log;
     private readonly SemaphoreSlim _nudge = new(0, 1);
 
-    public KnowledgeAskSync(IPyRagClient rag, ILogger<KnowledgeAskSync> log) { _rag = rag; _log = log; }
+    public KnowledgeAskSync(IPyRagClient rag, IKnowledgeFileStore files, ILogger<KnowledgeAskSync> log)
+    { _rag = rag; _files = files; _log = log; }
 
     /// <summary>Wake the worker now (a document was just added) instead of at its next sweep.</summary>
     public void Nudge()
@@ -61,7 +65,21 @@ public sealed class KnowledgeAskSync
             var unreachable = false;
             try
             {
-                doc.AskChunks = await _rag.PutTextDocumentAsync(collection, doc.Id, title ?? doc.Id, text, shared: doc.FactoryId is null, ct);
+                if (doc.FileKey is { } key)
+                {
+                    var pdf = await _files.ReadAsync(key, ct)
+                        // Gone from the store: resending can't help, so wait as for a refused document.
+                        ?? throw new PyRagUnavailableException("The uploaded PDF is missing from the file store; upload it again.", 404);
+                    var result = await _rag.PutPdfDocumentAsync(collection, doc.Id, doc.FileName ?? $"{doc.Id}.pdf", pdf, shared: doc.FactoryId is null, ct);
+                    doc.AskChunks = result.Chunks;
+                    doc.AskTables = result.Tables;
+                    doc.AskFigures = result.Figures;
+                    doc.AskScannedPages = result.ScannedPages;
+                }
+                else
+                {
+                    doc.AskChunks = await _rag.PutTextDocumentAsync(collection, doc.Id, title ?? doc.Id, text, shared: doc.FactoryId is null, ct);
+                }
                 doc.AskStatus = KnowledgeAskStatus.Synced;
                 doc.AskError = null;
                 doc.AskNextAttemptAt = null;

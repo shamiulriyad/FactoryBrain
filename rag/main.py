@@ -7,9 +7,11 @@ collection (`<PYRAG_COLLECTION_NAME>_<company id>`) and the shared library is
 `PYRAG_COLLECTION_NAME`; a company's question searches both. Routes:
 
     GET    /health                                          -> {status, ready, qdrant}
-    POST   /api/kb/{collection}/ingest?document_id=&filename=&chunk_size=&chunk_overlap=
-                                                              -> {pages, chunks}
-      (raw PDF bytes as the request body)
+    POST   /api/kb/{collection}/ingest?document_id=&filename=&chunk_size=&chunk_overlap=&replace=&shared=
+                                                              -> {pages, chunks, tables, figures, scanned_pages, ...}
+      (raw PDF bytes as the request body; text, tables, figures and scanned pages - see rag/multimodal.py)
+    GET    /api/kb/{collection}/assets/{asset_id}            -> image/jpeg
+      (the picture behind a table/figure source, as returned in `sources[].asset_id`)
     PUT    /api/kb/{collection}/documents/{document_id}  {title, text, shared?}
                                                               -> {pages, chunks}
       (a plain-text Knowledge page document; replaces an earlier copy)
@@ -42,16 +44,17 @@ from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 import config
 from api.chat import KnowledgeBaseNotIndexedError, answer_question
 from api.health import qdrant_is_healthy
 from api.ingest import ScannedPdfError, UnreadablePdfError, ingest_document, ingest_text
-from rag import answer_cache
+from rag import answer_cache, asset_store
 from rag.step05_embedding import get_embeddings
 from rag.step06_vector_store import delete_collection, delete_document
+from rag.step02c_describe_visuals import get_vision_llm
 from rag.step10_generate import get_llm
 
 # The embedding model and LLM are process-wide (spec: one embedding model per
@@ -65,6 +68,7 @@ def _ensure_ready() -> None:
         return
     _state["embeddings"] = get_embeddings()   # step 5
     _state["llm"] = get_llm()                 # step 10
+    _state["vision"] = get_vision_llm()       # step 2c; None = figures and scans are not read
     _state["ready"] = True
 
 
@@ -103,7 +107,9 @@ _COLLECTION_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 def _validate_collection(collection: str) -> str:
     # A name ending in the answer-cache suffix would read or write another
     # collection's cached answers as if they were documents.
-    if not _COLLECTION_RE.fullmatch(collection) or collection.endswith(answer_cache.CACHE_SUFFIX):
+    # The same goes for the picture store's suffix.
+    if (not _COLLECTION_RE.fullmatch(collection) or collection.endswith(answer_cache.CACHE_SUFFIX)
+            or collection.endswith(asset_store.ASSET_SUFFIX)):
         raise HTTPException(status_code=400, detail="Invalid Knowledge Base collection name.")
     return collection
 
@@ -135,6 +141,13 @@ class SourceOut(BaseModel):
     source: str
     score: float
     excerpt: str = ""
+    # "text" for page text; "table" | "chart" | "diagram" | "image" | "figure" | "page_scan"
+    # for a chunk read from a visual element. Older clients ignore both fields.
+    element_type: Optional[str] = None
+    # The picture behind it: GET /api/kb/{collection}/assets/{asset_id}.
+    asset_id: Optional[str] = None
+    # The collection it came from (this one or one of extra_collections).
+    collection: Optional[str] = None
 
 
 class AnswerOut(BaseModel):
@@ -149,6 +162,11 @@ class AnswerOut(BaseModel):
 class IngestOut(BaseModel):
     pages: int
     chunks: int
+    tables: int = 0
+    figures: int = 0
+    scanned_pages: int = 0
+    # Pictures/figures/scans not read: no vision model, a failed call, or over the limit.
+    visuals_skipped: int = 0
 
 
 @app.get("/health")
@@ -161,6 +179,10 @@ def health() -> dict:
         # (names only, no keys).
         "llm_provider": config.LLM_PROVIDER,
         "llm_model": config.LLM_MODEL,
+        # Whether PDFs' tables, figures and scanned pages are read, and by which model.
+        "multimodal": config.MULTIMODAL,
+        "vision_ready": _state.get("vision") is not None,
+        "vision_model": f"{config.VISION_PROVIDER}/{config.VISION_MODEL}" if config.MULTIMODAL else None,
     }
 
 
@@ -207,11 +229,18 @@ async def ingest(
     collection: str, request: Request,
     document_id: str, filename: str = "upload.pdf",
     chunk_size: int = 0, chunk_overlap: int = 0,
+    replace: bool = False, shared: bool = False,
 ) -> IngestOut:
     """Steps 1-6 for one document, appended onto `collection` (one Qdrant collection
-    per Knowledge Base). The PDF is the raw request body (streamed to a temp file)."""
+    per Knowledge Base). The PDF is the raw request body (streamed to a temp file).
+
+    `replace`: remove an earlier copy of `document_id` first (a resend never
+    duplicates chunks). `shared`: the shared library, which every company searches,
+    so every collection's cached answers are forgotten."""
     _require_server_mode()
     collection = _validate_collection(collection)
+    if not _DOCUMENT_ID_RE.fullmatch(document_id):
+        raise HTTPException(status_code=400, detail="Invalid document id.")
 
     safe_name = Path(filename).name or "upload.pdf"
     if not safe_name.lower().endswith(".pdf"):
@@ -240,7 +269,11 @@ async def ingest(
             chunk_size=chunk_size or config.CHUNK_SIZE,
             chunk_overlap=chunk_overlap or config.CHUNK_OVERLAP,
             embeddings=_state["embeddings"],
+            vision_llm=_state.get("vision"),
+            replace=replace,
         )
+        if shared:
+            answer_cache.clear_all()
         return IngestOut(**result)
     except (ScannedPdfError, UnreadablePdfError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -351,7 +384,8 @@ _MAX_TEXT_CHARS = 1_000_000
 _DOCUMENT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
-@app.put("/api/kb/{collection}/documents/{document_id}", response_model=IngestOut)
+# Only {pages, chunks}, as before: a text document has no tables or figures to count.
+@app.put("/api/kb/{collection}/documents/{document_id}", response_model=IngestOut, response_model_exclude_unset=True)
 async def put_text_document(collection: str, document_id: str, body: TextDocumentIn) -> IngestOut:
     """Store one plain-text document (a BunonBrain Knowledge page document) in
     `collection`, replacing any earlier copy with the same id."""
@@ -382,6 +416,23 @@ async def put_text_document(collection: str, document_id: str, body: TextDocumen
     if body.shared:
         answer_cache.clear_all()
     return IngestOut(**result)
+
+
+@app.get("/api/kb/{collection}/assets/{asset_id}")
+def get_asset(collection: str, asset_id: str) -> Response:
+    """The picture behind a table/figure/scan source of this Knowledge Base. Only the
+    collection it was stored in serves it, so one company can't read another's."""
+    collection = _validate_collection(collection)
+    if not asset_store.is_valid_asset_id(asset_id):
+        raise HTTPException(status_code=400, detail="Invalid asset id.")
+    try:
+        found = asset_store.get(collection, asset_id)
+    except Exception as exc:  # noqa: BLE001 - Qdrant unreachable
+        raise HTTPException(status_code=503, detail=provider_failure_detail(exc)) from exc
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such picture in this Knowledge Base.")
+    data, mime = found
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.delete("/api/kb/{collection}/documents/{document_id}", status_code=204)

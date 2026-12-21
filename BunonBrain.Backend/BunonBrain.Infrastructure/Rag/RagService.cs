@@ -418,6 +418,9 @@ public sealed class RagService : IRagService
             IsDemo    = input.IsDemo,
             FactoryId = input.FactoryId,
             AskStatus = KnowledgeAskStatus.Pending,
+            FileName  = input.FileName,
+            FileKey   = input.FileKey,
+            FileBytes = input.FileBytes,
             CreatedAt = DateTime.UtcNow,
             EmbeddingProvider = embedded ? cfg.Provider : "pending",
             EmbeddingModel    = embedded ? cfg.Model    : "pending",
@@ -536,7 +539,11 @@ public sealed class RagService : IRagService
                 FactoryName = _db.Factories.Where(f => f.Id == d.FactoryId).Select(f => f.Name).FirstOrDefault(),
                 d.AskStatus,
                 d.AskError,
-                d.AskSyncedAt
+                d.AskSyncedAt,
+                d.FileName,
+                d.AskTables,
+                d.AskFigures,
+                d.AskScannedPages
             })
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -556,7 +563,11 @@ public sealed class RagService : IRagService
             r.FactoryName,
             r.AskStatus,
             r.AskError,
-            r.AskSyncedAt
+            r.AskSyncedAt,
+            r.FileName,
+            r.AskTables,
+            r.AskFigures,
+            r.AskScannedPages
         )).ToList();
     }
 

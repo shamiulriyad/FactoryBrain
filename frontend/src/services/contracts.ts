@@ -230,7 +230,16 @@ export type RagDocument = {
   askStatus?: "pending" | "synced" | "failed";
   askError?: string | null;
   askSyncedAt?: string | null;
+  /** The uploaded PDF's file name; absent for a text document. */
+  fileName?: string | null;
+  /** What the RAG service read from the PDF, once it has. */
+  askTables?: number | null;
+  askFigures?: number | null;
+  askScannedPages?: number | null;
 };
+
+/** KNOWLEDGE_MAX_PDF_MB on the API (default). */
+export const KNOWLEDGE_MAX_PDF_BYTES = 50 * 1024 * 1024;
 
 /** GET /api/rag/status */
 export type RagStatus = {
@@ -591,7 +600,19 @@ export type AskRagHit = {
   snippet: string;
 };
 
-export type AskCitation = { id: string; title: string; snippet: string; confidence: number; source: string; url: string };
+export type AskCitation = {
+  id: string;
+  title: string;
+  snippet: string;
+  confidence: number;
+  source: string;
+  url: string;
+  /** What the cited passage was read from; absent on older answers (= text). */
+  kind?: AskCitationKind | null;
+  /** API path of the picture behind a table/chart/diagram/scan citation (needs the bearer token). */
+  imageUrl?: string | null;
+};
+export type AskCitationKind = "text" | "table" | "chart" | "diagram" | "image" | "figure" | "page_scan";
 
 /** GET /api/ask/status — the Python RAG service that answers Ask and agent runs. */
 export type RagServiceStatus = {

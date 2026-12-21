@@ -28,6 +28,7 @@ import { apiJson, errorMessage, isApiError } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { useMyFactories } from "@/components/workers/shared";
 import { askModeLabel, resolveAskMode, shouldShowConfidence, type AskMode } from "@/lib/askMode";
+import { CITATION_KIND_LABEL, CitationImage } from "@/components/ask/CitationImage";
 import type {
   AskConversationDetail,
   AskConversationSummary,
@@ -441,7 +442,7 @@ function Welcome({ onPick, disabled }: { onPick: (q: string) => void; disabled: 
       </div>
 
       <ul className="mt-8 grid gap-3 sm:grid-cols-2 text-caption text-fg-secondary">
-        <Feature icon={<BookOpenText size={14} />} title="Only from your documents">Answers use the indexed PDFs, with page references. If they don&apos;t cover it, it says so.</Feature>
+        <Feature icon={<BookOpenText size={14} />} title="Only from your documents">Answers use the indexed PDFs (their text, tables, charts, diagrams and scanned pages), with page references. If they don&apos;t cover it, it says so.</Feature>
         <Feature icon={<MessageSquareText size={14} />} title="Plain questions">Ask the way you would ask a colleague; no special keywords needed.</Feature>
         <Feature icon={<Recycle size={14} />} title="Repeated questions are instant">The same question asked again reuses the earlier answer, without AI cost. &quot;Ask fresh&quot; gets a new one.</Feature>
         <Feature icon={<ShieldCheck size={14} />} title="Saved to your account">Your chats appear under &quot;Your chats&quot;; only you can see them.</Feature>
@@ -530,7 +531,15 @@ function Turn({ m, locale, onRetry, onFresh, busy }: {
                     <div className="min-w-0">
                       <p className="text-caption font-medium text-fg-primary">{c.title}</p>
                       <p className="mt-0.5 text-caption text-fg-secondary leading-5">{c.snippet}</p>
-                      <p className="mt-0.5 text-[11px] text-fg-tertiary">match {Math.round((c.confidence ?? 0) * 100)}%</p>
+                      {c.imageUrl && <CitationImage url={c.imageUrl} alt={c.title} />}
+                      <p className="mt-0.5 text-[11px] text-fg-tertiary">
+                        {c.kind && c.kind !== "text" && (
+                          <span className="mr-1.5 rounded bg-[var(--bg-surface)] px-1 py-px font-medium text-fg-secondary" data-testid="ask-citation-kind">
+                            {CITATION_KIND_LABEL[c.kind] ?? c.kind}
+                          </span>
+                        )}
+                        match {Math.round((c.confidence ?? 0) * 100)}%
+                      </p>
                     </div>
                   </li>
                 ))}

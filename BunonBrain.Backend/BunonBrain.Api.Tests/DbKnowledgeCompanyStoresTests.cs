@@ -149,6 +149,110 @@ public sealed class DbKnowledgeCompanyStoresTests
         Assert.DoesNotContain(Api.RagDocuments, d => d.DocumentId == companyDoc && d.Collection != Store(mine));
     }
 
+    private static MultipartFormDataContent PdfForm(byte[] pdf, string fileName, string? title, Guid? factoryId)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(pdf);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
+        form.Add(file, "file", fileName);
+        if (title is not null) form.Add(new StringContent(title), "title");
+        form.Add(new StringContent("sop"), "source");
+        form.Add(new StringContent("needles, qc"), "tags");
+        if (factoryId is { } id) form.Add(new StringContent(id.ToString()), "factoryId");
+        return form;
+    }
+
+    [DockerFact]
+    public async Task A_pdf_is_sent_whole_to_its_company_store_and_its_chart_is_shown_only_to_that_company()
+    {
+        var (mine, _) = await TestAccess.NewFactory(Api, "KPF");
+        var (other, _) = await TestAccess.NewFactory(Api, "KPO");
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        using var admin = Rag.Client(Api, Roles.Admin);
+
+        var pdf = TestDocuments.Pdf(new[] { $"Needle policy {tag}", "Change the needle every 8 hours." }, new[] { "Defect chart" });
+        using var res = await admin.PostAsync("/api/rag/ingest-pdf", PdfForm(pdf, $"QC report {tag}.pdf", title: null, mine));
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        var docId = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("documentId").GetString()!;
+
+        // Kept here, with the PDF's text layer as its body; listed as a PDF waiting for Ask.
+        var row = await Rag.WithDb(Api, db => db.ManualDocuments.AsNoTracking().FirstAsync(d => d.Id == docId));
+        Assert.Equal($"QC report {tag}.pdf", row.FileName);
+        Assert.Equal($"QC report {tag}", row.TitleEn);
+        Assert.Equal(pdf.LongLength, row.FileBytes);
+        Assert.Contains("every 8 hours", row.BodyEn);
+        Assert.True(File.Exists(Path.Combine(Api.KnowledgeStoragePath, row.FileKey!)));
+        Assert.Equal(mine, row.FactoryId);
+
+        // The sync sends the PDF itself (not its text) to the company's store, replacing any earlier copy.
+        var synced = await SyncUntilTried(docId);
+        Assert.Equal(KnowledgeAskStatus.Synced, synced.AskStatus);
+        Assert.Equal((7, 2, 1, 1), (synced.AskChunks, synced.AskTables, synced.AskFigures, synced.AskScannedPages));
+        var sent = Api.RagPdfs.Last(d => d.DocumentId == docId);
+        Assert.Equal((Store(mine), $"QC report {tag}.pdf", true, false, true), (sent.Collection, sent.FileName, sent.Replace, sent.Shared, sent.IsPdf));
+        Assert.DoesNotContain(Api.RagDocuments, d => d.DocumentId == docId);
+
+        var listed = JsonDocument.Parse(await admin.GetStringAsync("/api/rag/documents")).RootElement
+            .EnumerateArray().Single(d => d.GetProperty("id").GetString() == docId);
+        Assert.Equal($"QC report {tag}.pdf", listed.GetProperty("fileName").GetString());
+        Assert.Equal(2, listed.GetProperty("askTables").GetInt32());
+        Assert.Equal(1, listed.GetProperty("askFigures").GetInt32());
+
+        // An answer read from the chart links its picture, in the store it came from.
+        using var mineClient = await TestAccess.ClientIn(Api, SystemRoles.FactoryManager, mine);
+        var (status, body) = await AskAs(mineClient, new { query = $"{DbApiFactory.RagChartMarker} which month {tag}?" });
+        Assert.Equal("200", status);
+        var citation = body.GetProperty("citations")[0];
+        Assert.Equal("chart", citation.GetProperty("kind").GetString());
+        Assert.EndsWith("· chart", citation.GetProperty("title").GetString());
+        var imageUrl = citation.GetProperty("imageUrl").GetString()!;
+        Assert.Equal($"/api/ask/images/{mine:N}/{DbApiFactory.FakeRagAsset}", imageUrl);
+
+        using (var img = await mineClient.GetAsync(imageUrl))
+        {
+            Assert.Equal(HttpStatusCode.OK, img.StatusCode);
+            Assert.Equal("image/jpeg", img.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(DbApiFactory.FakeRagJpeg, await img.Content.ReadAsByteArrayAsync());
+        }
+        // Another company never gets it, not even a sign that the store exists.
+        using var otherClient = await TestAccess.ClientIn(Api, SystemRoles.FactoryManager, other);
+        using (var img = await otherClient.GetAsync(imageUrl))
+            Assert.Equal(HttpStatusCode.NotFound, img.StatusCode);
+        // The shared library's pictures are for everyone who can ask; a bad id or store is just not found.
+        using (var img = await otherClient.GetAsync($"/api/ask/images/shared/{DbApiFactory.FakeRagAsset}"))
+            Assert.Equal(HttpStatusCode.OK, img.StatusCode);
+        foreach (var bad in new[] { $"/api/ask/images/shared/{new string('0', 32)}", "/api/ask/images/shared/..%2F..%2Fetc", $"/api/ask/images/kb/{DbApiFactory.FakeRagAsset}" })
+        {
+            using var img = await mineClient.GetAsync(bad);
+            Assert.Equal(HttpStatusCode.NotFound, img.StatusCode);
+        }
+    }
+
+    [DockerFact]
+    public async Task A_scanned_pdf_is_accepted_and_bad_uploads_are_refused()
+    {
+        var (mine, _) = await TestAccess.NewFactory(Api, "KPS");
+        using var admin = Rag.Client(Api, Roles.Admin);
+
+        // No text layer: still accepted, because the RAG service reads its pages with a vision model.
+        using (var res = await admin.PostAsync("/api/rag/ingest-pdf", PdfForm(TestDocuments.ScannedPdf(), "scan.pdf", "Scanned SOP", mine)))
+        {
+            Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+            var id = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("documentId").GetString()!;
+            var row = await Rag.WithDb(Api, db => db.ManualDocuments.AsNoTracking().FirstAsync(d => d.Id == id));
+            Assert.Contains("scanned PDF", row.BodyEn);
+        }
+
+        using (var res = await admin.PostAsync("/api/rag/ingest-pdf", PdfForm(TestDocuments.Text("not a pdf"), "fake.pdf", "Fake", mine)))
+            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        using (var res = await admin.PostAsync("/api/rag/ingest-pdf", PdfForm(TestDocuments.Pdf(new[] { "x" }), "notes.txt", "Notes", mine)))
+            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        // Adding to the library stays with whoever may manage knowledge.
+        using var manager = await TestAccess.ClientIn(Api, SystemRoles.FactoryManager, mine);
+        using (var res = await manager.PostAsync("/api/rag/ingest-pdf", PdfForm(TestDocuments.Pdf(new[] { "x" }), "a.pdf", "A", mine)))
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+    }
+
     [DockerFact]
     public async Task A_document_the_service_cannot_take_is_marked_failed_and_retried_later_not_at_once()
     {

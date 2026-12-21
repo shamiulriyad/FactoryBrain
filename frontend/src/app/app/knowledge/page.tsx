@@ -17,7 +17,8 @@ import { StatCard } from "@/components/ui/StatCard";
 import { SkeletonRows } from "@/components/ui/Status";
 import { useToast } from "@/components/ui/Toast";
 import { ReindexOutcomeView, ReindexPlanView, reindexFailure } from "@/components/rag/ReindexPlanView";
-import { apiJson, errorMessage, isApiError } from "@/lib/api";
+import { apiJson, errorFromResponse, errorMessage, isApiError } from "@/lib/api";
+import { apiFetch } from "@/lib/auth";
 import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
@@ -26,6 +27,7 @@ import { useT } from "@/lib/useT";
 import { cn } from "@/lib/cn";
 import { useMyFactories } from "@/components/workers/shared";
 import {
+  KNOWLEDGE_MAX_PDF_BYTES,
   RAG_MAX_CONTENT_BYTES,
   RAG_SOURCES,
   type EmbeddingStatus,
@@ -60,6 +62,16 @@ const ASK_BADGE: Record<NonNullable<RagDocument["askStatus"]>, { tone: "success"
   pending: { tone: "neutral", label: "Waiting", title: "Being copied to Ask; usually within a few minutes." },
   failed: { tone: "danger", label: "Not in Ask yet", title: "Copying to Ask failed; it is retried automatically." }
 };
+
+/** "Ask also reads 2 tables · 1 figure (charts, diagrams, pictures) · 1 scanned page." */
+function readFromPdf(d: RagDocument): string {
+  const parts = [
+    d.askTables ? `${d.askTables} table${d.askTables === 1 ? "" : "s"}` : null,
+    d.askFigures ? `${d.askFigures} figure${d.askFigures === 1 ? "" : "s"} (charts, diagrams, pictures)` : null,
+    d.askScannedPages ? `${d.askScannedPages} scanned page${d.askScannedPages === 1 ? "" : "s"}` : null
+  ].filter(Boolean);
+  return parts.length ? `Ask also reads ${parts.join(" · ")}.` : "Ask reads its text; no tables, charts or scanned pages were found.";
+}
 
 function AskBadge({ d }: { d: RagDocument }) {
   const b = ASK_BADGE[d.askStatus ?? "pending"];
@@ -310,6 +322,15 @@ export default function KnowledgePage() {
                 {selected.askStatus === "synced" && selected.askSyncedAt && <span className="ml-2">{formatRelative(selected.askSyncedAt, locale)}</span>}
                 {selected.askStatus === "failed" && selected.askError && <span className="block mt-1 text-caption">{selected.askError}</span>}
               </dd>
+              {selected.fileName && (
+                <>
+                  <dt className="text-fg-tertiary">PDF</dt>
+                  <dd className="text-fg-secondary break-all" data-testid="kb-detail-pdf">
+                    {selected.fileName}
+                    {selected.askStatus === "synced" && <span className="block mt-0.5 text-fg-tertiary">{readFromPdf(selected)}</span>}
+                  </dd>
+                </>
+              )}
               <dt className="text-fg-tertiary">Source</dt><dd className="text-fg-secondary">{SOURCE_LABEL[selected.source] ?? selected.source}</dd>
               <dt className="text-fg-tertiary">Chunks</dt><dd className="text-fg-secondary">{selected.chunks}</dd>
               <dt className="text-fg-tertiary">Embedded with</dt><dd className="font-mono text-fg-secondary">{selected.embeddingProvider} / {selected.embeddingModel} / {selected.dims}</dd>
@@ -340,7 +361,31 @@ export default function KnowledgePage() {
 
 type IngestDraft = { title: string; source: RagSource; tags: string; url: string; content: string; factoryId: string };
 const EMPTY: IngestDraft = { title: "", source: "manual", tags: "", url: "", content: "", factoryId: "" };
-const ACCEPTED_FILES = ".txt,.md,.markdown,.csv,text/plain,text/markdown";
+const ACCEPTED_FILES = ".pdf,application/pdf,.txt,.md,.markdown,.csv,text/plain,text/markdown";
+
+/** POST /api/rag/ingest-pdf: the PDF itself, so Ask can read its tables, charts and scanned pages too. */
+async function uploadPdf(file: File, draft: IngestDraft, tags: string[]): Promise<RagIngestResponse> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("title", draft.title.trim());
+  form.append("source", draft.source);
+  if (tags.length) form.append("tags", tags.join(","));
+  if (draft.url.trim()) form.append("url", draft.url.trim());
+  if (draft.factoryId) form.append("factoryId", draft.factoryId);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 300_000);
+  try {
+    const res = await apiFetch("/api/rag/ingest-pdf", { method: "POST", body: form, cache: "no-store", signal: ctrl.signal });
+    if (!res.ok) throw await errorFromResponse(res);
+    return (await res.json()) as RagIngestResponse;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function formatSize(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: () => void; onIngested: () => void }) {
   const toast = useToast();
@@ -349,11 +394,12 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [result, setResult] = useState<RagIngestResponse | null>(null);
+  const [pdf, setPdf] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { factories } = useMyFactories();
 
   const contentBytes = useMemo(() => new TextEncoder().encode(draft.content).length, [draft.content]);
-  const tooLarge = contentBytes > RAG_MAX_CONTENT_BYTES;
+  const tooLarge = !pdf && contentBytes > RAG_MAX_CONTENT_BYTES;
   const tags = draft.tags.split(",").map((t) => t.trim()).filter(Boolean);
 
   function set<K extends keyof IngestDraft>(k: K, v: IngestDraft[K]) {
@@ -364,6 +410,7 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
   function close() {
     if (busy) return;
     setDraft(EMPTY);
+    setPdf(null);
     setErrors({});
     setFailure(null);
     setResult(null);
@@ -371,6 +418,16 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
   }
 
   async function loadFile(file: File) {
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      if (file.size > KNOWLEDGE_MAX_PDF_BYTES) {
+        setErrors((e) => ({ ...e, content: `That PDF is ${formatSize(file.size)}; the limit is ${formatSize(KNOWLEDGE_MAX_PDF_BYTES)}.` }));
+        return;
+      }
+      setPdf(file);
+      setDraft((d) => ({ ...d, title: d.title || file.name.replace(/\.[^.]+$/, "") }));
+      setErrors((e) => ({ ...e, content: "", file: "" }));
+      return;
+    }
     if (file.size > RAG_MAX_CONTENT_BYTES) {
       setErrors((e) => ({ ...e, content: `That file is ${(file.size / 1024).toFixed(0)} KB; the API accepts at most 200 KB of text.` }));
       return;
@@ -385,8 +442,10 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
     if (!draft.title.trim()) next.title = "A title is required.";
     else if (draft.title.trim().length > 280) next.title = "At most 280 characters.";
 
-    if (!draft.content.trim()) next.content = "Paste the document text or load a text file.";
-    else if (tooLarge) next.content = "The text is larger than 200 KB.";
+    if (!pdf) {
+      if (!draft.content.trim()) next.content = "Paste the document text, load a text file or choose a PDF.";
+      else if (tooLarge) next.content = "The text is larger than 200 KB.";
+    }
     if (tags.length > 32) next.tags = "At most 32 tags.";
     else if (tags.some((t) => t.length > 64)) next.tags = "Each tag can be at most 64 characters.";
     if (draft.url.trim()) {
@@ -415,12 +474,16 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
       ...(draft.factoryId ? { factoryId: draft.factoryId } : {})
     };
     try {
-      const res = await apiJson<RagIngestResponse>("/api/rag/ingest", { method: "POST", body, timeoutMs: 120_000 });
+      const res = pdf
+        ? await uploadPdf(pdf, draft, tags)
+        : await apiJson<RagIngestResponse>("/api/rag/ingest", { method: "POST", body, timeoutMs: 120_000 });
       setResult(res);
       toast.push({
         tone: res.embedded ? "success" : "info",
-        title: res.embedded ? "Document ingested" : "Document stored without vectors",
-        description: `${res.chunks} chunk(s) · ${res.provider}/${res.model}`
+        title: pdf ? "PDF added" : res.embedded ? "Document ingested" : "Document stored without vectors",
+        description: pdf
+          ? "Its text, tables, charts and scanned pages reach Ask within a few minutes."
+          : `${res.chunks} chunk(s) · ${res.provider}/${res.model}`
       });
       onIngested();
     } catch (err) {
@@ -445,7 +508,7 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
       footer={
         result ? (
           <>
-            <Button variant="ghost" onClick={() => { setResult(null); setDraft(EMPTY); }}>Add another</Button>
+            <Button variant="ghost" onClick={() => { setResult(null); setDraft(EMPTY); setPdf(null); }}>Add another</Button>
             <Button variant="primary" onClick={close}>Done</Button>
           </>
         ) : (
@@ -496,6 +559,19 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
               {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} type="url" value={draft.url} onChange={(e) => set("url", e.target.value)} placeholder="https://" />}
             </Field>
           </div>
+          {pdf ? (
+            <div className="surface-2 flex items-start gap-3 rounded-[var(--radius-control)] p-3" data-testid="kb-pdf-file">
+              <BookOpenText size={18} className="mt-0.5 shrink-0 text-fg-secondary" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-body font-medium">{pdf.name}</p>
+                <p className="text-caption text-fg-secondary">
+                  {formatSize(pdf.size)} · Ask reads its text, tables, charts, diagrams and pictures, and scanned pages too.
+                </p>
+                {errors.file && <p className="mt-1 text-caption text-[var(--risk-high)]">{errors.file}</p>}
+              </div>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setPdf(null)} disabled={busy}>Remove</Button>
+            </div>
+          ) : (
           <Field
             label="Content *"
             hint={`Plain text or Markdown · ${(contentBytes / 1024).toFixed(1)} KB of 200 KB`}
@@ -514,13 +590,15 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
               />
             )}
           </Field>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileRef}
               type="file"
               accept={ACCEPTED_FILES}
               className="sr-only"
-              aria-label="Load text from a file"
+              aria-label="Choose a PDF or a text file"
+              data-testid="kb-file-input"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) void loadFile(f);
@@ -528,9 +606,11 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
               }}
             />
             <Button type="button" variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
-              <Upload size={13} /> Load from a text file
+              <Upload size={13} /> {pdf ? "Choose another file" : "Choose a PDF or text file"}
             </Button>
-            <span className="text-caption text-fg-tertiary">.txt or .md, read in your browser and sent as text. PDF upload isn&apos;t supported by this API.</span>
+            <span className="text-caption text-fg-tertiary">
+              A PDF (up to {formatSize(KNOWLEDGE_MAX_PDF_BYTES)}) is uploaded as is. A .txt or .md file is read in your browser and sent as text.
+            </span>
           </div>
         </form>
       )}

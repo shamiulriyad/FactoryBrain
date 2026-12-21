@@ -57,6 +57,20 @@ public class ManualDocument
     public DateTime? AskNextAttemptAt { get; set; }
     public DateTime? AskSyncedAt { get; set; }
 
+    // An uploaded PDF (null for a text document). The original stays in the
+    // knowledge file store (IKnowledgeFileStore) so the copy in the RAG service
+    // can be resent; that service reads its text, tables, figures and scanned
+    // pages. BodyEn then holds the PDF's text layer, for the page preview and
+    // the legacy pgvector index.
+    public string? FileName { get; set; }
+    public string? FileKey { get; set; }
+    public long? FileBytes { get; set; }
+
+    // What the RAG service found in the PDF, from its last successful copy.
+    public int? AskTables { get; set; }
+    public int? AskFigures { get; set; }
+    public int? AskScannedPages { get; set; }
+
     public List<DocumentChunk> Chunks { get; set; } = new();
 }
 

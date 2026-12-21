@@ -11,7 +11,9 @@ def format_sources(scored_docs: List[Tuple[Document, float]], preview_chars: int
         page = doc.metadata.get("page_number", "?")
         source = doc.metadata.get("source_file", "document")
         preview = " ".join(doc.page_content[:preview_chars].split())
-        lines.append(f"  [S{i}] {source}, page {page}  (score {score:.3f})\n       {preview}...")
+        kind = doc.metadata.get("element_type")
+        label = f", {kind}" if kind and kind != "text" else ""
+        lines.append(f"  [S{i}] {source}, page {page}{label}  (score {score:.3f})\n       {preview}...")
     return "\n".join(lines)
 
 
@@ -33,6 +35,7 @@ def present(question: str, answer: str, scored_docs: List[Tuple[Document, float]
                 "marker": f"S{i}",
                 "page": doc.metadata.get("page_number"),
                 "file": doc.metadata.get("source_file"),
+                "element_type": doc.metadata.get("element_type") or "text",
                 "score": float(score),
                 "text": doc.page_content,
             }

@@ -170,7 +170,11 @@ public sealed record IngestInput(
     string? Url,
     bool IsDemo,
     /// <summary>The company the document belongs to; null for the shared library.</summary>
-    Guid? FactoryId = null
+    Guid? FactoryId = null,
+    /// <summary>An uploaded PDF: its file name, key in the knowledge file store and size. Null for text.</summary>
+    string? FileName = null,
+    string? FileKey = null,
+    long? FileBytes = null
 );
 
 /// <summary>

@@ -134,24 +134,17 @@ public class RagController : ControllerBase
     /// </para>
     /// </summary>
     [HttpPost("ingest")]
-    [RequirePermission(Permissions.KnowledgeManage)]
+    [RequirePermission(Permissions.KnowledgeManage, Permissions.KnowledgeCompanyManage)]
     public async Task<IActionResult> Ingest([FromBody] RagIngestRequest body, CancellationToken ct)
     {
         // Step 51: body validation runs in the global FluentValidationFilter
         // (registered in Program.cs); on failure it short-circuits with a
         // 400 ValidationProblemDetails (RFC 7807 with an errors map) before
         // this method runs.
-        Guid? factoryId;
-        try
-        {
-            // The caller's company (or the one chosen); only a platform
-            // administrator can add to the shared library every company reads.
-            factoryId = await KnowledgeScope.ResolveAsync(_db, this.Caller(), body!.FactoryId, forDocument: true, ct);
-        }
-        catch (KnowledgeScopeException ex)
-        {
-            return StatusCode(ex.Status, new { error = ex.Code, message = ex.Message });
-        }
+        // The caller's company (or the one chosen); only a platform
+        // administrator can add to the shared library every company reads.
+        var (factoryId, scopeError) = await DocumentScopeAsync(body!.FactoryId, ct);
+        if (scopeError is not null) return scopeError;
 
         var outcome = await _rag.IngestAsync(new IngestInput(
             Title:   body!.Title.Trim(),
@@ -191,7 +184,7 @@ public class RagController : ControllerBase
     /// (a placeholder for a scan, which only the RAG service can read).
     /// </summary>
     [HttpPost("ingest-pdf")]
-    [RequirePermission(Permissions.KnowledgeManage)]
+    [RequirePermission(Permissions.KnowledgeManage, Permissions.KnowledgeCompanyManage)]
     [RequestSizeLimit(510L * 1024 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 510L * 1024 * 1024)]
     // One form model, not loose IFormFile parameters: those make [ApiController] add a
@@ -225,15 +218,8 @@ public class RagController : ControllerBase
         if (docUrl is not null && (docUrl.Length > 2048 || !Uri.TryCreate(docUrl, UriKind.Absolute, out _)))
             return Bad("url", "url: must be an absolute URL");
 
-        Guid? scope;
-        try
-        {
-            scope = await KnowledgeScope.ResolveAsync(_db, this.Caller(), factoryId, forDocument: true, ct);
-        }
-        catch (KnowledgeScopeException ex)
-        {
-            return StatusCode(ex.Status, new { error = ex.Code, message = ex.Message });
-        }
+        var (scope, scopeError) = await DocumentScopeAsync(factoryId, ct);
+        if (scopeError is not null) return scopeError;
 
         byte[] bytes;
         using (var buffer = new MemoryStream((int)file.Length))
@@ -289,6 +275,62 @@ public class RagController : ControllerBase
     /// the index, optionally filtered by <c>?source=</c>. Embedding
     /// vectors are never returned. Newest rows first.
     /// </summary>
+    /// <summary>
+    /// The company a new document is for (see <see cref="KnowledgeScope"/>), or the
+    /// error to answer. Only a holder of <c>knowledge.manage</c> (platform) adds to the
+    /// shared library every company reads; a company manager always adds to a company.
+    /// </summary>
+    private async Task<(Guid? Scope, IActionResult? Error)> DocumentScopeAsync(Guid? wanted, CancellationToken ct)
+    {
+        var caller = this.Caller();
+        try
+        {
+            var scope = await KnowledgeScope.ResolveAsync(_db, caller, wanted, forDocument: true, ct);
+            if (scope is null && !caller.Has(Permissions.KnowledgeManage))
+                return (null, StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = "shared_library",
+                    message = "Only BunonBrain's platform administrators add to the shared library. Choose your company.",
+                }));
+            return (scope, null);
+        }
+        catch (KnowledgeScopeException ex)
+        {
+            return (null, StatusCode(ex.Status, new { error = ex.Code, message = ex.Message }));
+        }
+    }
+
+    /// <summary>
+    /// DELETE /api/rag/documents/{id}: removes a Knowledge document everywhere: Ask's
+    /// copy (chunks, pictures, cached answers), the row and its chunks, and the PDF.
+    /// A company manager deletes only their own company's documents (another
+    /// company's answers 404); the shared library needs <c>knowledge.manage</c> (403).
+    /// 503 when Ask's copy can't be removed: then nothing is deleted.
+    /// </summary>
+    [HttpDelete("documents/{id}")]
+    [RequirePermission(Permissions.KnowledgeManage, Permissions.KnowledgeCompanyManage)]
+    public async Task<IActionResult> DeleteDocument(string id, [FromServices] KnowledgeDocumentRemover remover, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 128)
+            return NotFound(new { error = "document_not_found", message = "That document was not found." });
+        var result = await remover.RemoveAsync(this.Caller(), id, System.Diagnostics.Activity.Current?.Id ?? HttpContext.TraceIdentifier, ct);
+        return result.Outcome switch
+        {
+            KnowledgeRemoveOutcome.Removed => NoContent(),
+            KnowledgeRemoveOutcome.SharedLibrary => StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                error = "shared_library",
+                message = "This document is in the shared library every company reads; only BunonBrain's platform administrators can remove it.",
+            }),
+            KnowledgeRemoveOutcome.Unavailable => StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "rag_unavailable",
+                message = result.Message,
+            }),
+            _ => NotFound(new { error = "document_not_found", message = "That document was not found." }),
+        };
+    }
+
     [HttpGet("documents")]
     [RequirePermission(Permissions.KnowledgeView)]
     public async Task<IActionResult> ListDocuments([FromQuery] string? source, CancellationToken ct)

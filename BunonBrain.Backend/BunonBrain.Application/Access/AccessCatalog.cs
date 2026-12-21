@@ -162,6 +162,11 @@ public static class Permissions
     // Reports, knowledge & AI
     public const string ReportsView   = "reports.view";
     public const string KnowledgeView = "knowledge.view";
+    /// <summary>
+    /// Add and remove the caller's own company's Knowledge documents (never the
+    /// shared library: that is <see cref="KnowledgeManage"/>, platform only).
+    /// </summary>
+    public const string KnowledgeCompanyManage = "knowledge.company.manage";
     public const string AgentsRun     = "agents.run";
 
     // Excel AI Analysis (chat assistant over internal data and uploaded sheets).
@@ -281,7 +286,7 @@ public static class AccessCatalog
         P(Permissions.FactoriesView,          "Platform", "View factories", "See the factories you belong to (Super Admin: every factory)."),
         P(Permissions.FactoriesManage,        "Platform", "Manage factories", "Create, rename, deactivate and reactivate factories.", platformOnly: true),
         P(Permissions.PlatformSettingsManage, "Platform", "Manage platform settings", "AI providers, API keys and embedding settings shared by every factory.", platformOnly: true),
-        P(Permissions.KnowledgeManage,        "Platform", "Manage knowledge base", "Ingest documents and rebuild the shared knowledge-base index.", platformOnly: true),
+        P(Permissions.KnowledgeManage,        "Platform", "Manage knowledge base", "Add and remove documents in the shared library and in every company, and rebuild the knowledge-base index.", platformOnly: true),
         P(Permissions.InquiriesManage,        "Platform", "Manage website inquiries", "Read and triage demo requests, contact and support messages sent from the public website.", platformOnly: true),
 
         P(Permissions.UsersView,          "Users & access", "View users", "List and open user accounts in your scope."),
@@ -381,6 +386,7 @@ public static class AccessCatalog
 
         P(Permissions.ReportsView,   "Reports & AI", "View reports", "Morning brief and operational reports."),
         P(Permissions.KnowledgeView, "Reports & AI", "Use the assistant", "Ask questions, browse the knowledge base and see AI agents."),
+        P(Permissions.KnowledgeCompanyManage, "Reports & AI", "Manage company documents", "Add and remove your company's own documents for Ask. The shared BunonBrain library is managed by the platform."),
         P(Permissions.AgentsRun,     "Reports & AI", "Run AI agents", "Start AI agent runs."),
 
         P(Permissions.ExcelAiView,            "Excel AI", "Open Excel AI Analysis", "The Excel AI assistant page and your own analysis sessions."),

@@ -123,6 +123,15 @@ public sealed class PyRagClient : IPyRagClient
         return new PyRagAsset(bytes, type);
     }
 
+    public async Task DeleteDocumentAsync(string collection, string documentId, bool shared, CancellationToken ct)
+    {
+        using var client = Client(Options.Timeout);
+        var path = $"api/kb/{Uri.EscapeDataString(collection)}/documents/{Uri.EscapeDataString(documentId)}"
+                   + $"?shared={(shared ? "true" : "false")}";
+        using var resp = await SendAsync(() => client.DeleteAsync(path, ct), Options.Timeout, ct);
+        await EnsureSuccessAsync(resp, "document delete", ct);
+    }
+
     private static async Task<HttpResponseMessage> SendAsync(Func<Task<HttpResponseMessage>> send, TimeSpan timeout, CancellationToken ct)
     {
         try

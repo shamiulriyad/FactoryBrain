@@ -96,11 +96,35 @@ public sealed class KnowledgeAskSync
                 unreachable = ex.Status is null;
                 _log.LogWarning("Knowledge document {DocId} not copied to the RAG service (attempt {Attempt}): {Reason}", doc.Id, doc.AskAttempts, doc.AskError);
             }
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Deleted on the Knowledge page while it was being copied: the delete
+                // removed Ask's copy before this upload finished, so remove it again.
+                db.Entry(doc).State = EntityState.Detached;
+                if (doc.AskStatus == KnowledgeAskStatus.Synced) sent--;
+                await RemoveOrphanAsync(collection, doc.Id, doc.FactoryId is null, ct);
+            }
             if (unreachable) break;
         }
         if (sent > 0) _log.LogInformation("Copied {Count} Knowledge document(s) to the RAG service.", sent);
         return sent;
+    }
+
+    private async Task RemoveOrphanAsync(string collection, string documentId, bool shared, CancellationToken ct)
+    {
+        try
+        {
+            await _rag.DeleteDocumentAsync(collection, documentId, shared, ct);
+            _log.LogInformation("Knowledge document {DocId} was deleted while it was copied to Ask; its copy was removed.", documentId);
+        }
+        catch (PyRagUnavailableException ex)
+        {
+            _log.LogWarning("Knowledge document {DocId} was deleted while it was copied to Ask, and its copy could not be removed: {Reason}", documentId, ex.Message);
+        }
     }
 
     /// <summary>

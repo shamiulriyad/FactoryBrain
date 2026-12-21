@@ -80,6 +80,7 @@ export const P = {
   InventoryManage: "inventory.manage",
   ReportsView: "reports.view",
   KnowledgeView: "knowledge.view",
+  KnowledgeCompanyManage: "knowledge.company.manage",
   AgentsRun: "agents.run",
   ExcelAiView: "excel_ai.view",
   ExcelAiQueryInternal: "excel_ai.query_internal",

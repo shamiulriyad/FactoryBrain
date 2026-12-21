@@ -282,6 +282,15 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
     /// <summary>Every PDF the fake RAG service was sent: collection, id, file name, replace and shared flags, and whether it began with %PDF-.</summary>
     public ConcurrentQueue<(string Collection, string DocumentId, string FileName, bool Replace, bool Shared, bool IsPdf)> RagPdfs { get; } = new();
 
+    /// <summary>Every document delete the fake RAG service was sent: collection, id and shared flag.</summary>
+    public ConcurrentQueue<(string Collection, string DocumentId, bool Shared)> RagDeletes { get; } = new();
+
+    /// <summary>Called with the document id while a text document is being uploaded (before the answer).</summary>
+    public Action<string>? OnRagDocumentUpload { get; set; }
+
+    /// <summary>While true, document deletes answer 503 (the service down). Tests in the collection run one at a time.</summary>
+    public bool RagDeleteFailing { get; set; }
+
     /// <summary>A question containing this is answered from a chart, citing the picture <see cref="FakeRagAsset"/>.</summary>
     public const string RagChartMarker = "SHOW-THE-CHART";
     /// <summary>The one picture the fake RAG service keeps, in every collection.</summary>
@@ -305,6 +314,7 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
                 if (title.Contains(RagUploadFailureMarker))
                     return OutboundHttpGuard.Json("""{"detail":"Google Gemini is out of credits or quota."}""", HttpStatusCode.ServiceUnavailable);
                 RagDocuments.Enqueue((collection, Uri.UnescapeDataString(parts[4]), title, text, shared));
+                OnRagDocumentUpload?.Invoke(Uri.UnescapeDataString(parts[4]));
                 return OutboundHttpGuard.Json("""{"pages":1,"chunks":3}""");
             }
             if (req.Method == HttpMethod.Post && parts.Length == 4 && parts[3] == "ingest")
@@ -313,6 +323,14 @@ public sealed class DbApiFactory : WebApplicationFactory<Program>
                 RagPdfs.Enqueue((collection, query["document_id"] ?? "", query["filename"] ?? "",
                     query["replace"] == "true", query["shared"] == "true", body.StartsWith("%PDF-", StringComparison.Ordinal)));
                 return OutboundHttpGuard.Json("""{"pages":3,"chunks":7,"tables":2,"figures":1,"scanned_pages":1,"visuals_skipped":0}""");
+            }
+            if (req.Method == HttpMethod.Delete && parts.Length == 5 && parts[3] == "documents")
+            {
+                if (RagDeleteFailing)
+                    return OutboundHttpGuard.Json("""{"detail":"Qdrant is not reachable."}""", HttpStatusCode.ServiceUnavailable);
+                var query = System.Web.HttpUtility.ParseQueryString(req.RequestUri.Query);
+                RagDeletes.Enqueue((collection, Uri.UnescapeDataString(parts[4]), query["shared"] == "true"));
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
             if (req.Method == HttpMethod.Get && parts.Length == 5 && parts[3] == "assets")
             {

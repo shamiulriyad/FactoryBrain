@@ -178,3 +178,35 @@ def test_a_qdrant_refusal_is_reported_as_qdrant_with_its_reason():
     detail = main.provider_failure_detail(exc)
     assert detail.startswith("Qdrant (the vector store) refused the request (HTTP 400)")
     assert "Index required" in detail
+
+
+def test_deleting_a_document_and_a_shared_one_clears_every_cache(client, monkeypatch):
+    deleted, cleared = [], []
+    monkeypatch.setattr(main, "delete_document", lambda c, d: deleted.append((c, d)))
+    monkeypatch.setattr(answer_cache, "clear_all", lambda: cleared.append(True))
+
+    r = client.delete("/api/kb/pdf_rag_abc/documents/doc-1", headers=HEADERS)
+    assert r.status_code == 204 and deleted == [("pdf_rag_abc", "doc-1")]
+    assert cleared == []                                   # its own cache is cleared by delete_document
+
+    r = client.delete("/api/kb/pdf_rag/documents/doc-2?shared=true", headers=HEADERS)
+    assert r.status_code == 204 and deleted[-1] == ("pdf_rag", "doc-2")
+    assert cleared == [True]                               # company answers may cite the shared document
+
+
+@pytest.mark.parametrize("path, status", [
+    ("/api/kb/pdf_rag_abc/documents/bad%20id", 400),
+    ("/api/kb/kb_x__answers/documents/doc-1", 400),
+])
+def test_delete_rejects_bad_input(client, monkeypatch, path, status):
+    monkeypatch.setattr(main, "delete_document", lambda c, d: pytest.fail("must not delete"))
+    assert client.delete(path, headers=HEADERS).status_code == status
+
+
+def test_delete_needs_the_key_and_reports_a_store_failure(client, monkeypatch):
+    assert client.delete("/api/kb/pdf_rag_abc/documents/doc-1").status_code == 401
+
+    def boom(c, d):
+        raise RuntimeError("qdrant down")
+    monkeypatch.setattr(main, "delete_document", boom)
+    assert client.delete("/api/kb/pdf_rag_abc/documents/doc-1", headers=HEADERS).status_code == 503

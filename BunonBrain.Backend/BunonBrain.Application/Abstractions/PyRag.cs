@@ -38,6 +38,14 @@ public interface IPyRagClient
     /// </summary>
     Task<PyRagAsset?> GetAssetAsync(string collection, string assetId, CancellationToken ct);
 
+    /// <summary>
+    /// DELETE /api/kb/{collection}/documents/{documentId}: removes the document's
+    /// chunks and pictures, and the cached answers that could cite it (every
+    /// company's when <paramref name="shared"/>). Succeeds also when the document
+    /// was never stored. Throws <see cref="PyRagUnavailableException"/> on any failure.
+    /// </summary>
+    Task DeleteDocumentAsync(string collection, string documentId, bool shared, CancellationToken ct);
+
     /// <summary>GET /health. Never throws.</summary>
     Task<PyRagHealth> HealthAsync(CancellationToken ct);
 

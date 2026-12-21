@@ -785,6 +785,7 @@ builder.Services.AddSingleton<IPyRagClient, PyRagClient>();
 // On unless KNOWLEDGE_ASK_SYNC_ENABLED=false; never in the test hosts (their
 // tests run KnowledgeAskSync.SyncDueAsync themselves, so timing is theirs).
 builder.Services.AddSingleton<BunonBrain.Infrastructure.Rag.KnowledgeAskSync>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Rag.KnowledgeDocumentRemover>();
 if (!builder.Environment.IsEnvironment("Testing") && !builder.Environment.IsEnvironment("IntegrationTesting")
     && !string.Equals(Environment.GetEnvironmentVariable("KNOWLEDGE_ASK_SYNC_ENABLED")?.Trim(), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<BunonBrain.Infrastructure.Rag.KnowledgeAskSyncWorker>();

@@ -17,7 +17,7 @@ collection (`<PYRAG_COLLECTION_NAME>_<company id>`) and the shared library is
       (a plain-text Knowledge page document; replaces an earlier copy)
     POST   /api/kb/{collection}/query   {question, top_k?, similarity_threshold?, extra_collections?}
                                                               -> {answer, sources: [...]}
-    DELETE /api/kb/{collection}/documents/{document_id}      -> 204
+    DELETE /api/kb/{collection}/documents/{document_id}?shared=  -> 204
     DELETE /api/kb/{collection}                              -> 204
 
 Every route is scoped to one `collection` path segment (spec section 13: every
@@ -436,9 +436,20 @@ def get_asset(collection: str, asset_id: str) -> Response:
 
 
 @app.delete("/api/kb/{collection}/documents/{document_id}", status_code=204)
-def delete_document_route(collection: str, document_id: str) -> None:
+def delete_document_route(collection: str, document_id: str, shared: bool = False) -> None:
+    """Remove one document's chunks and pictures; 204 also when it was never stored.
+    `shared`: the shared library, which every company's questions search, so every
+    company's cached answers go too (they may cite it)."""
     collection = _validate_collection(collection)
-    delete_document(collection, document_id)
+    if not _DOCUMENT_ID_RE.fullmatch(document_id):
+        raise HTTPException(status_code=400, detail="Invalid document id.")
+    try:
+        delete_document(collection, document_id)
+    except Exception as exc:  # noqa: BLE001 - a Qdrant call failed
+        traceback.print_exc()
+        raise HTTPException(status_code=503, detail=provider_failure_detail(exc)) from exc
+    if shared:
+        answer_cache.clear_all()
 
 
 @app.delete("/api/kb/{collection}", status_code=204)

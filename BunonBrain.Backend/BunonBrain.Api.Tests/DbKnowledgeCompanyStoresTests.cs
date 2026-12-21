@@ -281,6 +281,125 @@ public sealed class DbKnowledgeCompanyStoresTests
     }
 
     [DockerFact]
+    public async Task A_factory_admin_adds_and_removes_only_their_own_company_documents()
+    {
+        var (mine, _) = await TestAccess.NewFactory(Api, "KCA");
+        var (other, _) = await TestAccess.NewFactory(Api, "KCB");
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        using var admin = await TestAccess.ClientIn(Api, SystemRoles.FactoryAdmin, mine);
+        using var otherAdmin = await TestAccess.ClientIn(Api, SystemRoles.FactoryAdmin, other);
+        using var manager = await TestAccess.ClientIn(Api, SystemRoles.FactoryManager, mine);
+        using var platform = Rag.Client(Api, Roles.Admin);
+
+        // A Factory Admin's document always goes to their own company, never the shared library.
+        var text = await Ingest(admin, $"Line SOP {tag}", factoryId: null);
+        Assert.Equal(mine, (await Rag.WithDb(Api, db => db.ManualDocuments.AsNoTracking().FirstAsync(d => d.Id == text))).FactoryId);
+        using (var res = await admin.PostAsync("/api/rag/ingest", Rag.Json(new { title = $"Not mine {tag}", source = "sop", content = "x", factoryId = other })))
+            Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        using (var res = await manager.PostAsync("/api/rag/ingest", Rag.Json(new { title = $"No right {tag}", source = "sop", content = "x" })))
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        var pdf = TestDocuments.Pdf(new[] { $"Needle policy {tag}", "Change the needle every 8 hours." });
+        string pdfId;
+        using (var res = await admin.PostAsync("/api/rag/ingest-pdf", PdfForm(pdf, $"Policy {tag}.pdf", title: null, factoryId: null)))
+        {
+            Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+            pdfId = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("documentId").GetString()!;
+        }
+        var pdfRow = await Rag.WithDb(Api, db => db.ManualDocuments.AsNoTracking().FirstAsync(d => d.Id == pdfId));
+        Assert.Equal(mine, pdfRow.FactoryId);
+        var sharedDoc = await Ingest(platform, $"Library page {tag}", factoryId: null);
+
+        // Deleting: another company's document isn't even found; the shared library is the platform's.
+        using (var res = await otherAdmin.DeleteAsync($"/api/rag/documents/{pdfId}"))
+            Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        using (var res = await manager.DeleteAsync($"/api/rag/documents/{pdfId}"))
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        using (var res = await admin.DeleteAsync($"/api/rag/documents/{sharedDoc}"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+            Assert.Contains("shared_library", await res.Content.ReadAsStringAsync());
+        }
+        Assert.DoesNotContain(Api.RagDeletes, d => d.DocumentId == pdfId || d.DocumentId == sharedDoc);
+
+        // Their own PDF: Ask's copy, the row with its chunks, and the file all go; the audit log keeps who.
+        using (var res = await admin.DeleteAsync($"/api/rag/documents/{pdfId}"))
+            Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Contains((Store(mine), pdfId, false), Api.RagDeletes);
+        await Rag.WithDb(Api, async db =>
+        {
+            Assert.False(await db.ManualDocuments.AnyAsync(d => d.Id == pdfId));
+            Assert.False(await db.DocumentChunks.AnyAsync(c => c.DocumentId == pdfId));
+            var audit = await db.AuditLog.AsNoTracking().SingleAsync(a => a.Action == "knowledge.document.deleted" && a.EntityId == pdfId);
+            Assert.Equal(mine, audit.FactoryId);
+            Assert.Contains($"Policy {tag}", audit.Reason);
+            return true;
+        });
+        Assert.False(File.Exists(Path.Combine(Api.KnowledgeStoragePath, pdfRow.FileKey!)));
+        using (var res = await admin.DeleteAsync($"/api/rag/documents/{pdfId}"))
+            Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+
+        // The platform removes a shared document, and every company's cached answers go with it.
+        using (var res = await platform.DeleteAsync($"/api/rag/documents/{sharedDoc}"))
+            Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Contains((Shared, sharedDoc, true), Api.RagDeletes);
+        // ...and any company's document too.
+        using (var res = await platform.DeleteAsync($"/api/rag/documents/{text}"))
+            Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Contains((Store(mine), text, false), Api.RagDeletes);
+    }
+
+    [DockerFact]
+    public async Task Nothing_is_deleted_while_asks_copy_cannot_be_removed()
+    {
+        var (mine, _) = await TestAccess.NewFactory(Api, "KCD");
+        using var admin = await TestAccess.ClientIn(Api, SystemRoles.FactoryAdmin, mine);
+        var docId = await Ingest(admin, $"Kept SOP {Guid.NewGuid():N}", factoryId: null);
+        Api.RagDeleteFailing = true;
+        try
+        {
+            using var res = await admin.DeleteAsync($"/api/rag/documents/{docId}");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+            Assert.Contains("rag_unavailable", await res.Content.ReadAsStringAsync());
+        }
+        finally
+        {
+            Api.RagDeleteFailing = false;
+        }
+        Assert.True(await Rag.WithDb(Api, db => db.ManualDocuments.AnyAsync(d => d.Id == docId)));
+    }
+
+    [DockerFact]
+    public async Task A_document_deleted_while_it_is_copied_to_ask_does_not_stay_in_ask()
+    {
+        var (mine, _) = await TestAccess.NewFactory(Api, "KCR");
+        using var admin = await TestAccess.ClientIn(Api, SystemRoles.FactoryAdmin, mine);
+        var docId = await Ingest(admin, $"Racing SOP {Guid.NewGuid():N}", factoryId: null);
+        // The row disappears while the RAG service is still taking the upload.
+        Api.OnRagDocumentUpload = id =>
+        {
+            if (id != docId) return;
+            using var scope = Api.Services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<BunonBrain.Infrastructure.Persistence.BunonBrainDbContext>()
+                .Database.ExecuteSqlRaw("DELETE FROM manual_documents WHERE \"Id\" = {0}", id);
+        };
+        try
+        {
+            for (var i = 0; i < 20 && !Api.RagDocuments.Any(d => d.DocumentId == docId); i++)
+            {
+                using var scope = Api.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<BunonBrain.Infrastructure.Persistence.BunonBrainDbContext>();
+                await scope.ServiceProvider.GetRequiredService<KnowledgeAskSync>().SyncDueAsync(db, default);
+            }
+        }
+        finally
+        {
+            Api.OnRagDocumentUpload = null;
+        }
+        Assert.Contains(Api.RagDocuments, d => d.DocumentId == docId);
+        Assert.Contains((Store(mine), docId, false), Api.RagDeletes);
+    }
+
+    [DockerFact]
     public async Task Only_a_platform_administrator_can_add_to_the_shared_library()
     {
         var (factory, _) = await TestAccess.NewFactory(Api, "KL");

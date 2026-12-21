@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { BookOpenText, Database, FilePlus2, RefreshCw, Search, Upload, Layers } from "lucide-react";
+import { BookOpenText, Database, FilePlus2, RefreshCw, Search, Trash2, Upload, Layers } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -83,7 +83,13 @@ const forText = (d: RagDocument) => (d.factoryId ? d.factoryName ?? "One company
 
 export default function KnowledgePage() {
   const { locale } = useT();
-  const admin = useCan(P.KnowledgeManage);
+  // The platform manages the shared library and every company; a company's
+  // Factory Admin manages that company's own documents (the API enforces both).
+  const platformAdmin = useCan(P.KnowledgeManage);
+  const companyManager = useCan(P.KnowledgeCompanyManage);
+  const canAdd = platformAdmin || companyManager;
+  const canDelete = (d: RagDocument) => platformAdmin || (companyManager && !!d.factoryId);
+  const [deleting, setDeleting] = useState<RagDocument | null>(null);
   const [source, setSource] = useState<string>("");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<RagDocument | null>(null);
@@ -127,15 +133,15 @@ export default function KnowledgePage() {
             <Button variant="secondary" size="sm" onClick={reloadAll} disabled={docs.refreshing} aria-label="Refresh knowledge base">
               <RefreshCw size={13} className={cn(docs.refreshing && "animate-spin")} /> Refresh
             </Button>
-            {admin && (
-              <>
-                <Button variant="secondary" size="sm" onClick={() => setReindexOpen(true)} data-testid="kb-review-reindex">
-                  <Layers size={13} /> Review reindex
-                </Button>
-                <Button variant="primary" size="sm" onClick={() => setIngestOpen(true)} data-testid="kb-add-document">
-                  <FilePlus2 size={13} /> Add document
-                </Button>
-              </>
+            {platformAdmin && (
+              <Button variant="secondary" size="sm" onClick={() => setReindexOpen(true)} data-testid="kb-review-reindex">
+                <Layers size={13} /> Review reindex
+              </Button>
+            )}
+            {canAdd && (
+              <Button variant="primary" size="sm" onClick={() => setIngestOpen(true)} data-testid="kb-add-document">
+                <FilePlus2 size={13} /> Add document
+              </Button>
             )}
           </>
         }
@@ -145,9 +151,9 @@ export default function KnowledgePage() {
         A company&apos;s questions search its own documents and the shared library, never another company&apos;s. A new document reaches Ask within a few minutes; the <span className="font-medium">In Ask</span> column shows where each one is.
       </Callout>
 
-      {!admin && (
+      {!canAdd && (
         <Callout tone="info" className="mt-3" testId="kb-readonly">
-          You can browse the index. Adding documents and reindexing need an Admin.
+          You can browse the index. Your company&apos;s Factory Admin adds and removes its documents.
         </Callout>
       )}
 
@@ -242,7 +248,7 @@ export default function KnowledgePage() {
           <EmptyState
             icon={<BookOpenText size={22} />}
             title={docs.data?.length ? "No documents match this search." : "No documents in the index yet."}
-            body={docs.data?.length ? "Clear the search or pick another source." : admin ? "Add a manual or SOP to make it searchable in Ask." : "An Admin can add manuals and SOPs."}
+            body={docs.data?.length ? "Clear the search or pick another source." : canAdd ? "Add a manual or SOP to make it searchable in Ask." : "Your company's Factory Admin can add manuals and SOPs."}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -302,7 +308,7 @@ export default function KnowledgePage() {
           </div>
         )}
         <p className="px-4 py-3 border-t border-border-subtle text-caption text-fg-tertiary">
-          Removing or editing a document isn&apos;t supported by the API yet; re-ingest a corrected copy instead.
+          To correct a document, delete it and add the new copy. Each company&apos;s documents are managed by that company; the shared library by BunonBrain.
         </p>
       </Panel>
 
@@ -343,17 +349,89 @@ export default function KnowledgePage() {
             <Link href={`/app/ask?q=${encodeURIComponent(selected.title)}`} className="inline-flex text-caption text-accent hover:underline">
               Ask about this document
             </Link>
+            {canDelete(selected) ? (
+              <div className="border-t border-border-subtle pt-4">
+                <Button variant="danger" size="sm" onClick={() => setDeleting(selected)} data-testid="kb-delete">
+                  <Trash2 size={13} /> Delete document
+                </Button>
+              </div>
+            ) : companyManager && !selected.factoryId ? (
+              <p className="border-t border-border-subtle pt-4 text-caption text-fg-tertiary" data-testid="kb-shared-note">
+                This is in the shared library every company reads; BunonBrain manages it.
+              </p>
+            ) : null}
           </div>
         )}
       </Drawer>
 
-      {admin && (
+      {canAdd && (
         <>
-          <IngestDialog open={ingestOpen} onClose={() => setIngestOpen(false)} onIngested={reloadAll} />
-          <ReindexDialog open={reindexOpen} onClose={() => setReindexOpen(false)} onDone={reloadAll} />
+          <IngestDialog open={ingestOpen} allowShared={platformAdmin} onClose={() => setIngestOpen(false)} onIngested={reloadAll} />
+          <DeleteDialog
+            doc={deleting}
+            onClose={() => setDeleting(null)}
+            onDeleted={() => {
+              setDeleting(null);
+              setSelected(null);
+              reloadAll();
+            }}
+          />
         </>
       )}
+      {platformAdmin && <ReindexDialog open={reindexOpen} onClose={() => setReindexOpen(false)} onDone={reloadAll} />}
     </div>
+  );
+}
+
+// ── Delete ──────────────────────────────────────────────────────────────────
+
+/** DELETE /api/rag/documents/{id}: Ask's copy, the stored text and the PDF all go. */
+function DeleteDialog({ doc, onClose, onDeleted }: { doc: RagDocument | null; onClose: () => void; onDeleted: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => setError(null), [doc]);
+
+  async function confirm() {
+    if (!doc || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/rag/documents/${encodeURIComponent(doc.id)}`, { method: "DELETE", cache: "no-store" });
+      if (!res.ok) throw await errorFromResponse(res);
+      toast.push({ tone: "success", title: "Document deleted", description: `Ask no longer answers from “${doc.title}”.` });
+      onDeleted();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={!!doc}
+      onClose={onClose}
+      locked={busy}
+      title="Delete this document?"
+      description={doc ? `“${doc.title}” · ${forText(doc)}` : undefined}
+      testId="kb-delete-dialog"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="danger" onClick={() => void confirm()} disabled={busy} data-testid="kb-delete-confirm">
+            <Trash2 size={13} /> {busy ? "Deleting…" : "Delete"}
+          </Button>
+        </>
+      }
+    >
+      {error && <Callout tone="danger" className="mb-3" title="Nothing was deleted">{error}</Callout>}
+      <p className="text-body text-fg-secondary">
+        Ask stops answering from it at once, and {doc?.fileName ? "its text, pictures and PDF are" : "its text is"} removed. This can&apos;t be undone; to
+        correct a document, delete it and add the new copy.
+      </p>
+    </Modal>
   );
 }
 
@@ -387,7 +465,7 @@ function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: () => void; onIngested: () => void }) {
+function IngestDialog({ open, allowShared, onClose, onIngested }: { open: boolean; allowShared: boolean; onClose: () => void; onIngested: () => void }) {
   const toast = useToast();
   const [draft, setDraft] = useState<IngestDraft>(EMPTY);
   const [busy, setBusy] = useState(false);
@@ -397,6 +475,11 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
   const [pdf, setPdf] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { factories } = useMyFactories();
+
+  // Without the shared library to choose, a document is for one of the caller's companies.
+  useEffect(() => {
+    if (!allowShared && !draft.factoryId && factories?.length) setDraft((d) => ({ ...d, factoryId: factories[0].id }));
+  }, [allowShared, draft.factoryId, factories]);
 
   const contentBytes = useMemo(() => new TextEncoder().encode(draft.content).length, [draft.content]);
   const tooLarge = !pdf && contentBytes > RAG_MAX_CONTENT_BYTES;
@@ -502,7 +585,11 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
       onClose={close}
       locked={busy}
       title="Add a document"
-      description="Saved here, then copied to Ask within a few minutes: to the chosen company only, or to the shared library every company searches."
+      description={
+        allowShared
+          ? "Saved here, then copied to Ask within a few minutes: to the chosen company only, or to the shared library every company searches."
+          : "Saved here, then copied to Ask within a few minutes. Only your company's questions use it."
+      }
       className="sm:max-w-2xl"
       testId="kb-ingest-dialog"
       footer={
@@ -547,7 +634,7 @@ function IngestDialog({ open, onClose, onIngested }: { open: boolean; onClose: (
             <Field label="For *" hint="A company's document is only ever used for that company's questions." className="sm:col-span-2">
               {(p) => (
                 <Select id={p.id} aria-describedby={p.describedBy} value={draft.factoryId} onChange={(e) => set("factoryId", e.target.value)} data-testid="kb-for-select">
-                  <option value="">Shared library (every company)</option>
+                  {allowShared && <option value="">Shared library (every company)</option>}
                   {(factories ?? []).map((f) => <option key={f.id} value={f.id}>{f.code} · {f.name}</option>)}
                 </Select>
               )}

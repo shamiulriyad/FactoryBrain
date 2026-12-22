@@ -105,9 +105,11 @@ public sealed class IotQueryService : IIotQueryService
         var canProduction = IotQueries.CanSeeProduction(caller);
         var machineFilter = f with { Source = source, State = null, Search = null };
 
-        // Four independent sections: machines, today's production, recent device events and machine
-        // alerts. With lanes they run side by side, each on its own connection (every query is a network
-        // round trip); without, one after another. Each section writes only its own variables.
+        // Four independent sections: today's production, machines, recent device events and machine alerts.
+        // With lanes they run side by side, each on its own connection (every query is a network round trip);
+        // without, one after another. Each section writes only its own variables. Production is first: it runs
+        // on the request's own context, so its own rounds get lanes too. The others may take a free lane for
+        // their lookups (ReadLanes.Parts never waits for one from inside a lane).
         IReadOnlyList<MachineDto> machines = Array.Empty<MachineDto>();
         ProductionReportDto? today = null;
         List<RecentDeviceEventDto> recent = new();
@@ -117,19 +119,20 @@ public sealed class IotQueryService : IIotQueryService
             async svc =>
             {
                 var rows = await svc.Machines(caller, machineFilter).OrderBy(m => m.Code).Take(500).ToListAsync(ct);
-                machines = await IotQueries.MachineDtosAsync(svc._db, rows, ct);
+                machines = await IotQueries.MachineDtosAsync(svc._db, rows, ct, _lanes);
             },
             async svc =>
             {
-                // The same machines as above, as a subquery: device events of their devices, with each device's code.
+                // The same machines as above, as a subquery: the latest device events of their devices, each with
+                // its device's code, in one query.
+                var db = svc._db;
                 var machineIds = svc.Machines(caller, machineFilter).OrderBy(m => m.Code).Take(500).Select(m => m.Id);
-                var deviceIds = await svc._db.Devices.AsNoTracking().Where(d => d.MachineId != null && machineIds.Contains(d.MachineId.Value)).Select(d => d.Id).ToListAsync(ct);
-                var deviceEvents = await svc._db.DeviceEvents.AsNoTracking().Where(e => deviceIds.Contains(e.DeviceId))
-                    .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id).Take(15).ToListAsync(ct);
-                var shown = deviceEvents.Select(e => e.DeviceId).Distinct().ToList();
-                var codes = await svc._db.Devices.AsNoTracking().Where(d => shown.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Code, ct);
-                recent = deviceEvents.Select(e => new RecentDeviceEventDto(e.Id, e.DeviceId, codes.GetValueOrDefault(e.DeviceId, "?"), e.EventType, e.Severity,
-                    e.Message, e.IsSimulated, e.OccurredAt)).ToList();
+                var deviceIds = db.Devices.AsNoTracking().Where(d => d.MachineId != null && machineIds.Contains(d.MachineId.Value)).Select(d => d.Id);
+                var deviceEvents = await db.DeviceEvents.AsNoTracking().Where(e => deviceIds.Contains(e.DeviceId))
+                    .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id).Take(15)
+                    .Select(e => new { E = e, Code = db.Devices.Where(d => d.Id == e.DeviceId).Select(d => d.Code).FirstOrDefault() }).ToListAsync(ct);
+                recent = deviceEvents.Select(x => new RecentDeviceEventDto(x.E.Id, x.E.DeviceId, x.Code ?? "?", x.E.EventType, x.E.Severity,
+                    x.E.Message, x.E.IsSimulated, x.E.OccurredAt)).ToList();
             },
             async svc =>
             {
@@ -141,11 +144,12 @@ public sealed class IotQueryService : IIotQueryService
             },
         };
         if (canProduction)
-            sections.Insert(1, async svc =>
+            sections.Insert(0, async svc =>
             {
+                // The calendar once: the production report reuses it (same factory filter).
                 var cal = await svc.CalendarForAsync(caller, f.FactoryId, ct);
                 var day = DateOnly.FromDateTime(cal.Local(now));
-                today = await svc.ProductionAsync(caller, f with { Source = source, From = cal.DayStartUtc(day), To = now, ShiftId = null }, ct);
+                today = await svc.ProductionAsync(caller, f with { Source = source, From = cal.DayStartUtc(day), To = now, ShiftId = null }, cal, ct);
             });
         await RunSectionsAsync(sections, ct);
 
@@ -301,10 +305,13 @@ public sealed class IotQueryService : IIotQueryService
 
     // ─── Production report ─────────────────────────────────────────────────
 
-    public async Task<ProductionReportDto> ProductionAsync(AccessContext caller, IotFilter f, CancellationToken ct)
+    public Task<ProductionReportDto> ProductionAsync(AccessContext caller, IotFilter f, CancellationToken ct) => ProductionAsync(caller, f, null, ct);
+
+    /// <param name="calendar">The factory's calendar when the caller already loaded it (for the same factory filter).</param>
+    private async Task<ProductionReportDto> ProductionAsync(AccessContext caller, IotFilter f, ShiftCalendar? calendar, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
-        var cal = await CalendarForAsync(caller, f.FactoryId, ct);
+        var cal = calendar ?? await CalendarForAsync(caller, f.FactoryId, ct);
         var to = f.To ?? now;
         var from = f.From ?? cal.DayStartUtc(DateOnly.FromDateTime(cal.Local(to)));
         if (to <= from) to = from.AddMinutes(1);
@@ -479,7 +486,7 @@ public sealed class IotQueryService : IIotQueryService
     private async Task<ShiftCalendar> CalendarForAsync(AccessContext caller, Guid? factoryId, CancellationToken ct)
     {
         var fid = factoryId ?? caller.FactoryIds.OrderBy(x => x).FirstOrDefault();
-        return await IotQueries.CalendarAsync(_db, fid, ct);
+        return await IotQueries.CalendarAsync(_db, fid, ct, _lanes);
     }
 
     private static DateTimeOffset Hour(DateTimeOffset t)

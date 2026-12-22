@@ -53,7 +53,7 @@ public sealed class MonitoringAlertService : IMonitoringAlertService
         var totalT = reads.Run(x => Filter(MonitoringQueries.AlertsInScope(x, caller), q).CountAsync(ct));
         var rowsT = reads.Run(x => Sorted(x).Skip((page - 1) * size).Take(size).ToListAsync(ct));
         await Task.WhenAll(totalT, rowsT);
-        return new PagedResult<MonitoringAlertDto>(await MonitoringQueries.AlertDtosAsync(_db, caller, rowsT.Result, ct, _lanes), page, size, totalT.Result);
+        return new PagedResult<MonitoringAlertDto>(await MonitoringQueries.AlertDtosAsync(_db, caller, rowsT.Result, ct), page, size, totalT.Result);
     }
 
     internal static IQueryable<MonitoringAlert> Filter(IQueryable<MonitoringAlert> alerts, MonitoringAlertQuery q)

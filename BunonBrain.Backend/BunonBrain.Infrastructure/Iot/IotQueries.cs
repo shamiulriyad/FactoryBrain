@@ -129,7 +129,8 @@ public static class IotQueries
 
     // ─── Machines ──────────────────────────────────────────────────────────
 
-    public static async Task<IReadOnlyList<MachineDto>> MachineDtosAsync(BunonBrainDbContext db, IReadOnlyList<Machine> machines, CancellationToken ct)
+    public static async Task<IReadOnlyList<MachineDto>> MachineDtosAsync(BunonBrainDbContext db, IReadOnlyList<Machine> machines, CancellationToken ct,
+        ReadLanes? lanes = null)
     {
         if (machines.Count == 0) return Array.Empty<MachineDto>();
         var now = DateTimeOffset.UtcNow;
@@ -137,14 +138,32 @@ public static class IotQueries
         // Three queries instead of nine: workstations with their line, department and floor names;
         // each machine's state, profile and factory code; the machines' devices with their IoT settings.
         var wsIds = machines.Where(m => m.WorkstationId != null).Select(m => m.WorkstationId!.Value).Distinct().ToList();
-        var wsRows = await db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id))
+        // The three reads are independent: side by side when lanes are there, one after another otherwise.
+        var reads = ReadLanes.Start(lanes, db, ct);
+        var wsRowsT = reads.Run(x => x.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id))
             .Select(w => new
             {
                 W = w,
-                Line = db.ProductionLines.Where(l => l.Id == w.LineId).Select(l => l.Name).FirstOrDefault(),
-                Dept = db.Departments.Where(d => d.Id == w.DepartmentId).Select(d => d.Name).FirstOrDefault(),
-                Floor = db.ProductionFloors.Where(x => x.Id == w.FloorId).Select(x => x.Name).FirstOrDefault(),
-            }).ToListAsync(ct);
+                Line = x.ProductionLines.Where(l => l.Id == w.LineId).Select(l => l.Name).FirstOrDefault(),
+                Dept = x.Departments.Where(d => d.Id == w.DepartmentId).Select(d => d.Name).FirstOrDefault(),
+                Floor = x.ProductionFloors.Where(pf => pf.Id == w.FloorId).Select(pf => pf.Name).FirstOrDefault(),
+            }).ToListAsync(ct));
+        var perMachineT = reads.Run(x => x.Machines.AsNoTracking().Where(m => ids.Contains(m.Id))
+            .Select(m => new
+            {
+                m.Id,
+                m.FactoryId,
+                Factory = x.Factories.Where(f => f.Id == m.FactoryId).Select(f => f.Code).FirstOrDefault(),
+                State = x.MachineStates.FirstOrDefault(s => s.MachineId == m.Id),
+                Profile = x.MachineMonitoringProfiles.FirstOrDefault(p => p.MachineId == m.Id),
+            }).ToListAsync(ct));
+        var devRowsT = reads.Run(x => (from d in x.Devices.AsNoTracking()
+                             where d.MachineId != null && ids.Contains(d.MachineId.Value)
+                             join c in x.DeviceIotConfigurations.AsNoTracking() on d.Id equals c.DeviceId into cj
+                             from c in cj.DefaultIfEmpty()
+                             select new { D = d, C = c }).ToListAsync(ct));
+        await Task.WhenAll(wsRowsT, perMachineT, devRowsT);
+        var (wsRows, perMachine, devRows) = (wsRowsT.Result, perMachineT.Result, devRowsT.Result);
         var workstations = wsRows.ToDictionary(x => x.W.Id, x => x.W);
         var lines = new Dictionary<string, string>();
         var departments = new Dictionary<Guid, string>();
@@ -155,24 +174,12 @@ public static class IotQueries
             if (x.Dept is not null) departments[x.W.DepartmentId] = x.Dept;
             if (x.Floor is not null && x.W.FloorId is { } fl) floors[fl] = x.Floor;
         }
-        var perMachine = await db.Machines.AsNoTracking().Where(m => ids.Contains(m.Id))
-            .Select(m => new
-            {
-                m.Id,
-                m.FactoryId,
-                Factory = db.Factories.Where(f => f.Id == m.FactoryId).Select(f => f.Code).FirstOrDefault(),
-                State = db.MachineStates.FirstOrDefault(s => s.MachineId == m.Id),
-                Profile = db.MachineMonitoringProfiles.FirstOrDefault(p => p.MachineId == m.Id),
-            }).ToListAsync(ct);
+
         var states = perMachine.Where(x => x.State is not null).ToDictionary(x => x.Id, x => x.State!);
         var profiles = perMachine.Where(x => x.Profile is not null).ToDictionary(x => x.Id, x => x.Profile!);
         var factories = new Dictionary<Guid, string>();
         foreach (var x in perMachine) if (x.Factory is not null) factories[x.FactoryId] = x.Factory;
-        var devRows = await (from d in db.Devices.AsNoTracking()
-                             where d.MachineId != null && ids.Contains(d.MachineId.Value)
-                             join c in db.DeviceIotConfigurations.AsNoTracking() on d.Id equals c.DeviceId into cj
-                             from c in cj.DefaultIfEmpty()
-                             select new { D = d, C = c }).ToListAsync(ct);
+
         var devices = devRows.Select(x => x.D).ToList();
         var configs = devRows.Where(x => x.C != null).ToDictionary(x => x.D.Id, x => x.C!);
 
@@ -287,11 +294,16 @@ public static class IotQueries
 
     // ─── Shift calendar ────────────────────────────────────────────────────
 
-    public static async Task<ShiftCalendar> CalendarAsync(BunonBrainDbContext db, Guid factoryId, CancellationToken ct)
+    public static async Task<ShiftCalendar> CalendarAsync(BunonBrainDbContext db, Guid factoryId, CancellationToken ct, ReadLanes? lanes = null)
     {
-        var tzId = await db.AttendancePolicies.AsNoTracking().Where(p => p.FactoryId == factoryId).Select(p => p.TimeZoneId).FirstOrDefaultAsync(ct);
+        // The time zone and the shifts side by side when lanes are there.
+        var reads = ReadLanes.Start(lanes, db, ct);
+        var tzT = reads.Run(x => x.AttendancePolicies.AsNoTracking().Where(p => p.FactoryId == factoryId).Select(p => p.TimeZoneId).FirstOrDefaultAsync(ct));
+        var shiftsT = reads.Run(x => x.Shifts.AsNoTracking().Include(s => s.Breaks).Where(s => s.FactoryId == factoryId && s.IsActive).ToListAsync(ct));
+        await Task.WhenAll(tzT, shiftsT);
+        var tzId = tzT.Result;
         var tz = AttendanceRules.ResolveTimeZone(tzId ?? "Asia/Dhaka") ?? AttendanceRules.ResolveTimeZone("Asia/Dhaka") ?? TimeZoneInfo.Utc;
-        var shifts = await db.Shifts.AsNoTracking().Include(s => s.Breaks).Where(s => s.FactoryId == factoryId && s.IsActive).ToListAsync(ct);
+        var shifts = shiftsT.Result;
         return new ShiftCalendar(shifts.Select(s => new ShiftWindow(s.Id, s.Code, s.Name, s.StartLocal, s.EndLocal, s.WorkingDays,
             s.Breaks.Select(b => (b.StartLocal, b.DurationMinutes)).ToList())).ToList(), tz);
     }

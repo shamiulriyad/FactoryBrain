@@ -41,11 +41,10 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
     /// <summary>Runs independent read parts: side by side in lanes when this instance has them, else one after another.</summary>
     private async Task RunPartsAsync(AnalyticsContext ctx, IReadOnlyList<Func<BunonBrainDbContext, AnalyticsContext, Task>> parts, CancellationToken ct)
     {
-        if (_lanes is null)
-            foreach (var part in parts) await part(_db, ctx);
-        else
-            // The first part uses the request's own context; the others get a lane each.
-            await Task.WhenAll(parts.Select((part, i) => i == 0 ? part(_db, ctx) : _lanes.RunAsync(async db => { await part(db, ctx.On(db)); return true; }, ct)));
+        // The first part on this service's context, the others on lanes when it has them (from inside a lane
+        // only lanes that are free at once; see ReadLanes.Start), else one after another on this context.
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        await Task.WhenAll(parts.Select(part => reads.Run(async db => { await part(db, ctx.On(db)); return true; })));
     }
 
     public async Task<AccessResult<WorkforceAnalyticsDto>> WorkforceAsync(AccessContext caller, AnalyticsFilter filter, CancellationToken ct)
@@ -96,7 +95,7 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
                 workers = await c.Workers().Select(w => new WorkerRow(w.Id, w.DepartmentId, w.LineId, w.FactoryId)).ToListAsync(ct);
                 // Factory holidays and approved leave of the workers' factories.
                 if (canAttendance)
-                    calendar = await AttendanceCalendarLoader.LoadAsync(db, workers.Select(w => w.FactoryId).Distinct().ToList(), c.Period.From, c.Period.To, ct);
+                    calendar = await AttendanceCalendarLoader.LoadAsync(db, workers.Select(w => w.FactoryId).Distinct().ToList(), c.Period.From, c.Period.To, ct, _lanes);
             });
         if (canAttendance)
         {
@@ -129,7 +128,7 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
                 });
         }
         if (canAttendance && !summary)
-            parts.Add(async (db, c) => targets = await new PlanTargets(db, _options).ForLinesAsync(await new ProductionAnalyticsService(db, _options).ScopeLinesAsync(c, ct), c.Period, c.Now, ct));
+            parts.Add(async (db, c) => targets = await new PlanTargets(db, _options, _lanes).ForLinesAsync(await new ProductionAnalyticsService(db, _options).ScopeLinesAsync(c, ct), c.Period, c.Now, ct));
         if (canActivity && !summary)
             parts.Add(async (db, c) =>
             {

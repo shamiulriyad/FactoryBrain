@@ -77,17 +77,25 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
                     Array.Empty<DataSourceStatus>(), Array.Empty<string>());
             var groups = new List<KpiGroup>();
             var coverage = new List<DataSourceStatus>();
-            // The workforce section is first, so it runs on the request's own context and holds no lane: it
-            // may use lanes for its own parts. A section on a lane builds it without lanes (never waits for more).
-            var w = await new WorkforceAnalyticsService(db, _options, ReferenceEquals(db, _db) ? _lanes : null).BuildAsync(c, ct, summary: true);
+            // The workforce section is first, so it runs on the request's own context and holds no lane: its parts
+            // get lanes. (From inside a lane they would take only free ones, so passing lanes is always safe.)
+            var w = await new WorkforceAnalyticsService(db, _options, _lanes).BuildAsync(c, ct, summary: true);
             var kpis = w.Kpis.Where(k => k.MetricId is "workers.registered" or "workers.scheduled" or "attendance.present" or "attendance.rate" or "attendance.absent"
                 or "attendance.late" or "assignment.coverage").ToList();
             if (c.Can(AnalyticsSections.Attendance))
             {
-                var open = c.Sessions().Where(s => s.Status == SessionStatuses.Open).Select(s => s.Id);
-                var onBreak = await db.BreakSessions.AsNoTracking().CountAsync(b => b.Status == BreakStatuses.Active && open.Contains(b.AttendanceSessionId), ct);
-                kpis.Add(Kpi.Count("attendance.on_break", onBreak));
-                var stats = await c.Sessions().GroupBy(_ => 1).Select(g => new { N = g.Count(), Last = g.Max(s => (DateTimeOffset?)s.CheckInAt) }).FirstOrDefaultAsync(ct);
+                // The two counts side by side when lanes are there.
+                var reads = ReadLanes.Start(_lanes, db, ct);
+                var onBreakT = reads.Run(x =>
+                {
+                    var cx = c.On(x);
+                    var open = cx.Sessions().Where(s => s.Status == SessionStatuses.Open).Select(s => s.Id);
+                    return x.BreakSessions.AsNoTracking().CountAsync(b => b.Status == BreakStatuses.Active && open.Contains(b.AttendanceSessionId), ct);
+                });
+                var statsT = reads.Run(x => c.On(x).Sessions().GroupBy(_ => 1).Select(g => new { N = g.Count(), Last = g.Max(s => (DateTimeOffset?)s.CheckInAt) }).FirstOrDefaultAsync(ct));
+                await Task.WhenAll(onBreakT, statsT);
+                kpis.Add(Kpi.Count("attendance.on_break", onBreakT.Result));
+                var stats = statsT.Result;
                 var (n, last) = (stats?.N ?? 0, stats?.Last);
                 coverage.Add(new DataSourceStatus("attendance_sessions", "Attendance punches", n, last, n == 0 ? Availability.NoData : Availability.Ok,
                     n == 0 ? "No attendance session in this scope and period." : null));
@@ -105,13 +113,19 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
             if (!c.Can(AnalyticsSections.Production))
                 return new Part(new[] { new KpiGroup("production", "Production", new[] { Kpi.Hidden("production.pieces", "production.view or monitoring.view") }, null, null) },
                     Array.Empty<DataSourceStatus>(), Array.Empty<string>());
-            var production = new ProductionAnalyticsService(db, _options);
-            var lines = await production.ScopeLinesAsync(c, ct);
+            // The lines in scope and the last counter event side by side, then the summary (its parts on lanes too:
+            // from inside a lane only lanes that are free at once).
+            var production = new ProductionAnalyticsService(db, _options, _lanes);
+            var first = ReadLanes.Start(_lanes, db, ct);
+            var linesT = first.Run(x => new ProductionAnalyticsService(x, _options).ScopeLinesAsync(c.On(x), ct));
+            var lastT = first.Run(x => c.On(x).Counts().MaxAsync(e => (DateTimeOffset?)e.OccurredAt, ct));
+            await Task.WhenAll(linesT, lastT);
+            var lines = linesT.Result;
             var p = await production.BuildAsync(c, ct, summary: true, scopeLines: lines);
             var kpis = p.Kpis.Where(k => k.MetricId is "production.pieces" or "production.pieces_per_hour" or "production.achievement").ToList();
             kpis.Insert(0, new Kpi("lines.active", "Active production lines", lines.Count, "lines", p.ByLine.Count(x => x.Pieces > 0), lines.Count, MetricKinds.Measured,
                 lines.Count == 0 ? Availability.NoData : Availability.Ok, $"{p.ByLine.Count(x => x.Pieces > 0)} reported output in the period"));
-            var last = await c.Counts().MaxAsync(e => (DateTimeOffset?)e.OccurredAt, ct);
+            var last = lastT.Result;
             return new Part(new[] { new KpiGroup("production", "Production", kpis, "/app/analytics/production", null) },
                 new[] { new DataSourceStatus("production_counter_events", "Production counters", p.Quality.CountEvents, last,
                     p.Quality.CountEvents == 0 ? Availability.NoData : Availability.Ok, p.Quality.CountEvents == 0 ? "No counter data." : null) },
@@ -121,14 +135,37 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
         // ── Machines now ──
         async Task<Part> MachinesAsync(BunonBrainDbContext db, AnalyticsContext c)
         {
-            var machines = c.Machines().Select(m => m.Id);
-            var monitored = await db.Devices.AsNoTracking().Where(d => d.MachineId != null && machines.Contains(d.MachineId.Value) && d.Status != "Disabled" && d.IsSimulated == c.Simulated)
-                .Select(d => d.MachineId!.Value).Distinct().ToListAsync(ct);
-            var states = await db.MachineStates.AsNoTracking().Where(s => monitored.Contains(s.MachineId)).GroupBy(s => s.State)
-                .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+            // Four reads side by side when lanes are there; the states follow the same monitored machines as a subquery.
+            var (from, to) = (c.Period.FromUtc, c.Period.ToUtc);
+            IQueryable<Guid> Monitored(BunonBrainDbContext x, AnalyticsContext cx)
+            {
+                var ms = cx.Machines().Select(m => m.Id);
+                return x.Devices.AsNoTracking().Where(d => d.MachineId != null && ms.Contains(d.MachineId.Value) && d.Status != "Disabled" && d.IsSimulated == cx.Simulated)
+                    .Select(d => d.MachineId!.Value).Distinct();
+            }
+            var reads = ReadLanes.Start(_lanes, db, ct);
+            var monitoredT = reads.Run(x => Monitored(x, c.On(x)).ToListAsync(ct));
+            var statesT = reads.Run(x =>
+            {
+                var mon = Monitored(x, c.On(x));
+                return x.MachineStates.AsNoTracking().Where(s => mon.Contains(s.MachineId)).GroupBy(s => s.State)
+                    .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.N, ct);
+            });
+            var totalT = reads.Run(x => c.On(x).Machines().Select(m => m.Id).CountAsync(ct));
+            var tstatsT = reads.Run(x =>
+            {
+                var ms = c.On(x).Machines().Select(m => m.Id);
+                var source = c.Source;
+                return x.MachineTelemetry.AsNoTracking()
+                    .Where(t => t.MachineId != null && ms.Contains(t.MachineId.Value) && t.SourceType == source && t.OccurredAt >= from && t.OccurredAt < to)
+                    .GroupBy(_ => 1).Select(g => new { N = g.Count(), Last = g.Max(t => (DateTimeOffset?)t.OccurredAt) }).FirstOrDefaultAsync(ct);
+            });
+            await Task.WhenAll(monitoredT, statesT, totalT, tstatsT);
+            var monitored = monitoredT.Result;
+            var states = statesT.Result;
             Kpi S(string state, string label) => new($"machine.state.{state.ToLowerInvariant()}", label, states.GetValueOrDefault(state), "machines", states.GetValueOrDefault(state),
                 monitored.Count, MetricKinds.Measured, monitored.Count == 0 ? Availability.NoData : Availability.Ok, null);
-            var total = await machines.CountAsync(ct);
+            var total = totalT.Result;
             var group = new KpiGroup("machines", "Machines now", new[]
             {
                 new Kpi("machine.states_now", "Monitored machines", monitored.Count, "machines", monitored.Count, total, MetricKinds.Measured,
@@ -136,9 +173,7 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
                 S(MachineStates.Running, "Running"), S(MachineStates.Idle, "Idle"), S(MachineStates.Stopped, "Stopped"), S(MachineStates.Error, "Error"),
                 S(MachineStates.Offline, "Offline"), S(MachineStates.Unknown, "Unknown"), S(MachineStates.Maintenance, "Maintenance"),
             }, "/app/analytics/machines", "Machine state from sensors; RUNNING doesn't prove anyone is operating the machine.");
-            var (from, to) = (c.Period.FromUtc, c.Period.ToUtc);
-            var tq = db.MachineTelemetry.AsNoTracking().Where(t => t.MachineId != null && machines.Contains(t.MachineId.Value) && t.SourceType == c.Source && t.OccurredAt >= from && t.OccurredAt < to);
-            var tstats = await tq.GroupBy(_ => 1).Select(g => new { N = g.Count(), Last = g.Max(t => (DateTimeOffset?)t.OccurredAt) }).FirstOrDefaultAsync(ct);
+            var tstats = tstatsT.Result;
             var n = tstats?.N ?? 0;
             return new Part(new[] { group },
                 new[] { new DataSourceStatus("machine_telemetry", "Machine telemetry", n, tstats?.Last,

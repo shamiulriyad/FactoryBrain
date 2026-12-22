@@ -20,23 +20,41 @@ public sealed class PlanTargets
 
     private readonly BunonBrainDbContext _db;
     private readonly ProductionOptions _options;
+    private readonly ReadLanes? _lanes;
 
-    public PlanTargets(BunonBrainDbContext db, ProductionOptions options) { _db = db; _options = options; }
+    /// <param name="lanes">Optional: the four reads then run side by side (from inside a lane only on lanes free at once).</param>
+    public PlanTargets(BunonBrainDbContext db, ProductionOptions options, ReadLanes? lanes = null) { _db = db; _options = options; _lanes = lanes; }
 
     public async Task<IReadOnlyDictionary<string, LineTarget>> ForLinesAsync(IReadOnlyCollection<string> lineIds, AnalyticsPeriod period, DateTimeOffset now,
         CancellationToken ct)
     {
         if (lineIds.Count == 0) return new Dictionary<string, LineTarget>();
-        var plans = await _db.ProductionPlans.AsNoTracking()
+        // One round: the plans, the plant calendar, the plans' orders (for their style) and those styles' SMV;
+        // the orders and styles follow the same plans as subqueries.
+        var (from, to) = (period.From, period.To);
+        IQueryable<ProductionPlan> Plans(BunonBrainDbContext x) => x.ProductionPlans.AsNoTracking()
             .Where(p => lineIds.Contains(p.LineId) && (p.Status == ProductionPlanStatus.Active || p.Status == ProductionPlanStatus.Completed)
-                        && p.StartDate <= period.To && p.EndDate >= period.From)
-            .ToListAsync(ct);
+                        && p.StartDate <= to && p.EndDate >= from);
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var plansT = reads.Run(x => Plans(x).ToListAsync(ct));
+        var calT = reads.Run(x => new ProductionReadModel(x, _options).CalendarAsync(ct));
+        var styleOfT = reads.Run(x =>
+        {
+            var orderIds = Plans(x).Select(p => p.OrderId);
+            return x.ProductionOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.StyleId, ct);
+        });
+        var stylesT = reads.Run(x =>
+        {
+            var orderIds = Plans(x).Select(p => p.OrderId);
+            var styleIds = x.ProductionOrders.Where(o => orderIds.Contains(o.Id)).Select(o => o.StyleId);
+            return x.ProductionStyles.AsNoTracking().Include(st => st.Operations).Where(st => styleIds.Contains(st.Id)).ToListAsync(ct);
+        });
+        await Task.WhenAll(plansT, calT, styleOfT, stylesT);
+        var plans = plansT.Result;
         if (plans.Count == 0) return new Dictionary<string, LineTarget>();
-        var read = new ProductionReadModel(_db, _options);
-        var cal = await read.CalendarAsync(ct);
-        var orderIds = plans.Select(p => p.OrderId).Distinct().ToList();
-        var styleOf = await _db.ProductionOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.StyleId, ct);
-        var smv = await read.StyleSmvAsync(styleOf.Values, ct);
+        var cal = calT.Result;
+        var styleOf = styleOfT.Result;
+        var smv = stylesT.Result.ToDictionary(st => st.Id, st => StyleSmv.Resolve(st.ApprovedSmv, st.Operations.Select(o => o.Smv)));
         var result = new Dictionary<string, LineTarget>();
         foreach (var g in plans.GroupBy(p => p.LineId))
         {

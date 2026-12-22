@@ -26,9 +26,8 @@ public sealed class ProductionAnalyticsService : IProductionAnalytics
     private readonly ReadLanes? _lanes;
 
     /// <param name="lanes">
-    /// Only for the top-level production analytics request (as DI builds it). The factory overview, the
-    /// insights and the reports build this service themselves, without lanes, from inside their own
-    /// parts: a part that holds a lane must never wait for more lanes.
+    /// Optional: DI gives them to the top-level request; the factory overview passes its own from inside a
+    /// lane, where the parts take only lanes that are free at once (a flow holding a lane never waits for another).
     /// </param>
     public ProductionAnalyticsService(BunonBrainDbContext db, ProductionOptions options, ReadLanes? lanes = null) { _db = db; _options = options; _lanes = lanes; }
 
@@ -38,10 +37,10 @@ public sealed class ProductionAnalyticsService : IProductionAnalytics
     /// </summary>
     private async Task RunPartsAsync(AnalyticsContext ctx, IReadOnlyList<Func<BunonBrainDbContext, AnalyticsContext, Task>> parts, CancellationToken ct)
     {
-        if (_lanes is null || parts.Count < 2)
-            foreach (var part in parts) await part(_db, ctx);
-        else
-            await Task.WhenAll(parts.Select((part, i) => i == 0 ? part(_db, ctx) : _lanes.RunAsync(async db => { await part(db, ctx.On(db)); return true; }, ct)));
+        // The first part on this service's context, the others on lanes when it has them (from inside a lane
+        // only lanes that are free at once; see ReadLanes.Start), else one after another on this context.
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        await Task.WhenAll(parts.Select(part => reads.Run(async db => { await part(db, ctx.On(db)); return true; })));
     }
 
     public async Task<AccessResult<ProductionAnalyticsDto>> ProductionAsync(AccessContext caller, AnalyticsFilter filter, CancellationToken ct)
@@ -91,7 +90,7 @@ public sealed class ProductionAnalyticsService : IProductionAnalytics
             parts.Add(async (db, c) =>
             {
                 var lines = scopeLines ?? await new ProductionAnalyticsService(db, _options).ScopeLinesAsync(c, ct);
-                targets = await new PlanTargets(db, _options).ForLinesAsync(lines, c.Period, c.Now, ct);
+                targets = await new PlanTargets(db, _options, _lanes).ForLinesAsync(lines, c.Period, c.Now, ct);
                 if (!summary) targetNames = await c.LineNamesAsync(targets.Keys, ct);
             });
         if (!summary)

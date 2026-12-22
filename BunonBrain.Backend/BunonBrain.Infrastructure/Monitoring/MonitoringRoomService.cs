@@ -197,7 +197,7 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
         var activitySeen = lastCv is not null && anyActivityT.Result;
         var (aiStatus, aiMessage) = CvStatus(lastCv, activitySeen, DateTimeOffset.UtcNow);
         return AccessResult<MonitoringCameraDetailDto>.Ok(new MonitoringCameraDetailDto(cam, zones,
-            await MonitoringQueries.EventDtosAsync(_db, events, ct, _lanes), await MonitoringQueries.AlertDtosAsync(_db, caller, alerts, ct, _lanes), aiStatus, aiMessage));
+            await MonitoringQueries.EventDtosAsync(_db, events, ct, _lanes), await MonitoringQueries.AlertDtosAsync(_db, caller, alerts, ct), aiStatus, aiMessage));
     }
 
     // ─── Activity ──────────────────────────────────────────────────────────
@@ -333,11 +333,16 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
         var now = DateTimeOffset.UtcNow;
         var vision = MonitoringQueries.CanSeeVision(caller);
 
-        // Four independent sections: cameras with their lines, devices, alerts and events. With lanes
-        // they run side by side, each on its own connection (every query is a network round trip);
-        // without, one after another. Each section writes only its own variables.
+        // Eight short independent sections: cameras, devices and factories, active alerts, the alert list,
+        // event counts, recent events, lines with their alerts, and line events. With lanes they run side by
+        // side, each on its own connection (every query is a network round trip); without, one after another.
+        // Each section writes only its own variables. The line and factory figures are put together with
+        // the cameras, devices and alerts once every section is done.
         List<(CameraRow Row, CameraConnectionDto Conn)> connections = new();
-        IReadOnlyList<LineStatusDto> lines = Array.Empty<LineStatusDto>();
+        List<LineRow> lineRows = new();
+        var lineAlerts = new List<(string? LineId, string Severity)>();
+        var lineEvents = new Dictionary<string, (DateTimeOffset Last, int Hour)>();
+        var factoryRows = new List<(Guid Id, string Code, string Name)>();
         List<(Guid FactoryId, bool IsSimulated, string H)> health = new();
         var activeRows = new List<(string Status, string Severity, string SourceType, string? LineId, Guid FactoryId)>();
         var inFilter = 0;
@@ -347,17 +352,39 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
         IReadOnlyList<MonitoringEventDto> recentDtos = Array.Empty<MonitoringEventDto>();
         var from = q.From?.ToUniversalTime() ?? (q.Hours is { } hrs ? now.AddHours(-Math.Clamp(hrs, 1, 168)) : now.AddHours(-24));
 
+        var hourAgo = now.AddHours(-1);
+        var dayAgo = now.AddHours(-24);
+        IQueryable<MonitoringEvent> EventScope(MonitoringRoomService svc)
+        {
+            var eventScope = MonitoringQueries.EventsInScope(svc._db, caller);
+            if (q.FactoryId is { } ef) eventScope = eventScope.Where(e => e.FactoryId == ef);
+            if (q.DepartmentId is { } ed) eventScope = eventScope.Where(e => e.DepartmentId == ed);
+            if (q.FloorId is { } efl) eventScope = eventScope.Where(e => e.FloorId == efl);
+            if (!string.IsNullOrWhiteSpace(q.LineId)) { var line = q.LineId.Trim(); eventScope = eventScope.Where(e => e.LineId == line); }
+            if (q.CameraId is { } ec) eventScope = eventScope.Where(e => e.CameraId == ec);
+            if (MonitoringEventTypes.Parse(q.EventType) is { } et) eventScope = eventScope.Where(e => e.EventType == et);
+            return eventScope;
+        }
+        IQueryable<MonitoringEvent> Ranged(MonitoringRoomService svc)
+        {
+            var ranged = EventScope(svc).Where(e => e.OccurredAt >= from);
+            if (q.To is { } to) { var u = to.ToUniversalTime(); ranged = ranged.Where(e => e.OccurredAt <= u); }
+            return ranged;
+        }
+        IQueryable<MonitoringAlert> AlertScope(MonitoringRoomService svc) => MonitoringAlertService.Filter(MonitoringQueries.AlertsInScope(svc._db, caller),
+            new MonitoringAlertQuery(q.FactoryId, q.DepartmentId, q.FloorId, q.LineId, q.CameraId));
+        IQueryable<MonitoringAlert> Filtered(MonitoringRoomService svc) => MonitoringAlertService.Filter(AlertScope(svc), new MonitoringAlertQuery(
+            Status: string.IsNullOrWhiteSpace(q.AlertStatus) ? "ACTIVE" : q.AlertStatus, From: q.From, To: q.To));
+
         var sections = new List<Func<MonitoringRoomService, Task>>
         {
             // Cameras: the camera monitoring view needs camera access; device-only callers still see counts via health devices.
-            // Line status needs the cameras, so it follows them in the same section.
             async svc =>
             {
                 var cameraRows = await svc.CameraRowsAsync(svc.FilterCameras(caller, q.FactoryId, q.FloorId, q.DepartmentId, q.LineId, q.CameraId), ct);
                 connections = cameraRows.Select(r => (Row: r, Conn: Connection(r.Camera, r.Health, now))).ToList();
-                lines = await svc.LineStatusAsync(caller, q, connections.Select(c => (c.Row.Camera, c.Row.CoverageLines, c.Conn.Status)).ToList(), now, ct);
             },
-            // Devices.
+            // Devices, then the factories in scope.
             async svc =>
             {
                 var devices = DeviceQueries.InScope(svc._db, caller);
@@ -367,45 +394,56 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
                 var deviceRows = await devices.Select(d => new { d.Id, d.FactoryId, d.Status, d.ConnectionStatus, d.IsSimulated, d.LastSeenAt, d.OfflineAfterSeconds })
                     .Take(5000).ToListAsync(ct);
                 health = deviceRows.Select(d => (d.FactoryId, d.IsSimulated, H: DeviceRules.Health(d.Status, d.ConnectionStatus, d.IsSimulated, d.LastSeenAt, d.OfflineAfterSeconds, now).Health)).ToList();
+                factoryRows = await svc.FactoryRowsAsync(caller, q.FactoryId, ct);
             },
-            // Alerts.
+            // Active alerts, then how many match the alert filter.
             async svc =>
             {
-                var alertScope = MonitoringAlertService.Filter(MonitoringQueries.AlertsInScope(svc._db, caller), new MonitoringAlertQuery(
-                    q.FactoryId, q.DepartmentId, q.FloorId, q.LineId, q.CameraId));
-                var active = alertScope.Where(a => AlertStatuses.Active.Contains(a.Status));
-                activeRows = (await active.Select(a => new { a.Status, a.Severity, a.SourceType, a.LineId, a.FactoryId }).ToListAsync(ct))
+                activeRows = (await AlertScope(svc).Where(a => AlertStatuses.Active.Contains(a.Status))
+                        .Select(a => new { a.Status, a.Severity, a.SourceType, a.LineId, a.FactoryId }).ToListAsync(ct))
                     .Select(a => (a.Status, a.Severity, a.SourceType, a.LineId, a.FactoryId)).ToList();
-                var filtered = MonitoringAlertService.Filter(alertScope, new MonitoringAlertQuery(
-                    Status: string.IsNullOrWhiteSpace(q.AlertStatus) ? "ACTIVE" : q.AlertStatus, From: q.From, To: q.To));
-                inFilter = await filtered.CountAsync(ct);
-                var alertList = await filtered
+                inFilter = await Filtered(svc).CountAsync(ct);
+            },
+            // The alert list, then its names (one query).
+            async svc =>
+            {
+                var alertList = await Filtered(svc)
                     .OrderByDescending(a => a.Severity == AlertSeverities.Critical ? 4 : a.Severity == AlertSeverities.High ? 3 : a.Severity == AlertSeverities.Medium ? 2 : 1)
                     .ThenByDescending(a => a.LastOccurredAt).Take(12).ToListAsync(ct);
                 alertDtos = await MonitoringQueries.AlertDtosAsync(svc._db, caller, alertList, ct);
             },
-            // Events.
+            // Event counts: the last hour is inside the last 24 hours, both from one query; then one grouped query
+            // gives both the range counts and the events-over-time chart (UTC hours; Dhaka is a whole-hour offset).
             async svc =>
             {
-                var eventScope = MonitoringQueries.EventsInScope(svc._db, caller);
-                if (q.FactoryId is { } ef) eventScope = eventScope.Where(e => e.FactoryId == ef);
-                if (q.DepartmentId is { } ed) eventScope = eventScope.Where(e => e.DepartmentId == ed);
-                if (q.FloorId is { } efl) eventScope = eventScope.Where(e => e.FloorId == efl);
-                if (!string.IsNullOrWhiteSpace(q.LineId)) { var line = q.LineId.Trim(); eventScope = eventScope.Where(e => e.LineId == line); }
-                if (q.CameraId is { } ec) eventScope = eventScope.Where(e => e.CameraId == ec);
-                if (MonitoringEventTypes.Parse(q.EventType) is { } et) eventScope = eventScope.Where(e => e.EventType == et);
-                var hourAgo = now.AddHours(-1);
-                var dayAgo = now.AddHours(-24);
-                // The last hour is inside the last 24 hours: both counts from one query.
-                var recentCounts = await eventScope.Where(e => e.OccurredAt >= dayAgo).GroupBy(_ => 1)
+                var recentCounts = await EventScope(svc).Where(e => e.OccurredAt >= dayAgo).GroupBy(_ => 1)
                     .Select(g => new { Day = g.Count(), Hour = g.Count(e => e.OccurredAt >= hourAgo) }).FirstOrDefaultAsync(ct);
                 (lastHour, lastDay) = (recentCounts?.Hour ?? 0, recentCounts?.Day ?? 0);
-                var ranged = eventScope.Where(e => e.OccurredAt >= from);
-                if (q.To is { } to) { var u = to.ToUniversalTime(); ranged = ranged.Where(e => e.OccurredAt <= u); }
-                // One grouped query gives both the range counts and the events-over-time chart (UTC hours; Dhaka is a whole-hour offset).
-                hourRows = await HourRows(ranged).ToListAsync(ct);
-                var recent = await ranged.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).Take(25).ToListAsync(ct);
-                recentDtos = await MonitoringQueries.EventDtosAsync(svc._db, recent, ct);
+                hourRows = await HourRows(Ranged(svc)).ToListAsync(ct);
+            },
+            // Recent events, then their names and reviews (a free lane is taken for the second read if there is one).
+            async svc =>
+            {
+                var recent = await Ranged(svc).OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).Take(25).ToListAsync(ct);
+                recentDtos = await MonitoringQueries.EventDtosAsync(svc._db, recent, ct, _lanes);
+            },
+            // Lines in scope (with their factory code), then their active alerts.
+            async svc =>
+            {
+                lineRows = await svc.LineRows(caller, q).ToListAsync(ct);
+                if (lineRows.Count == 0) return;
+                var ids = svc.LineIds(caller, q);
+                lineAlerts = (await MonitoringQueries.AlertsInScope(svc._db, caller).Where(a => a.LineId != null && ids.Contains(a.LineId) && AlertStatuses.Active.Contains(a.Status))
+                    .Select(a => new { a.LineId, a.Severity }).ToListAsync(ct)).Select(a => (a.LineId, a.Severity)).ToList();
+            },
+            // Line events: the last one and the last hour's count per line (the same lines, as a subquery).
+            async svc =>
+            {
+                var ids = svc.LineIds(caller, q);
+                lineEvents = (await MonitoringQueries.EventsInScope(svc._db, caller).Where(e => e.LineId != null && ids.Contains(e.LineId))
+                        .GroupBy(e => e.LineId!).Select(g => new { g.Key, Last = g.Max(e => e.OccurredAt), Hour = g.Count(e => e.OccurredAt >= hourAgo) })
+                        .ToListAsync(ct))
+                    .ToDictionary(x => x.Key, x => (x.Last, x.Hour));
             },
         };
         if (_lanes is null)
@@ -414,6 +452,8 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
             // The first section uses the request's own context; the others get a lane each.
             await Task.WhenAll(sections.Select((section, i) => i == 0 ? section(this)
                 : _lanes.RunAsync(async db => { await section(new MonitoringRoomService(db)); return true; }, ct)));
+
+        var lines = LineStatus(lineRows, lineAlerts, lineEvents, connections.Select(c => (c.Row.Camera, c.Row.CoverageLines, c.Conn.Status)).ToList());
 
         var cameraCounts = new CameraCounts(connections.Count,
             connections.Count(c => c.Conn.Status == "ONLINE"), connections.Count(c => c.Conn.Status == "OFFLINE"),
@@ -433,8 +473,8 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
             from, q.To?.ToUniversalTime() ?? now);
 
         // Factories (needs every section's figures).
-        var factories = await FactoryStatusAsync(caller, q.FactoryId, connections.Select(c => (c.Row.Camera.FactoryId, c.Conn.Status)).ToList(),
-            health.Select(h => (h.FactoryId, h.H)).ToList(), activeRows.Select(a => (a.FactoryId, a.Severity)).ToList(), ct);
+        var factories = FactoryStatus(factoryRows, connections.Select(c => (c.Row.Camera.FactoryId, c.Conn.Status)).ToList(),
+            health.Select(h => (h.FactoryId, h.H)).ToList(), activeRows.Select(a => (a.FactoryId, a.Severity)).ToList());
 
         return new MonitoringOverviewDto(now, vision, cameraCounts, deviceCounts, alertCounts, eventCounts,
             recentDtos, alertDtos, lines, factories, AiStatus, trend);
@@ -485,8 +525,17 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
         return new EventTrendDto(byDay ? "DAY" : "HOUR", from, to, points);
     }
 
-    private async Task<IReadOnlyList<LineStatusDto>> LineStatusAsync(AccessContext caller, MonitoringOverviewQuery q,
-        List<(Camera Camera, List<string> CoverageLines, string Status)> cameras, DateTimeOffset now, CancellationToken ct)
+    internal sealed record LineRow(string Id, string Name, Guid? FactoryId, string? FactoryCode);
+
+    /// <summary>The active lines in the caller's scope and the overview filter, each with its factory code.</summary>
+    private IQueryable<LineRow> LineRows(AccessContext caller, MonitoringOverviewQuery q) =>
+        ScopedLines(caller, q).Select(l => new LineRow(l.Id, l.Name, l.FactoryId, _db.Factories.Where(x => x.Id == l.FactoryId).Select(x => x.Code).FirstOrDefault()));
+
+    /// <summary>The ids of the same lines, for a subquery.</summary>
+    private IQueryable<string> LineIds(AccessContext caller, MonitoringOverviewQuery q) => ScopedLines(caller, q).Select(l => l.Id);
+
+    /// <summary>The active lines in the caller's scope and the overview filter (at most 100, by name).</summary>
+    private IQueryable<ProductionLine> ScopedLines(AccessContext caller, MonitoringOverviewQuery q)
     {
         var lines = _db.ProductionLines.AsNoTracking().Where(l => l.IsActive && l.FactoryId != null);
         var factoryIds = caller.FactoryIds.ToList();
@@ -500,39 +549,41 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
         };
         if (q.FactoryId is { } f) lines = lines.Where(l => l.FactoryId == f);
         if (!string.IsNullOrWhiteSpace(q.LineId)) { var line = q.LineId.Trim(); lines = lines.Where(l => l.Id == line); }
-        var rows = await lines.OrderBy(l => l.Name).Take(100).Select(l => new { l.Id, l.Name, l.FactoryId }).ToListAsync(ct);
+        return lines.OrderBy(l => l.Name).Take(100);
+    }
+
+    private static IReadOnlyList<LineStatusDto> LineStatus(List<LineRow> rows, List<(string? LineId, string Severity)> alerts,
+        Dictionary<string, (DateTimeOffset Last, int Hour)> events, List<(Camera Camera, List<string> CoverageLines, string Status)> cameras)
+    {
         if (rows.Count == 0) return Array.Empty<LineStatusDto>();
-        var ids = rows.Select(r => r.Id).ToList();
-        var codes = await _db.Factories.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Code, ct);
-        var alerts = await MonitoringQueries.AlertsInScope(_db, caller).Where(a => a.LineId != null && ids.Contains(a.LineId) && AlertStatuses.Active.Contains(a.Status))
-            .Select(a => new { a.LineId, a.Severity }).ToListAsync(ct);
-        var hourAgo = now.AddHours(-1);
-        var events = await MonitoringQueries.EventsInScope(_db, caller).Where(e => e.LineId != null && ids.Contains(e.LineId))
-            .GroupBy(e => e.LineId!).Select(g => new { g.Key, Last = g.Max(e => e.OccurredAt), Hour = g.Count(e => e.OccurredAt >= hourAgo) })
-            .ToDictionaryAsync(x => x.Key, ct);
         return rows.Select(l =>
         {
             var cams = cameras.Where(c => c.Camera.LineId == l.Id || c.CoverageLines.Contains(l.Id)).ToList();
             var lineAlerts = alerts.Where(a => a.LineId == l.Id).ToList();
-            var highest = lineAlerts.OrderByDescending(a => AlertSeverities.Rank(a.Severity)).FirstOrDefault()?.Severity;
+            var highest = lineAlerts.OrderByDescending(a => AlertSeverities.Rank(a.Severity)).Select(a => (string?)a.Severity).FirstOrDefault();
             var offline = cams.Count(c => c.Status == "OFFLINE");
             var status = cams.Count == 0 ? "NO_COVERAGE"
                 : AlertSeverities.Rank(highest) >= AlertSeverities.Rank(AlertSeverities.High) ? "ALERT"
                 : lineAlerts.Count > 0 || offline > 0 ? "ATTENTION"
                 : "NORMAL";
-            events.TryGetValue(l.Id, out var ev);
-            return new LineStatusDto(l.Id, l.Name, l.FactoryId, l.FactoryId is { } fid ? codes.GetValueOrDefault(fid) : null, cams.Count,
-                cams.Count(c => c.Status == "ONLINE"), offline, lineAlerts.Count, highest, ev?.Last, ev?.Hour ?? 0, status);
+            var hasEvents = events.TryGetValue(l.Id, out var ev);
+            return new LineStatusDto(l.Id, l.Name, l.FactoryId, l.FactoryId is not null ? l.FactoryCode : null, cams.Count,
+                cams.Count(c => c.Status == "ONLINE"), offline, lineAlerts.Count, highest, hasEvents ? ev.Last : null, hasEvents ? ev.Hour : 0, status);
         }).ToList();
     }
 
-    private async Task<IReadOnlyList<FactoryStatusDto>> FactoryStatusAsync(AccessContext caller, Guid? factoryId,
-        List<(Guid FactoryId, string Status)> cameras, List<(Guid FactoryId, string Health)> devices, List<(Guid FactoryId, string Severity)> alerts, CancellationToken ct)
+    /// <summary>The active factories in the caller's scope and the filter (at most 50, by code).</summary>
+    private async Task<List<(Guid Id, string Code, string Name)>> FactoryRowsAsync(AccessContext caller, Guid? factoryId, CancellationToken ct)
     {
         var factories = _db.Factories.AsNoTracking().Where(f => f.IsActive);
         if (!caller.IsPlatform) { var mine = caller.FactoryIds.ToList(); factories = factories.Where(f => mine.Contains(f.Id)); }
         if (factoryId is { } id) factories = factories.Where(f => f.Id == id);
-        var rows = await factories.OrderBy(f => f.Code).Take(50).Select(f => new { f.Id, f.Code, f.Name }).ToListAsync(ct);
+        return (await factories.OrderBy(f => f.Code).Take(50).Select(f => new { f.Id, f.Code, f.Name }).ToListAsync(ct)).Select(f => (f.Id, f.Code, f.Name)).ToList();
+    }
+
+    private static IReadOnlyList<FactoryStatusDto> FactoryStatus(List<(Guid Id, string Code, string Name)> rows,
+        List<(Guid FactoryId, string Status)> cameras, List<(Guid FactoryId, string Health)> devices, List<(Guid FactoryId, string Severity)> alerts)
+    {
         return rows.Select(f =>
         {
             var cams = cameras.Where(c => c.FactoryId == f.Id).ToList();

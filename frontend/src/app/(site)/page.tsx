@@ -62,9 +62,9 @@ const ERP_VS_BRAIN: { topic: string; erp: string; brain: string }[] = [
 
 const LAYERS: { id: string; layer: LayerId; name: string; body: string; img: string; alt: string; off: string; h: string }[] = [
   { id: "L01", layer: "senses", name: "Senses", body: "Cameras, machine sensors, card readers, hourly output and documents.", img: "/v2/layer-needle.webp", alt: "A sewing machine needle at work", off: "lg:mt-12", h: "h-56 lg:h-64" },
-  { id: "L02", layer: "memory", name: "Memory", body: "Each company's manuals, SOPs and buyer rules, and every stock movement.", img: "/site/screens/brain.jpg", alt: "BunonBrain's Factory Brain map", off: "lg:mt-0", h: "h-44 lg:h-52" },
-  { id: "L03", layer: "thinking", name: "Thinking", body: "Eight AI agents, a verified Excel analyst, analysis and planning.", img: "/site/screens/floor-board.jpg", alt: "BunonBrain floor board with line efficiency", off: "lg:mt-24", h: "h-48 lg:h-56" },
-  { id: "L04", layer: "actions", name: "Actions", body: "Approvals, alerts to the right person, and the medical centre.", img: "/site/screens/approvals.jpg", alt: "BunonBrain approvals queue", off: "lg:mt-6", h: "h-52 lg:h-60" },
+  { id: "L02", layer: "memory", name: "Memory", body: "Each company's manuals, SOPs and buyer rules, and every stock movement.", img: "/v2/layer-feed.webp", alt: "Fabric held under the presser foot", off: "lg:mt-0", h: "h-44 lg:h-52" },
+  { id: "L03", layer: "thinking", name: "Thinking", body: "Eight AI agents, a verified Excel analyst, analysis and planning.", img: "/v2/layer-scissors.webp", alt: "Thread looping beside the needle", off: "lg:mt-24", h: "h-48 lg:h-56" },
+  { id: "L04", layer: "actions", name: "Actions", body: "Approvals, alerts to the right person, and the medical centre.", img: "/v2/layer-thread.webp", alt: "An operator drawing the thread through the needle", off: "lg:mt-6", h: "h-52 lg:h-60" },
   { id: "L05", layer: "guard", name: "Guard", body: `${PLATFORM.roles} roles, factory and line scope, and an audit log nobody can edit.`, img: "/v2/layer-plate.webp", alt: "A sewing machine's needle plate", off: "lg:mt-16", h: "h-40 lg:h-48" },
 ];
 
@@ -90,12 +90,6 @@ const WHY_NOW = [
   { title: "Price alone won't win", body: "As Bangladesh leaves LDC status, duty-free access to key markets narrows. Factories compete on speed, quality and proof." },
   { title: "Wages are rising", body: "Higher minimum wages mean every worker-hour must produce more. Lost hours on a slow line cost more than ever." },
   { title: "Buyers want evidence", body: "Due-diligence rules and the EU's coming digital product passport ask for traceable, digital records of every order." },
-];
-
-const SCREENS = [
-  { src: "/site/screens/floor-board.jpg", alt: "Floor board: output against target, attendance, machines, approvals waiting and line efficiency", title: "Floor board" },
-  { src: "/site/screens/brain.jpg", alt: "Factory Brain map linking floors, lines, machines, orders and buyers", title: "Factory Brain" },
-  { src: "/site/screens/qc.jpg", alt: "Quality inspections with model predictions next to inspectors' verified outcomes", title: "Quality inspections" },
 ];
 
 /** Ellipses that all meet at the core, as in "every part, wired into one core". */
@@ -288,7 +282,7 @@ export default async function HomePage() {
               <Reveal as="li" key={l.id} delay={i * 110}>
                 <div className={`relative ${l.off}`}>
                   <div className={`relative ${l.h} overflow-hidden border border-white/10`}>
-                    <Image src={l.img} alt={l.alt} fill sizes="(min-width: 1024px) 18vw, 45vw" className={`${l.img.startsWith("/site/") ? "v2-gray-shot" : "v2-gray"} object-cover object-top`} />
+                    <Image src={l.img} alt={l.alt} fill sizes="(min-width: 1024px) 18vw, 45vw" className="v2-gray object-cover object-top" />
                   </div>
                   <Tag className="absolute left-2 top-2">
                     {l.id} · {l.name}
@@ -637,7 +631,7 @@ export default async function HomePage() {
             id="video-title"
             title={
               <>
-                Real screens, <span className="v2-lime">on a working sample factory.</span>
+                See it work, <span className="v2-lime">on a running sample factory.</span>
               </>
             }
             note="Open the live demo, or watch a short walkthrough of planning, the floor, quality and documents."
@@ -646,18 +640,6 @@ export default async function HomePage() {
             <Corners />
             <DemoVideo videoId={video?.videoId} title={video?.title} />
           </div>
-          <ul className="mt-14 grid gap-6 md:grid-cols-3">
-            {SCREENS.map((s, i) => (
-              <Reveal as="li" key={s.title} delay={i * 110}>
-                <div className="relative aspect-[16/10] overflow-hidden border border-white/10">
-                  <Image src={s.src} alt={s.alt} fill sizes="(min-width: 768px) 30vw, 90vw" className="object-cover object-top" />
-                </div>
-                <p className="v2-mono mt-3 text-[0.6rem] text-white/60">
-                  {String(i + 1).padStart(2, "0")} · {s.title}
-                </p>
-              </Reveal>
-            ))}
-          </ul>
           <div className="mt-12 flex flex-wrap items-center gap-4">
             <LimeButton href={EXPLORE_DEMO_URL}>Explore Judge Demo</LimeButton>
             <BracketLink href="/product">All modules</BracketLink>

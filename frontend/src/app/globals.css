@@ -1098,9 +1098,6 @@
   .v2-lime { color: rgb(var(--v2-lime)); }
   .v2-bg-lime { background: rgb(var(--v2-lime)); color: rgb(var(--v2-ink)); }
   /* The footage: grayscale, a little darker, like the reference. */
-  .v2-gray-shot {
-    filter: grayscale(1) contrast(1.2) brightness(0.45);
-  }
   .v2-gray { filter: grayscale(1) contrast(1.08) brightness(0.62); }
   /* Corner marks: four small squares at the corners of a framed element. */
   .v2-corner { position: absolute; width: 5px; height: 5px; background: rgb(var(--v2-lime)); }

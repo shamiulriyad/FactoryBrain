@@ -115,7 +115,7 @@ one small mistake is costly. *Sources are listed on the website's [about page](h
 | 🔍 | **Quality Management** | Photo inspection with AI defect detection, inspector review, DHU and defect rates |
 | 🏦 | **Commercial & Compliance** | 71 document types, LC and bank checks, three-way matching, license and audit reminders |
 | 🩺 | **Worker Health & Safety** | The factory medical centre: emergencies, visits, medicines, checkups, referrals, private by design |
-| 📈 | **Analytics & Intelligence** | Reports, AI agents, a factory knowledge assistant and the Factory Brain graph |
+| 📈 | **Analytics & Intelligence** | Reports, AI agents, a knowledge assistant that reads PDF text, tables, charts and scans, and the Factory Brain graph |
 
 **How it works:** **Connect** your records (mail, documents, output, photos; sensors and cameras when
 ready) → **See** status calculated from them, shared by role → **Decide**: checks, agents and AI drafts
@@ -297,8 +297,13 @@ All **22 modules** are in production. Open an area for the details.
 <details>
 <summary><b>🤖 AI, analytics & approvals</b></summary>
 
-- **Ask BunonBrain:** answers questions from the factory's manuals and policies with hybrid
-  retrieval (vector + keyword) and cites its sources.
+- **Ask BunonBrain (multimodal RAG):** answers questions from the factory's manuals, policies and
+  PDFs with hybrid retrieval (vector + keyword) and cites its sources. A PDF's text, tables,
+  charts, graphs, diagrams, pictures and scanned pages are all read: tables become Markdown, and a
+  vision model writes down what each chart, picture or scanned page shows, so the numbers in a chart
+  can be found by search. Each source in an answer says what kind it is (text, table, chart, scan)
+  and shows the picture it came from. Each company has its own knowledge store, plus a shared
+  library. Details: [MULTIMODAL_RAG.md](MULTIMODAL_RAG.md).
 - **Agents & insights:** agent runs with a risk tier; risky actions wait in an approval queue.
   Rule-based operational insights come with their evidence.
 - **Reports & analytics:** factory, production, machine, workforce and activity analytics; daily,
@@ -351,7 +356,7 @@ flowchart LR
     subgraph R["Render · Singapore"]
         api["ASP.NET Core 10 API<br/>auth · permissions · audit<br/>planning · documents · QC · medical"]
         hubs["SignalR hubs<br/>factory · monitoring · medical"]
-        rag["Python RAG service<br/>LangChain + Qdrant"]
+        rag["Multimodal RAG service<br/>LangChain + Qdrant + vision"]
         api --- hubs
     end
 
@@ -389,8 +394,8 @@ flowchart LR
 | **Frontend** | Next.js 15.5 (App Router), TypeScript, Tailwind CSS, Zustand, React Hook Form + Zod, Recharts, React Flow, Three.js (React Three Fiber), Framer Motion, SignalR client |
 | **Backend** | ASP.NET Core 10, EF Core + Npgsql, FluentValidation, JWT + BCrypt, SignalR, MQTTnet, MailKit (IMAP), PdfPig, SkiaSharp, Swagger |
 | **Data** | PostgreSQL with pgvector (Supabase), separate demo database |
-| **AI** | OpenAI, Google Gemini or Anthropic (chosen in Settings), embeddings for retrieval, vision models for QC and camera AI |
-| **Python services** | RAG: LangChain, Qdrant, PyMuPDF · Computer vision: FastAPI, Ultralytics YOLO, ByteTrack, OpenCV, PyTorch |
+| **AI** | OpenAI, Google Gemini or Anthropic (chosen in Settings), embeddings for retrieval, vision models for QC, camera AI and reading PDF charts and scans |
+| **Python services** | Multimodal RAG: LangChain, Qdrant, PyMuPDF (tables and figures), a vision model for charts, diagrams and scans · Computer vision: FastAPI, Ultralytics YOLO, ByteTrack, OpenCV, PyTorch |
 | **Hosting** | Vercel (website), Render (API with a persistent disk, RAG), Supabase (databases) |
 | **Testing** | xUnit + Testcontainers (real PostgreSQL), Playwright end-to-end, pytest |
 
@@ -482,7 +487,7 @@ Open **http://localhost:3000**. Requests to `/api/*` go to the API URL in `NEXT_
 </details>
 
 <details>
-<summary><b>5 · PDF RAG service (optional)</b></summary>
+<summary><b>5 · Multimodal PDF RAG service (optional)</b></summary>
 
 ```bash
 cd rag
@@ -493,7 +498,11 @@ python ingest.py --pdf data/your-file.pdf --recreate
 python ask.py "your question"
 ```
 
-Details: [rag/README.md](rag/README.md)
+Tables, charts, diagrams, pictures and scanned pages are read by default. The vision model is set
+with `PYRAG_VISION_PROVIDER` / `PYRAG_VISION_MODEL` (`google` or `openai`; unset, the answering model
+is used). `PYRAG_MULTIMODAL=false` gives the old text-only pipeline exactly.
+
+Details: [rag/README.md](rag/README.md) · [MULTIMODAL_RAG.md](MULTIMODAL_RAG.md)
 
 </details>
 
@@ -524,7 +533,7 @@ Details: [computer-vision/README.md](computer-vision/README.md).
 |---|---|---|
 | Next.js | `frontend/next.config.mjs` loads it | `NEXT_PUBLIC_API_URL`, `DOTNET_API_URL` |
 | .NET API | `Program.cs` walks up from its working directory | `BUNONBRAIN_DB`, `JWT_SIGNING_KEY`, `SEED_ADMIN_*`, `LLM_*`, `RAG_EMBEDDING_*`, `CORS_ORIGINS`, `SIMULATOR_ENABLED` |
-| Python RAG | `rag/config.py` loads `../.env` | `GOOGLE_API_KEY`, `PYRAG_*` |
+| Python RAG | `rag/config.py` loads `../.env` | `GOOGLE_API_KEY`, `PYRAG_*` (incl. `PYRAG_MULTIMODAL`, `PYRAG_VISION_*`) |
 
 - Every API route except `/health` and `/api/auth/{login,refresh,logout}` needs a signed-in user.
 - `JWT_SIGNING_KEY` (32+ bytes) is required in Production.
@@ -555,7 +564,8 @@ Details: [computer-vision/README.md](computer-vision/README.md).
 |---|---|
 | `/api/auth/{login,refresh,logout,me}` | Cookie / JWT authentication |
 | `/api/auth/demo/*` | The interactive demo: open a session, switch role |
-| `/api/ask` | Ask a question (RAG + LLM) |
+| `/api/ask` | Ask a question (multimodal RAG + LLM); sources carry their kind and picture link |
+| `/api/ask/images/{store}/{assetId}` | The picture behind a cited chart, diagram or scanned page |
 | `/api/agents`, `/api/agents/{id}/working`, `/api/agents/{id}/run` | Agents per company: list, how each works (live readings + question + history), run |
 | `/api/approvals`, `/api/approvals/{id}/{approve,reject}` | Approval queue by risk |
 | `/api/users`, `/api/roles`, `/api/permissions`, `/api/factories`, `/api/workers`, `/api/account` | Users, roles, factories and workers, scoped by factory and line |
@@ -569,7 +579,7 @@ Details: [computer-vision/README.md](computer-vision/README.md).
 | `/api/monitoring/*`, `/api/identity/*` | Monitoring events and alerts, camera sessions, RFID identity |
 | `/api/iot/*` | Machine telemetry, states, production counters, devices, simulator |
 | `/api/analytics/*` | Analytics, insights, reports and CSV / PDF exports |
-| `/api/rag/*`, `/api/settings/llm` | Knowledge index and AI settings (admin) |
+| `/api/rag/*`, `/api/settings/llm` | Knowledge index, PDF upload (`/api/rag/ingest-pdf`) and AI settings (admin) |
 | `/api/audit` | Append-only audit log |
 | `/hubs/factory`, `/hubs/monitoring`, `/hubs/medical` | SignalR real-time updates |
 
@@ -656,11 +666,12 @@ FactoryBrain/
 │   ├── BunonBrain.Infrastructure/  EF Core, migrations, seed and services
 │   ├── BunonBrain.Domain/          entities and enums
 │   └── BunonBrain.Api.Tests/       xUnit tests
-├── rag/                            Python RAG service (LangChain + Qdrant)
+├── rag/                            Python multimodal RAG service (LangChain + Qdrant + vision)
 ├── computer-vision/                Python CV service (YOLO + ByteTrack)
 ├── deploy/                         local MQTT broker and example ESP32 firmware
 ├── .github/readme/                 the README images
 ├── render.yaml                     Render services
+├── MULTIMODAL_RAG.md               how PDF tables, charts and scans reach Ask
 └── MEDICAL.md                      the medical centre in detail
 ```
 

@@ -8,7 +8,8 @@ import { DecisionFile } from "@/components/v2/DecisionFile";
 import { RequestForm } from "@/components/v2/RequestForm";
 import { Reveal } from "@/components/v2/Reveal";
 import { BracketLink, Corners, Kicker, Tag } from "@/components/v2/ui";
-import { LogoSymbol } from "@/components/brand/Logo";
+import { BrandSymbol } from "@/components/v2/BrandMark";
+import { WORDMARK_BRAIN, WORDMARK_BUNON } from "@/components/v2/wordmark-paths";
 import { PLATFORM } from "@/content/site/facts";
 
 const FOUR = [
@@ -391,14 +392,13 @@ export default function V2HomePage() {
               <span className="v2-corner -right-[3px] -top-[3px]" />
               <span className="v2-corner -bottom-[3px] -left-[3px]" />
               <span className="v2-corner -bottom-[3px] -right-[3px]" />
-              <svg viewBox="0 0 1000 190" className="h-auto w-full">
-                <text x="500" y="160" textAnchor="middle" textLength="980" lengthAdjust="spacingAndGlyphs" fontSize="200" fontWeight="300" className="v2-outline-text" fontFamily="var(--font-v2), sans-serif">
-                  BunonBrain
-                </text>
+              <svg viewBox="51.2 10.4 160.2 27.2" className="h-auto w-full">
+                <path d={WORDMARK_BUNON} className="v2-outline-text" vectorEffect="non-scaling-stroke" />
+                <path d={WORDMARK_BRAIN} className="v2-outline-text" vectorEffect="non-scaling-stroke" />
               </svg>
             </div>
-            <div className="flex justify-center pb-10 text-white/30">
-              <LogoSymbol size={22} tone="mono" />
+            <div className="flex justify-center pb-10">
+              <BrandSymbol size={28} tone="onDark" />
             </div>
           </footer>
         </section>

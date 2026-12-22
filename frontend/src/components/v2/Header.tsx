@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, Minus, Plus } from "lucide-react";
-import { Logo } from "@/components/brand/Logo";
+import { BrandLogo } from "./BrandMark";
 import { cn } from "@/lib/cn";
 import { LimeButton } from "./ui";
 
@@ -18,12 +18,12 @@ const MENU: Item[] = [
   {
     label: "How it works",
     links: [
-      { label: "Overview", note: "What BunonBrain does for a factory", href: "#overview" },
-      { label: "One signal, one decision", note: "Sense, think, act", href: "#how" },
-      { label: "Five layers", note: "Senses, memory, thinking, actions, guard", href: "#layers" },
-      { label: "Inside a decision", note: "What comes back, and why", href: "#decision" },
+      { label: "Overview", note: "What BunonBrain does for a factory", href: "/v2#overview" },
+      { label: "One signal, one decision", note: "Sense, think, act", href: "/v2#how" },
+      { label: "Five layers", note: "Senses, memory, thinking, actions, guard", href: "/v2#layers" },
+      { label: "Inside a decision", note: "What comes back, and why", href: "/v2#decision" },
     ],
-    card: { img: "/v2/layer-needle.webp", alt: "Close-up of a sewing machine needle", text: "Inside a decision: what comes back, and why to trust it.", href: "#decision", cta: "See a sample" },
+    card: { img: "/v2/layer-needle.webp", alt: "Close-up of a sewing machine needle", text: "Inside a decision: what comes back, and why to trust it.", href: "/v2#decision", cta: "See a sample" },
   },
   {
     label: "Platform",
@@ -112,7 +112,7 @@ export function Header() {
       {/* Main bar */}
       <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-8 px-6 lg:px-10">
         <Link href="/v2" aria-label="BunonBrain home" className="inline-flex min-h-11 shrink-0 items-center text-white" onClick={close}>
-          <Logo height={26} tone="onDark" />
+          <BrandLogo height={34} tone="onDark" />
         </Link>
 
         <nav aria-label="Main" className="hidden lg:block">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LogoSymbol } from "@/components/brand/Logo";
+import { BrandSymbol } from "./BrandMark";
 import { BracketLink, Corners, LimeButton, Tag } from "./ui";
 
 const VIDEO = "/v2/sewing.mp4";
@@ -69,7 +69,7 @@ export function Hero() {
         <p className="v2-mono absolute right-6 top-6 text-[0.62rem] text-white/40">The brain of a garment factory</p>
         <div className="relative border border-[rgb(var(--v2-lime))]/40 px-10 py-7 text-white">
           <Corners />
-          <LogoSymbol size={48} tone="mono" />
+          <BrandSymbol size={56} tone="onDark" />
         </div>
         <p className="v2-mono absolute bottom-6 left-6 text-[0.62rem] text-white/50">• Built for Bangladesh RMG</p>
         <p className="v2-mono absolute bottom-6 right-6 text-[0.62rem] text-white/50">

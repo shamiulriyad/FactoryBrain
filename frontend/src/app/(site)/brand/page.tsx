@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import { Download } from "lucide-react";
-import { Header } from "@/components/v2/Header";
 import { BrandLogo, BrandSymbol } from "@/components/v2/BrandMark";
 import { Corners, Kicker } from "@/components/v2/ui";
 
 export const metadata: Metadata = {
-  title: "BunonBrain · Brand identity",
-  description: "The BunonBrain logo system: symbol, wordmark, colours, and files for the web, the app and documents.",
-  robots: { index: false, follow: true },
+  title: "Brand",
+  description: "The BunonBrain logo, symbol, colours and typography, with files for press, partners and documents.",
 };
 
 const TAGLINE = "Intelligence for the garment industry.";
@@ -81,12 +79,10 @@ function Construction() {
 
 export default function BrandPage() {
   return (
-    <>
-      <Header />
-      <main id="main">
+    <div className="v2-root">
         {/* 01 · Cover */}
         <section className="relative overflow-hidden border-b border-white/10">
-          <div className="mx-auto flex min-h-[78svh] max-w-[1440px] flex-col px-6 pb-10 pt-32 lg:px-10">
+          <div className="mx-auto flex min-h-[70svh] max-w-[1440px] flex-col px-6 pb-10 pt-14 lg:px-10">
             <div className="v2-mono flex justify-between text-[0.62rem] text-white/50">
               <Kicker>Brand identity · 2026</Kicker>
               <p className="hidden sm:block">Logo system · v1</p>
@@ -287,11 +283,6 @@ export default function BrandPage() {
           </div>
         </section>
 
-        <footer className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-8 lg:px-10">
-          <BrandLogo height={26} tone="onDark" />
-          <p className="v2-mono text-[0.55rem] text-white/40">© {new Date().getFullYear()} BunonBrain · Dhaka · {TAGLINE}</p>
-        </footer>
-      </main>
-    </>
+    </div>
   );
 }

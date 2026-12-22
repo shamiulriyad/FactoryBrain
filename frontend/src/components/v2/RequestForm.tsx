@@ -29,7 +29,7 @@ export function RequestForm() {
       name: email,
       email,
       message: "Demo requested from the homepage (one-field form).",
-      sourcePath: "/v2",
+      sourcePath: "/",
     });
     if (res.ok) setState("sent");
     else {

@@ -48,6 +48,13 @@ const nextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
+  // The new design was previewed at /v2; it is now the homepage.
+  async redirects() {
+    return [
+      { source: '/v2', destination: '/', permanent: true },
+      { source: '/v2/brand', destination: '/brand', permanent: true },
+    ];
+  },
   // NEXT_DIST_DIR lets the e2e harness build into its own (git-ignored)
   // folder instead of overwriting the .next a running `next start` serves.
   distDir: process.env.NEXT_DIST_DIR || ".next",

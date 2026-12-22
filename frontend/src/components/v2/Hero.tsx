@@ -131,8 +131,8 @@ export function Hero() {
           </div>
           <div className="max-w-[26rem] lg:justify-self-end">
             <p className="text-[0.98rem] leading-relaxed text-white/75">
-              BunonBrain turns a factory&apos;s cameras, machines, records and documents into decisions, and brings each one to the person
-              who can act on it. People approve; every decision is recorded.
+              BunonBrain sees the floor, remembers every document, thinks with eight AI agents and tells the right person what to do,
+              while people make every decision that matters.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-4">
               <LimeButton href="/explore-demo">Explore Judge Demo</LimeButton>

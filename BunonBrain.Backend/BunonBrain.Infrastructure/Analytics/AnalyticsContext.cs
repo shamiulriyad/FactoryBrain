@@ -100,13 +100,20 @@ public sealed class AnalyticsContext
         if (AnalyticsSections.For(caller).Count == 0)
             return AccessResult<AnalyticsContext>.Forbidden("analytics_access_required", "Your role doesn't include any analytics data.");
         var filters = new List<ReportFilter>();
-        Factory? factory = null;
-        if (f.FactoryId is { } fid)
+        // The factory's code, name and time zone (its attendance policy) come in one round trip:
+        // the chosen factory, else the caller's only factory.
+        var tzFactory = f.FactoryId ?? (caller.FactoryIds.Count == 1 ? caller.FactoryIds.First() : (Guid?)null);
+        if (f.FactoryId is { } chosen && !caller.CanAccessFactory(chosen))
+            return AccessResult<AnalyticsContext>.Forbidden("factory_out_of_scope", "You can only see analytics of your own factories.");
+        var factoryInfo = tzFactory is { } infoId
+            ? await db.Factories.AsNoTracking().Where(x => x.Id == infoId)
+                .Select(x => new { x.Code, x.Name, TimeZoneId = db.AttendancePolicies.Where(p => p.FactoryId == infoId).Select(p => p.TimeZoneId).FirstOrDefault() })
+                .FirstOrDefaultAsync(ct)
+            : null;
+        if (f.FactoryId is not null)
         {
-            if (!caller.CanAccessFactory(fid)) return AccessResult<AnalyticsContext>.Forbidden("factory_out_of_scope", "You can only see analytics of your own factories.");
-            factory = await db.Factories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid, ct);
-            if (factory is null) return AccessResult<AnalyticsContext>.NotFound("factory_not_found", "Factory not found.");
-            filters.Add(new ReportFilter("Factory", $"{factory.Code} · {factory.Name}"));
+            if (factoryInfo is null) return AccessResult<AnalyticsContext>.NotFound("factory_not_found", "Factory not found.");
+            filters.Add(new ReportFilter("Factory", $"{factoryInfo.Code} · {factoryInfo.Name}"));
         }
         var source = f.Source is null ? IotSourceTypes.Real : IotSourceTypes.Parse(f.Source);
         if (source is null) return Bad("source_invalid", "Source: REAL or SIMULATED.");
@@ -161,15 +168,14 @@ public sealed class AnalyticsContext
         }
 
         // Time zone of the factory (attendance policy), else the caller's only factory, else Asia/Dhaka.
-        var tzFactory = f.FactoryId ?? (caller.FactoryIds.Count == 1 ? caller.FactoryIds.First() : (Guid?)null);
-        var tzId = tzFactory is { } tf ? await db.AttendancePolicies.AsNoTracking().Where(p => p.FactoryId == tf).Select(p => p.TimeZoneId).FirstOrDefaultAsync(ct) : null;
+        var tzId = factoryInfo?.TimeZoneId;
         var zone = AttendanceRules.ResolveTimeZone(tzId ?? AttendanceRules.DefaultTimeZone) ?? TimeZoneInfo.Utc;
         if (f.From is { } a && f.To is { } b && b < a) return Bad("invalid_period", "The end date can't be before the start date.");
         var now = DateTimeOffset.UtcNow;
         var period = AnalyticsPeriod.Resolve(f.From, f.To, zone, now) with { TimeZone = tzId ?? AttendanceRules.DefaultTimeZone };
-        var scope = factory is not null ? $"{factory.Code} · {factory.Name}"
+        var scope = f.FactoryId is not null ? $"{factoryInfo!.Code} · {factoryInfo.Name}"
             : caller.Scope == RoleScope.Platform ? "All factories"
-            : caller.FactoryIds.Count == 1 ? (await db.Factories.AsNoTracking().Where(x => x.Id == caller.FactoryIds.First()).Select(x => x.Code + " · " + x.Name).FirstOrDefaultAsync(ct) ?? "Your factory")
+            : caller.FactoryIds.Count == 1 ? (factoryInfo is null ? "Your factory" : $"{factoryInfo.Code} · {factoryInfo.Name}")
             : "Your factories";
         if (caller.Scope == RoleScope.Line) scope += $" · your lines ({string.Join(", ", caller.LineIds.OrderBy(x => x))})";
         return AccessResult<AnalyticsContext>.Ok(new AnalyticsContext(db, caller, f, period, zone, source, eventSource, scope, filters, now));

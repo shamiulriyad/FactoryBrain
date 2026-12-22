@@ -43,7 +43,8 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
     }
 
     private readonly BunonBrainDbContext _db;
-    public MonitoringRoomService(BunonBrainDbContext db) { _db = db; }
+    private readonly ReadLanes? _lanes;
+    public MonitoringRoomService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
     // ─── Camera connection ─────────────────────────────────────────────────
 
@@ -317,75 +318,111 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
         var now = DateTimeOffset.UtcNow;
         var vision = MonitoringQueries.CanSeeVision(caller);
 
-        // Cameras: the camera monitoring view needs camera access; device-only callers still see counts via health devices.
-        var cameraRows = await CameraRowsAsync(FilterCameras(caller, q.FactoryId, q.FloorId, q.DepartmentId, q.LineId, q.CameraId), ct);
-        var connections = cameraRows.Select(r => (Row: r, Conn: Connection(r.Camera, r.Health, now))).ToList();
+        // Four independent sections: cameras with their lines, devices, alerts and events. With lanes
+        // they run side by side, each on its own connection (every query is a network round trip);
+        // without, one after another. Each section writes only its own variables.
+        List<(CameraRow Row, CameraConnectionDto Conn)> connections = new();
+        IReadOnlyList<LineStatusDto> lines = Array.Empty<LineStatusDto>();
+        List<(Guid FactoryId, bool IsSimulated, string H)> health = new();
+        var activeRows = new List<(string Status, string Severity, string SourceType, string? LineId, Guid FactoryId)>();
+        var inFilter = 0;
+        IReadOnlyList<MonitoringAlertDto> alertDtos = Array.Empty<MonitoringAlertDto>();
+        int lastHour = 0, lastDay = 0;
+        List<HourRow> hourRows = new();
+        IReadOnlyList<MonitoringEventDto> recentDtos = Array.Empty<MonitoringEventDto>();
+        var from = q.From?.ToUniversalTime() ?? (q.Hours is { } hrs ? now.AddHours(-Math.Clamp(hrs, 1, 168)) : now.AddHours(-24));
+
+        var sections = new List<Func<MonitoringRoomService, Task>>
+        {
+            // Cameras: the camera monitoring view needs camera access; device-only callers still see counts via health devices.
+            // Line status needs the cameras, so it follows them in the same section.
+            async svc =>
+            {
+                var cameraRows = await svc.CameraRowsAsync(svc.FilterCameras(caller, q.FactoryId, q.FloorId, q.DepartmentId, q.LineId, q.CameraId), ct);
+                connections = cameraRows.Select(r => (Row: r, Conn: Connection(r.Camera, r.Health, now))).ToList();
+                lines = await svc.LineStatusAsync(caller, q, connections.Select(c => (c.Row.Camera, c.Row.CoverageLines, c.Conn.Status)).ToList(), now, ct);
+            },
+            // Devices.
+            async svc =>
+            {
+                var devices = DeviceQueries.InScope(svc._db, caller);
+                if (q.FactoryId is { } df) devices = devices.Where(d => d.FactoryId == df);
+                if (!string.IsNullOrWhiteSpace(q.LineId)) { var line = q.LineId.Trim(); devices = devices.Where(d => d.LineId == line); }
+                if (q.CameraId is { } dc) devices = devices.Where(d => d.CameraId == dc);
+                var deviceRows = await devices.Select(d => new { d.Id, d.FactoryId, d.Status, d.ConnectionStatus, d.IsSimulated, d.LastSeenAt, d.OfflineAfterSeconds })
+                    .Take(5000).ToListAsync(ct);
+                health = deviceRows.Select(d => (d.FactoryId, d.IsSimulated, H: DeviceRules.Health(d.Status, d.ConnectionStatus, d.IsSimulated, d.LastSeenAt, d.OfflineAfterSeconds, now).Health)).ToList();
+            },
+            // Alerts.
+            async svc =>
+            {
+                var alertScope = MonitoringAlertService.Filter(MonitoringQueries.AlertsInScope(svc._db, caller), new MonitoringAlertQuery(
+                    q.FactoryId, q.DepartmentId, q.FloorId, q.LineId, q.CameraId));
+                var active = alertScope.Where(a => AlertStatuses.Active.Contains(a.Status));
+                activeRows = (await active.Select(a => new { a.Status, a.Severity, a.SourceType, a.LineId, a.FactoryId }).ToListAsync(ct))
+                    .Select(a => (a.Status, a.Severity, a.SourceType, a.LineId, a.FactoryId)).ToList();
+                var filtered = MonitoringAlertService.Filter(alertScope, new MonitoringAlertQuery(
+                    Status: string.IsNullOrWhiteSpace(q.AlertStatus) ? "ACTIVE" : q.AlertStatus, From: q.From, To: q.To));
+                inFilter = await filtered.CountAsync(ct);
+                var alertList = await filtered
+                    .OrderByDescending(a => a.Severity == AlertSeverities.Critical ? 4 : a.Severity == AlertSeverities.High ? 3 : a.Severity == AlertSeverities.Medium ? 2 : 1)
+                    .ThenByDescending(a => a.LastOccurredAt).Take(12).ToListAsync(ct);
+                alertDtos = await MonitoringQueries.AlertDtosAsync(svc._db, caller, alertList, ct);
+            },
+            // Events.
+            async svc =>
+            {
+                var eventScope = MonitoringQueries.EventsInScope(svc._db, caller);
+                if (q.FactoryId is { } ef) eventScope = eventScope.Where(e => e.FactoryId == ef);
+                if (q.DepartmentId is { } ed) eventScope = eventScope.Where(e => e.DepartmentId == ed);
+                if (q.FloorId is { } efl) eventScope = eventScope.Where(e => e.FloorId == efl);
+                if (!string.IsNullOrWhiteSpace(q.LineId)) { var line = q.LineId.Trim(); eventScope = eventScope.Where(e => e.LineId == line); }
+                if (q.CameraId is { } ec) eventScope = eventScope.Where(e => e.CameraId == ec);
+                if (MonitoringEventTypes.Parse(q.EventType) is { } et) eventScope = eventScope.Where(e => e.EventType == et);
+                var hourAgo = now.AddHours(-1);
+                var dayAgo = now.AddHours(-24);
+                // The last hour is inside the last 24 hours: both counts from one query.
+                var recentCounts = await eventScope.Where(e => e.OccurredAt >= dayAgo).GroupBy(_ => 1)
+                    .Select(g => new { Day = g.Count(), Hour = g.Count(e => e.OccurredAt >= hourAgo) }).FirstOrDefaultAsync(ct);
+                (lastHour, lastDay) = (recentCounts?.Hour ?? 0, recentCounts?.Day ?? 0);
+                var ranged = eventScope.Where(e => e.OccurredAt >= from);
+                if (q.To is { } to) { var u = to.ToUniversalTime(); ranged = ranged.Where(e => e.OccurredAt <= u); }
+                // One grouped query gives both the range counts and the events-over-time chart (UTC hours; Dhaka is a whole-hour offset).
+                hourRows = await HourRows(ranged).ToListAsync(ct);
+                var recent = await ranged.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).Take(25).ToListAsync(ct);
+                recentDtos = await MonitoringQueries.EventDtosAsync(svc._db, recent, ct);
+            },
+        };
+        if (_lanes is null)
+            foreach (var section in sections) await section(this);
+        else
+            // The first section uses the request's own context; the others get a lane each.
+            await Task.WhenAll(sections.Select((section, i) => i == 0 ? section(this)
+                : _lanes.RunAsync(async db => { await section(new MonitoringRoomService(db)); return true; }, ct)));
+
         var cameraCounts = new CameraCounts(connections.Count,
             connections.Count(c => c.Conn.Status == "ONLINE"), connections.Count(c => c.Conn.Status == "OFFLINE"),
             connections.Count(c => c.Conn.Status == "UNKNOWN"), connections.Count(c => c.Conn.Status is "INACTIVE" or "MAINTENANCE"),
             connections.Count(c => c.Row.Health?.IsSimulated == true));
-
-        // Devices.
-        var devices = DeviceQueries.InScope(_db, caller);
-        if (q.FactoryId is { } df) devices = devices.Where(d => d.FactoryId == df);
-        if (!string.IsNullOrWhiteSpace(q.LineId)) { var line = q.LineId.Trim(); devices = devices.Where(d => d.LineId == line); }
-        if (q.CameraId is { } dc) devices = devices.Where(d => d.CameraId == dc);
-        var deviceRows = await devices.Select(d => new { d.Id, d.FactoryId, d.Status, d.ConnectionStatus, d.IsSimulated, d.LastSeenAt, d.OfflineAfterSeconds })
-            .Take(5000).ToListAsync(ct);
-        var health = deviceRows.Select(d => (d.FactoryId, d.IsSimulated, H: DeviceRules.Health(d.Status, d.ConnectionStatus, d.IsSimulated, d.LastSeenAt, d.OfflineAfterSeconds, now).Health)).ToList();
         var deviceCounts = new DeviceCounts(health.Count, health.Count(h => h.H == HealthStatuses.Online), health.Count(h => h.H == HealthStatuses.Offline),
             health.Count(h => h.H == HealthStatuses.Unknown), health.Count(h => h.H == HealthStatuses.Maintenance), health.Count(h => h.H == HealthStatuses.Disabled),
             health.Count(h => h.IsSimulated), health.Count(h => !h.IsSimulated));
-
-        // Alerts.
-        var alertScope = MonitoringAlertService.Filter(MonitoringQueries.AlertsInScope(_db, caller), new MonitoringAlertQuery(
-            q.FactoryId, q.DepartmentId, q.FloorId, q.LineId, q.CameraId));
-        var active = alertScope.Where(a => AlertStatuses.Active.Contains(a.Status));
-        var activeRows = await active.Select(a => new { a.Status, a.Severity, a.SourceType, a.LineId, a.FactoryId }).ToListAsync(ct);
-        var filtered = MonitoringAlertService.Filter(alertScope, new MonitoringAlertQuery(
-            Status: string.IsNullOrWhiteSpace(q.AlertStatus) ? "ACTIVE" : q.AlertStatus, From: q.From, To: q.To));
-        var inFilter = await filtered.CountAsync(ct);
-        var alertList = await filtered
-            .OrderByDescending(a => a.Severity == AlertSeverities.Critical ? 4 : a.Severity == AlertSeverities.High ? 3 : a.Severity == AlertSeverities.Medium ? 2 : 1)
-            .ThenByDescending(a => a.LastOccurredAt).Take(12).ToListAsync(ct);
         var alertCounts = new AlertCounts(activeRows.Count, activeRows.Count(a => a.Status == AlertStatuses.Open),
             activeRows.Count(a => a.Status == AlertStatuses.Escalated), activeRows.Count(a => a.Severity == AlertSeverities.Critical),
             activeRows.Count(a => a.Severity == AlertSeverities.High), activeRows.Count(a => a.SourceType == MonitoringSourceTypes.Simulated),
             activeRows.Count(a => a.SourceType == MonitoringSourceTypes.Real), inFilter);
-
-        // Events.
-        var eventScope = MonitoringQueries.EventsInScope(_db, caller);
-        if (q.FactoryId is { } ef) eventScope = eventScope.Where(e => e.FactoryId == ef);
-        if (q.DepartmentId is { } ed) eventScope = eventScope.Where(e => e.DepartmentId == ed);
-        if (q.FloorId is { } efl) eventScope = eventScope.Where(e => e.FloorId == efl);
-        if (!string.IsNullOrWhiteSpace(q.LineId)) { var line = q.LineId.Trim(); eventScope = eventScope.Where(e => e.LineId == line); }
-        if (q.CameraId is { } ec) eventScope = eventScope.Where(e => e.CameraId == ec);
-        if (MonitoringEventTypes.Parse(q.EventType) is { } et) eventScope = eventScope.Where(e => e.EventType == et);
-        var hourAgo = now.AddHours(-1);
-        var dayAgo = now.AddHours(-24);
-        var lastHour = await eventScope.CountAsync(e => e.OccurredAt >= hourAgo, ct);
-        var lastDay = await eventScope.CountAsync(e => e.OccurredAt >= dayAgo, ct);
-        var ranged = eventScope;
-        var from = q.From?.ToUniversalTime() ?? (q.Hours is { } hrs ? now.AddHours(-Math.Clamp(hrs, 1, 168)) : dayAgo);
-        ranged = ranged.Where(e => e.OccurredAt >= from);
-        if (q.To is { } to) { var u = to.ToUniversalTime(); ranged = ranged.Where(e => e.OccurredAt <= u); }
-        // One grouped query gives both the range counts and the events-over-time chart (UTC hours; Dhaka is a whole-hour offset).
-        var hourRows = await HourRows(ranged).ToListAsync(ct);
-        var recent = await ranged.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).Take(25).ToListAsync(ct);
         var eventCounts = new EventCounts(lastHour, lastDay, hourRows.Sum(r => r.Count),
             hourRows.Where(r => r.SourceType == MonitoringSourceTypes.Simulated).Sum(r => r.Count), hourRows.Where(r => r.SourceType == MonitoringSourceTypes.Real).Sum(r => r.Count));
         var trend = EventTrend(hourRows.Select(r => new EventHourRow(
                 new DateTimeOffset(r.Year, r.Month, r.Day, r.Hour, 0, 0, TimeSpan.Zero), r.Category, r.SourceType, r.Count)).ToList(),
             from, q.To?.ToUniversalTime() ?? now);
 
-        // Lines and factories.
-        var lines = await LineStatusAsync(caller, q, connections.Select(c => (c.Row.Camera, c.Row.CoverageLines, c.Conn.Status)).ToList(), now, ct);
+        // Factories (needs every section's figures).
         var factories = await FactoryStatusAsync(caller, q.FactoryId, connections.Select(c => (c.Row.Camera.FactoryId, c.Conn.Status)).ToList(),
             health.Select(h => (h.FactoryId, h.H)).ToList(), activeRows.Select(a => (a.FactoryId, a.Severity)).ToList(), ct);
 
         return new MonitoringOverviewDto(now, vision, cameraCounts, deviceCounts, alertCounts, eventCounts,
-            await MonitoringQueries.EventDtosAsync(_db, recent, ct), await MonitoringQueries.AlertDtosAsync(_db, caller, alertList, ct),
-            lines, factories, AiStatus, trend);
+            recentDtos, alertDtos, lines, factories, AiStatus, trend);
     }
 
     internal sealed record HourRow(int Year, int Month, int Day, int Hour, string Category, string SourceType, int Count);

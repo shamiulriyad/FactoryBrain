@@ -160,7 +160,37 @@ public sealed class PyRagClient : IPyRagClient
         throw new PyRagUnavailableException($"The RAG service returned {(int)resp.StatusCode}: {detail}", (int)resp.StatusCode);
     }
 
-    public async Task<PyRagHealth> HealthAsync(CancellationToken ct)
+    /// <summary>How long one health answer is shared. The agents and Ask pages show it as a status
+    /// badge on every load; without sharing each load waited for the RAG service (up to 3 s).</summary>
+    public static readonly TimeSpan HealthCacheFor = TimeSpan.FromSeconds(30);
+
+    private readonly object _healthLock = new();
+    private Task<PyRagHealth>? _health;
+    private DateTimeOffset _healthStartedAt;
+
+    /// <summary>
+    /// The service's health, asked at most once per <see cref="HealthCacheFor"/>: callers in that
+    /// window (and callers while a check is running) share one answer. A check that failed with an
+    /// unexpected error is not shared, so the next caller asks again.
+    /// </summary>
+    public Task<PyRagHealth> HealthAsync(CancellationToken ct)
+    {
+        Task<PyRagHealth> task;
+        lock (_healthLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (_health is null || _health.IsFaulted || _health.IsCanceled || (_health.IsCompleted && now - _healthStartedAt >= HealthCacheFor))
+            {
+                _healthStartedAt = now;
+                // Not tied to one caller's request: the answer is shared with the others.
+                _health = ProbeHealthAsync(CancellationToken.None);
+            }
+            task = _health;
+        }
+        return task.WaitAsync(ct);
+    }
+
+    private async Task<PyRagHealth> ProbeHealthAsync(CancellationToken ct)
     {
         try
         {

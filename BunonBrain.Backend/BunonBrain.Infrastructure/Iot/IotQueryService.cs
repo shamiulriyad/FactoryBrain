@@ -33,11 +33,15 @@ public sealed class IotQueryService : IIotQueryService
     private readonly BunonBrainDbContext _db;
     private readonly IMqttBridgeState _bridge;
     private readonly IotOptions _options;
+    private readonly ReadLanes? _lanes;
 
-    public IotQueryService(BunonBrainDbContext db, IMqttBridgeState bridge, IOptions<IotOptions> options)
+    public IotQueryService(BunonBrainDbContext db, IMqttBridgeState bridge, IOptions<IotOptions> options, ReadLanes? lanes = null)
     {
-        _db = db; _bridge = bridge; _options = options.Value;
+        _db = db; _bridge = bridge; _options = options.Value; _lanes = lanes;
     }
+
+    /// <summary>The same service on a lane's context (no lanes of its own).</summary>
+    private IotQueryService On(BunonBrainDbContext db) => ReferenceEquals(db, _db) ? this : new IotQueryService(db, _bridge, Options.Create(_options));
 
     public IotBridgeStatusDto Bridge() => _bridge.Snapshot();
 
@@ -84,35 +88,62 @@ public sealed class IotQueryService : IIotQueryService
     {
         var now = DateTimeOffset.UtcNow;
         var source = IotQueries.SourceOf(f.Source);
-        var rows = await Machines(caller, f with { Source = source, State = null, Search = null }).OrderBy(m => m.Code).Take(500).ToListAsync(ct);
-        var machines = await IotQueries.MachineDtosAsync(_db, rows, ct);
+        var canProduction = IotQueries.CanSeeProduction(caller);
+        var machineFilter = f with { Source = source, State = null, Search = null };
+
+        // Four independent sections: machines, today's production, recent device events and machine
+        // alerts. With lanes they run side by side, each on its own connection (every query is a network
+        // round trip); without, one after another. Each section writes only its own variables.
+        IReadOnlyList<MachineDto> machines = Array.Empty<MachineDto>();
+        ProductionReportDto? today = null;
+        List<RecentDeviceEventDto> recent = new();
+        IReadOnlyList<MonitoringAlertDto> alerts = Array.Empty<MonitoringAlertDto>();
+        var sections = new List<Func<IotQueryService, Task>>
+        {
+            async svc =>
+            {
+                var rows = await svc.Machines(caller, machineFilter).OrderBy(m => m.Code).Take(500).ToListAsync(ct);
+                machines = await IotQueries.MachineDtosAsync(svc._db, rows, ct);
+            },
+            async svc =>
+            {
+                // The same machines as above, as a subquery: device events of their devices, with each device's code.
+                var machineIds = svc.Machines(caller, machineFilter).OrderBy(m => m.Code).Take(500).Select(m => m.Id);
+                var deviceIds = await svc._db.Devices.AsNoTracking().Where(d => d.MachineId != null && machineIds.Contains(d.MachineId.Value)).Select(d => d.Id).ToListAsync(ct);
+                var deviceEvents = await svc._db.DeviceEvents.AsNoTracking().Where(e => deviceIds.Contains(e.DeviceId))
+                    .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id).Take(15).ToListAsync(ct);
+                var shown = deviceEvents.Select(e => e.DeviceId).Distinct().ToList();
+                var codes = await svc._db.Devices.AsNoTracking().Where(d => shown.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Code, ct);
+                recent = deviceEvents.Select(e => new RecentDeviceEventDto(e.Id, e.DeviceId, codes.GetValueOrDefault(e.DeviceId, "?"), e.EventType, e.Severity,
+                    e.Message, e.IsSimulated, e.OccurredAt)).ToList();
+            },
+            async svc =>
+            {
+                var alertRows = await MonitoringQueries.AlertsInScope(svc._db, caller)
+                    .Where(a => AlertTypes.Machine.Contains(a.AlertType) && AlertStatuses.Active.Contains(a.Status) && a.SourceType == source)
+                    .Where(a => f.FactoryId == null || a.FactoryId == f.FactoryId)
+                    .OrderByDescending(a => a.LastOccurredAt).Take(20).ToListAsync(ct);
+                alerts = await MonitoringQueries.AlertDtosAsync(svc._db, caller, alertRows, ct);
+            },
+        };
+        if (canProduction)
+            sections.Insert(1, async svc =>
+            {
+                var cal = await svc.CalendarForAsync(caller, f.FactoryId, ct);
+                var day = DateOnly.FromDateTime(cal.Local(now));
+                today = await svc.ProductionAsync(caller, f with { Source = source, From = cal.DayStartUtc(day), To = now, ShiftId = null }, ct);
+            });
+        if (_lanes is null)
+            foreach (var section in sections) await section(this);
+        else
+            // The first section uses the request's own context; the others get a lane each.
+            await Task.WhenAll(sections.Select((section, i) => i == 0 ? section(this)
+                : _lanes.RunAsync(async db => { await section(On(db)); return true; }, ct)));
+
         var monitored = machines.Where(m => m.Monitored).ToList();
         int N(string s) => monitored.Count(m => m.State == s);
         var counts = new MachineCounts(machines.Count, N(MachineStates.Running), N(MachineStates.Stopped), N(MachineStates.Idle), N(MachineStates.Offline),
             N(MachineStates.Error), N(MachineStates.Maintenance), N(MachineStates.Unknown), machines.Count - monitored.Count);
-
-        var canProduction = IotQueries.CanSeeProduction(caller);
-        ProductionReportDto? today = null;
-        if (canProduction)
-        {
-            var cal = await CalendarForAsync(caller, f.FactoryId, ct);
-            var day = DateOnly.FromDateTime(cal.Local(now));
-            today = await ProductionAsync(caller, f with { Source = source, From = cal.DayStartUtc(day), To = now, ShiftId = null }, ct);
-        }
-
-        var machineIds = rows.Select(m => m.Id).ToList();
-        var deviceIds = await _db.Devices.AsNoTracking().Where(d => d.MachineId != null && machineIds.Contains(d.MachineId.Value)).Select(d => d.Id).ToListAsync(ct);
-        var deviceEvents = await _db.DeviceEvents.AsNoTracking().Where(e => deviceIds.Contains(e.DeviceId))
-            .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id).Take(15).ToListAsync(ct);
-        var codes = await _db.Devices.AsNoTracking().Where(d => deviceIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Code, ct);
-        var recent = deviceEvents.Select(e => new RecentDeviceEventDto(e.Id, e.DeviceId, codes.GetValueOrDefault(e.DeviceId, "?"), e.EventType, e.Severity,
-            e.Message, e.IsSimulated, e.OccurredAt)).ToList();
-
-        var alertRows = await MonitoringQueries.AlertsInScope(_db, caller)
-            .Where(a => AlertTypes.Machine.Contains(a.AlertType) && AlertStatuses.Active.Contains(a.Status) && a.SourceType == source)
-            .Where(a => f.FactoryId == null || a.FactoryId == f.FactoryId)
-            .OrderByDescending(a => a.LastOccurredAt).Take(20).ToListAsync(ct);
-        var alerts = await MonitoringQueries.AlertDtosAsync(_db, caller, alertRows, ct);
 
         return new MachineOverviewDto(now, source, counts, machines, today?.TotalPieces ?? 0, today?.ByLine ?? Array.Empty<GroupCount>(),
             today?.ByShift ?? Array.Empty<GroupCount>(), today?.DowntimeSeconds ?? 0, recent, alerts, _bridge.Snapshot(), canProduction,

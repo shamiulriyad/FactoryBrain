@@ -265,13 +265,23 @@ public sealed class OvertimeService : IOvertimeService
         var beyond = await _db.AttendanceSessions.AsNoTracking().Where(s => workerIds.Contains(s.WorkerId) && dates.Contains(s.WorkDate))
             .GroupBy(s => new { s.WorkerId, s.WorkDate }).Select(g => new { g.Key.WorkerId, g.Key.WorkDate, Minutes = g.Sum(s => s.BeyondShiftMinutes) })
             .ToListAsync(ct);
+        // Overtime minutes per worker and day for every week on this page, in one query
+        // (it used to be one query per row for the daily / weekly limit warnings).
+        var weekStarts = rows.Select(r => WeekStart(r.WorkDate)).ToList();
+        var (windowStart, windowEnd) = (weekStarts.Min(), weekStarts.Max().AddDays(7));
+        var dayMinutes = (await _db.OvertimeRequests.AsNoTracking()
+                .Where(x => workerIds.Contains(x.WorkerId) && CountedForLimits.Contains(x.Status) && x.WorkDate >= windowStart && x.WorkDate < windowEnd)
+                .GroupBy(x => new { x.WorkerId, x.WorkDate })
+                .Select(g => new { g.Key.WorkerId, g.Key.WorkDate, Minutes = g.Sum(x => x.ApprovedMinutes ?? x.RequestedMinutes) })
+                .ToListAsync(ct))
+            .ToLookup(x => x.WorkerId, x => (x.WorkDate, x.Minutes));
         var policies = new Dictionary<Guid, AttendancePolicy>();
         var result = new List<OvertimeDto>();
         foreach (var o in rows)
         {
             if (!policies.TryGetValue(o.FactoryId, out var policy)) policies[o.FactoryId] = policy = await _support.PolicyAsync(o.FactoryId, ct);
             var (code, name) = names.GetValueOrDefault(o.WorkerId, ("?", "Unknown worker"));
-            var warnings = await WarningsAsync(o, policy, ct);
+            var warnings = Warnings(o, policy, dayMinutes[o.WorkerId]);
             var suggestion = o.Status == OvertimeStatuses.Completed && o.ApprovedMinutes is { } a && o.ActualMinutes is { } act
                 ? AttendanceCalculator.PayableSuggestion(a, act, policy.OvertimeRoundingMinutes, policy.MinOvertimeMinutes) : (int?)null;
             var mine = o.RequestedByUserId == caller.UserId;
@@ -292,15 +302,22 @@ public sealed class OvertimeService : IOvertimeService
         return result;
     }
 
-    /// <summary>Review aids against the factory's configured limits (not a legal determination).</summary>
-    private async Task<IReadOnlyList<string>> WarningsAsync(OvertimeRequest o, AttendancePolicy policy, CancellationToken ct)
+    /// <summary>Overtime in these statuses counts against the daily and weekly limits.</summary>
+    private static readonly string[] CountedForLimits =
+        { OvertimeStatuses.PendingApproval, OvertimeStatuses.Approved, OvertimeStatuses.InProgress, OvertimeStatuses.Completed };
+
+    /// <summary>The Sunday that starts the week of <paramref name="d"/>.</summary>
+    private static DateOnly WeekStart(DateOnly d) => d.AddDays(-(int)d.DayOfWeek);
+
+    /// <summary>
+    /// Review aids against the factory's configured limits (not a legal determination).
+    /// <paramref name="workerDays"/>: the worker's counted overtime minutes per day, covering this request's week.
+    /// </summary>
+    private static IReadOnlyList<string> Warnings(OvertimeRequest o, AttendancePolicy policy, IEnumerable<(DateOnly WorkDate, int Minutes)> workerDays)
     {
         var warnings = new List<string>();
-        var counted = new[] { OvertimeStatuses.PendingApproval, OvertimeStatuses.Approved, OvertimeStatuses.InProgress, OvertimeStatuses.Completed };
-        var weekStart = o.WorkDate.AddDays(-(int)o.WorkDate.DayOfWeek);
-        var week = await _db.OvertimeRequests.AsNoTracking()
-            .Where(x => x.WorkerId == o.WorkerId && counted.Contains(x.Status) && x.WorkDate >= weekStart && x.WorkDate < weekStart.AddDays(7))
-            .Select(x => new { x.WorkDate, Minutes = x.ApprovedMinutes ?? x.RequestedMinutes }).ToListAsync(ct);
+        var weekStart = WeekStart(o.WorkDate);
+        var week = workerDays.Where(x => x.WorkDate >= weekStart && x.WorkDate < weekStart.AddDays(7)).ToList();
         var day = week.Where(x => x.WorkDate == o.WorkDate).Sum(x => x.Minutes);
         if (day > policy.MaxDailyOvertimeMinutes)
             warnings.Add($"{day} min of overtime on {o.WorkDate:yyyy-MM-dd} exceeds the factory's daily limit of {policy.MaxDailyOvertimeMinutes} min.");

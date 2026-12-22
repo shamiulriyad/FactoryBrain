@@ -27,7 +27,8 @@ public sealed class OperationsViewService : IOperationsViewService
     private static readonly TimeSpan Recent = TimeSpan.FromHours(24);
 
     private readonly BunonBrainDbContext _db;
-    public OperationsViewService(BunonBrainDbContext db) { _db = db; }
+    private readonly ReadLanes? _lanes;
+    public OperationsViewService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
     // ------------------------------------------------------------------
     // Insights
@@ -427,7 +428,6 @@ public sealed class OperationsViewService : IOperationsViewService
             return (list.Count, list.Count(d => d.ConnectionStatus == ConnectionStatuses.Online), list.Count(d => d.ConnectionStatus == ConnectionStatuses.Offline));
         }
 
-        var list = new List<IntegrationStatusDto>();
         IntegrationStatusDto Build(string id, string category, string label, string description, (int Total, int Online, int Offline) dev,
             long records, long recent, long simulated, DateTimeOffset? last, string href, string? note = null)
         {
@@ -435,75 +435,118 @@ public sealed class OperationsViewService : IOperationsViewService
             return new IntegrationStatusDto(id, category, label, description, status, dev.Total, dev.Online, dev.Offline, records, recent, simulated, last, href, note);
         }
 
-        // RFID readers (bundle / worker tags).
+        // Each source's total, recent, simulated and latest figures come from one grouped query (they
+        // used to be four). The sources don't depend on each other: with lanes they run side by side,
+        // each on its own connection; without, one after another. The list keeps this order.
+        var sources = new List<Func<BunonBrainDbContext, Task<IReadOnlyList<IntegrationStatusDto>>>>
         {
-            var q = _db.RfidReadEvents.AsNoTracking().Where(e => e.FactoryId == fid);
-            list.Add(Build("rfid", "sensor", "RFID readers", "Tag reads from RFID readers (worker cards, bundles).", Dev(DeviceCategories.RfidReader),
-                await q.LongCountAsync(ct), await q.LongCountAsync(e => e.ReceivedAt >= since, ct), await q.LongCountAsync(e => e.IsSimulated, ct),
-                await q.MaxAsync(e => (DateTimeOffset?)e.ReceivedAt, ct), "/app/cameras-devices/devices?category=RfidReader"));
-        }
-        // Attendance punches from readers.
-        {
-            var q = _db.AttendanceEvents.AsNoTracking().Where(e => e.FactoryId == fid && e.Source == "Device");
-            var readers = await _db.AttendanceReaders.AsNoTracking().CountAsync(r => r.FactoryId == fid && r.IsActive && !r.IsSimulated, ct);
-            list.Add(Build("attendance", "sensor", "Attendance card readers", "Check-in and check-out punches recorded by card readers.", (readers, 0, 0),
-                await q.LongCountAsync(ct), await q.LongCountAsync(e => e.ReceivedAt >= since, ct), await q.LongCountAsync(e => e.IsSimulated, ct),
-                await q.MaxAsync(e => (DateTimeOffset?)e.ReceivedAt, ct), "/app/attendance", "Reader counts are attendance readers; online state isn't tracked for them."));
-        }
-        // Machine sensors (telemetry).
-        {
-            var q = _db.MachineTelemetry.AsNoTracking().Where(e => e.FactoryId == fid);
-            list.Add(Build("machine_telemetry", "sensor", "Machine sensors", "Run / stop, power, temperature and vibration readings from machine sensors.", Dev(DeviceCategories.MachineSensor),
-                await q.LongCountAsync(ct), await q.LongCountAsync(e => e.ReceivedAt >= since, ct), await q.LongCountAsync(e => e.SourceType != Real, ct),
-                await q.MaxAsync(e => (DateTimeOffset?)e.ReceivedAt, ct), "/app/monitoring/machines"));
-        }
-        // Production counters.
-        {
-            var q = _db.ProductionCounterEvents.AsNoTracking().Where(e => e.FactoryId == fid);
-            list.Add(Build("production_counters", "sensor", "Production counters", "Piece counts sent by counters on the line.", Dev(DeviceCategories.ProductionCounter),
-                await q.LongCountAsync(ct), await q.LongCountAsync(e => e.ReceivedAt >= since, ct), await q.LongCountAsync(e => e.SourceType != Real, ct),
-                await q.MaxAsync(e => (DateTimeOffset?)e.ReceivedAt, ct), "/app/production"));
-        }
-        // Gateways.
-        {
-            var dev = Dev(DeviceCategories.Esp32Gateway, DeviceCategories.IndustrialGateway);
-            list.Add(Build("gateways", "sensor", "IoT gateways", "ESP32 and industrial gateways that forward sensor data.", dev, 0, 0, 0, null,
-                "/app/cameras-devices/devices", dev.Total == 0 ? null : $"{dev.Online} online, {dev.Offline} offline."));
-        }
-        // Cameras and camera AI.
-        {
-            var cams = await _db.Cameras.AsNoTracking().Where(c => c.FactoryId == fid && c.Status != "Inactive").CountAsync(ct);
-            var q = _db.MonitoringEvents.AsNoTracking().Where(e => e.FactoryId == fid);
-            var camDev = Dev(DeviceCategories.Camera);
-            list.Add(Build("cameras", "camera", "Cameras and camera AI", "Camera observations analysed by the vision service or camera AI.", (Math.Max(cams, camDev.Total), camDev.Online, camDev.Offline),
-                await q.LongCountAsync(ct), await q.LongCountAsync(e => e.ReceivedAt >= since, ct), await q.LongCountAsync(e => e.SourceType != Real, ct),
-                await q.MaxAsync(e => (DateTimeOffset?)e.ReceivedAt, ct), "/app/monitoring/cameras"));
-        }
-        // Documents (forms, uploads, imports).
-        {
-            var q = _db.FactoryDocuments.AsNoTracking().Where(d => d.FactoryId == fid);
-            list.Add(Build("documents", "pilot", "Documents and forms", "Factory documents created from forms, uploads and imports.", (0, 0, 0),
-                await q.LongCountAsync(ct), await q.LongCountAsync(d => d.CreatedAt >= since, ct), 0,
-                await q.MaxAsync(d => (DateTimeOffset?)d.CreatedAt, ct), "/app/documents"));
-        }
-        // Production output: manual entry, CSV import, integration.
-        {
-            var factoryLines = await _db.ProductionLines.AsNoTracking().Where(l => l.FactoryId == fid).Select(l => l.Id).ToListAsync(ct);
-            var sinceUtc = since.UtcDateTime;
-            foreach (var (src, id, label, description) in new[]
+            // RFID readers (bundle / worker tags).
+            async db =>
             {
-                (ProductionDataSource.Import, "production_import", "Production CSV import", "Output rows imported from CSV files."),
-                (ProductionDataSource.Integration, "production_integration", "Production integration", "Output pushed by another system through the API."),
-            })
+                var st = await Stats(db.RfidReadEvents.AsNoTracking().Where(e => e.FactoryId == fid)
+                    .GroupBy(_ => 1).Select(g => new SourceStats(g.LongCount(), g.LongCount(e => e.ReceivedAt >= since), g.LongCount(e => e.IsSimulated), g.Max(e => (DateTimeOffset?)e.ReceivedAt))));
+                return new[] { Build("rfid", "sensor", "RFID readers", "Tag reads from RFID readers (worker cards, bundles).", Dev(DeviceCategories.RfidReader),
+                    st.Total, st.Recent, st.Simulated, st.Last, "/app/cameras-devices/devices?category=RfidReader") };
+            },
+            // Attendance punches from readers.
+            async db =>
             {
-                var q = _db.ProductionOutputEvents.AsNoTracking().Where(e => factoryLines.Contains(e.LineId) && e.Source == src);
-                var last = await q.MaxAsync(e => (DateTime?)e.RecordedAt, ct);
-                list.Add(Build(id, "pilot", label, description, (0, 0, 0),
-                    await q.LongCountAsync(ct), await q.LongCountAsync(e => e.RecordedAt >= sinceUtc, ct), 0,
-                    last is null ? null : new DateTimeOffset(DateTime.SpecifyKind(last.Value, DateTimeKind.Utc)), "/app/production"));
-            }
+                var readers = await db.AttendanceReaders.AsNoTracking().CountAsync(r => r.FactoryId == fid && r.IsActive && !r.IsSimulated, ct);
+                var st = await Stats(db.AttendanceEvents.AsNoTracking().Where(e => e.FactoryId == fid && e.Source == "Device")
+                    .GroupBy(_ => 1).Select(g => new SourceStats(g.LongCount(), g.LongCount(e => e.ReceivedAt >= since), g.LongCount(e => e.IsSimulated), g.Max(e => (DateTimeOffset?)e.ReceivedAt))));
+                return new[] { Build("attendance", "sensor", "Attendance card readers", "Check-in and check-out punches recorded by card readers.", (readers, 0, 0),
+                    st.Total, st.Recent, st.Simulated, st.Last, "/app/attendance", "Reader counts are attendance readers; online state isn't tracked for them.") };
+            },
+            // Machine sensors (telemetry).
+            async db =>
+            {
+                var st = await Stats(db.MachineTelemetry.AsNoTracking().Where(e => e.FactoryId == fid)
+                    .GroupBy(_ => 1).Select(g => new SourceStats(g.LongCount(), g.LongCount(e => e.ReceivedAt >= since), g.LongCount(e => e.SourceType != Real), g.Max(e => (DateTimeOffset?)e.ReceivedAt))));
+                return new[] { Build("machine_telemetry", "sensor", "Machine sensors", "Run / stop, power, temperature and vibration readings from machine sensors.", Dev(DeviceCategories.MachineSensor),
+                    st.Total, st.Recent, st.Simulated, st.Last, "/app/monitoring/machines") };
+            },
+            // Production counters.
+            async db =>
+            {
+                var st = await Stats(db.ProductionCounterEvents.AsNoTracking().Where(e => e.FactoryId == fid)
+                    .GroupBy(_ => 1).Select(g => new SourceStats(g.LongCount(), g.LongCount(e => e.ReceivedAt >= since), g.LongCount(e => e.SourceType != Real), g.Max(e => (DateTimeOffset?)e.ReceivedAt))));
+                return new[] { Build("production_counters", "sensor", "Production counters", "Piece counts sent by counters on the line.", Dev(DeviceCategories.ProductionCounter),
+                    st.Total, st.Recent, st.Simulated, st.Last, "/app/production") };
+            },
+            // Gateways (no records of their own).
+            _ =>
+            {
+                var dev = Dev(DeviceCategories.Esp32Gateway, DeviceCategories.IndustrialGateway);
+                return Task.FromResult<IReadOnlyList<IntegrationStatusDto>>(new[] { Build("gateways", "sensor", "IoT gateways", "ESP32 and industrial gateways that forward sensor data.", dev, 0, 0, 0, null,
+                    "/app/cameras-devices/devices", dev.Total == 0 ? null : $"{dev.Online} online, {dev.Offline} offline.") });
+            },
+            // Cameras and camera AI.
+            async db =>
+            {
+                var cams = await db.Cameras.AsNoTracking().Where(c => c.FactoryId == fid && c.Status != "Inactive").CountAsync(ct);
+                var st = await Stats(db.MonitoringEvents.AsNoTracking().Where(e => e.FactoryId == fid)
+                    .GroupBy(_ => 1).Select(g => new SourceStats(g.LongCount(), g.LongCount(e => e.ReceivedAt >= since), g.LongCount(e => e.SourceType != Real), g.Max(e => (DateTimeOffset?)e.ReceivedAt))));
+                var camDev = Dev(DeviceCategories.Camera);
+                return new[] { Build("cameras", "camera", "Cameras and camera AI", "Camera observations analysed by the vision service or camera AI.", (Math.Max(cams, camDev.Total), camDev.Online, camDev.Offline),
+                    st.Total, st.Recent, st.Simulated, st.Last, "/app/monitoring/cameras") };
+            },
+            // Documents (forms, uploads, imports).
+            async db =>
+            {
+                var st = await Stats(db.FactoryDocuments.AsNoTracking().Where(d => d.FactoryId == fid)
+                    .GroupBy(_ => 1).Select(g => new SourceStats(g.LongCount(), g.LongCount(d => d.CreatedAt >= since), 0L, g.Max(d => (DateTimeOffset?)d.CreatedAt))));
+                return new[] { Build("documents", "pilot", "Documents and forms", "Factory documents created from forms, uploads and imports.", (0, 0, 0),
+                    st.Total, st.Recent, 0, st.Last, "/app/documents") };
+            },
+            // Production output: CSV import and integration, both from one query grouped by source.
+            async db =>
+            {
+                var sinceUtc = since.UtcDateTime;
+                var importSrc = ProductionDataSource.Import;
+                var integrationSrc = ProductionDataSource.Integration;
+                var factoryLines = db.ProductionLines.Where(l => l.FactoryId == fid).Select(l => l.Id);
+                var bySource = await db.ProductionOutputEvents.AsNoTracking()
+                    .Where(e => factoryLines.Contains(e.LineId) && (e.Source == importSrc || e.Source == integrationSrc))
+                    .GroupBy(e => e.Source)
+                    .Select(g => new { Source = g.Key, Total = g.LongCount(), Recent = g.LongCount(e => e.RecordedAt >= sinceUtc), Last = g.Max(e => (DateTime?)e.RecordedAt) })
+                    .ToListAsync(ct);
+                var result = new List<IntegrationStatusDto>();
+                foreach (var (src, id, label, description) in new[]
+                {
+                    (importSrc, "production_import", "Production CSV import", "Output rows imported from CSV files."),
+                    (integrationSrc, "production_integration", "Production integration", "Output pushed by another system through the API."),
+                })
+                {
+                    var row = bySource.FirstOrDefault(x => x.Source == src);
+                    var last = row?.Last;
+                    result.Add(Build(id, "pilot", label, description, (0, 0, 0), row?.Total ?? 0, row?.Recent ?? 0, 0,
+                        last is null ? null : new DateTimeOffset(DateTime.SpecifyKind(last.Value, DateTimeKind.Utc)), "/app/production"));
+                }
+                return result;
+            },
+        };
+
+        IReadOnlyList<IntegrationStatusDto>[] parts;
+        if (_lanes is null)
+        {
+            parts = new IReadOnlyList<IntegrationStatusDto>[sources.Count];
+            for (var i = 0; i < sources.Count; i++) parts[i] = await sources[i](_db);
         }
+        else
+        {
+            // The first source uses the request's own context; the others get a lane each.
+            parts = await Task.WhenAll(sources.Select((s, i) => i == 0 ? s(_db) : _lanes.RunAsync(s, ct)));
+        }
+        var list = parts.SelectMany(p => p).ToList();
+
+        async Task<SourceStats> Stats(IQueryable<SourceStats> grouped) => await grouped.FirstOrDefaultAsync(ct) ?? SourceStats.None;
 
         return AccessResult<IntegrationStatusResponse>.Ok(new IntegrationStatusResponse(fid, factory.Value.Code, DateTimeOffset.UtcNow, list));
+    }
+
+    /// <summary>One source's record count, records in the recent window, simulated records and latest time.</summary>
+    private sealed record SourceStats(long Total, long Recent, long Simulated, DateTimeOffset? Last)
+    {
+        public static readonly SourceStats None = new(0, 0, 0, null);
     }
 }

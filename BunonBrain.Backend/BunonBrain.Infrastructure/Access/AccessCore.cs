@@ -28,26 +28,33 @@ public sealed class AccessSnapshotLoader : IAccessSnapshotLoader
 
     public async Task<AccessSnapshot?> LoadAsync(Guid userId, CancellationToken ct)
     {
+        // One round trip: the user with their roles, active factories and lines (this runs on
+        // every sign-in, refresh and /me; four separate queries cost four network round trips).
+        // A line counts only when it belongs to one of the user's active factories.
         var user = await _db.Users.AsNoTracking().Where(u => u.Id == userId)
-            .Select(u => new { u.Id, u.Email, u.FullName, u.SecurityStamp, u.MustChangePassword })
+            .Select(u => new
+            {
+                u.Id, u.Email, u.FullName, u.SecurityStamp, u.MustChangePassword,
+                Roles = _db.UserRoles.Where(r => r.UserId == userId).Select(r => r.RoleId).ToList(),
+                Factories = (from a in _db.UserFactories
+                             join f in _db.Factories on a.FactoryId equals f.Id
+                             where a.UserId == userId && f.IsActive
+                             orderby f.Name
+                             select new FactoryRef(f.Id, f.Code, f.Name)).ToList(),
+                Lines = (from a in _db.UserLines
+                         join l in _db.ProductionLines on a.LineId equals l.Id
+                         where a.UserId == userId && l.FactoryId != null
+                               && _db.UserFactories.Any(uf => uf.UserId == userId && uf.FactoryId == l.FactoryId
+                                                              && _db.Factories.Any(f => f.Id == uf.FactoryId && f.IsActive))
+                         orderby l.Id
+                         select l.Id).ToList(),
+            })
             .FirstOrDefaultAsync(ct);
         if (user is null) return null;
 
-        var roles = (await _db.UserRoles.AsNoTracking().Where(r => r.UserId == userId).Select(r => r.RoleId).ToListAsync(ct))
-            .Where(AccessCatalog.IsRole).OrderByDescending(r => AccessCatalog.Role(r)!.Rank).ToList();
-
-        var factories = await (from a in _db.UserFactories.AsNoTracking()
-                               join f in _db.Factories.AsNoTracking() on a.FactoryId equals f.Id
-                               where a.UserId == userId && f.IsActive
-                               orderby f.Name
-                               select new FactoryRef(f.Id, f.Code, f.Name)).ToListAsync(ct);
-        var factoryIds = factories.Select(f => f.Id).ToList();
-
-        var lines = await (from a in _db.UserLines.AsNoTracking()
-                           join l in _db.ProductionLines.AsNoTracking() on a.LineId equals l.Id
-                           where a.UserId == userId && l.FactoryId != null && factoryIds.Contains(l.FactoryId.Value)
-                           orderby l.Id
-                           select l.Id).ToListAsync(ct);
+        var roles = user.Roles.Where(AccessCatalog.IsRole).OrderByDescending(r => AccessCatalog.Role(r)!.Rank).ToList();
+        var factories = user.Factories;
+        var lines = user.Lines;
 
         IReadOnlyList<string> permissions = AccessCatalog.PermissionsFor(roles);
         if (AccessCatalog.ScopeFor(roles) != RoleScope.Platform && factories.Count == 0)

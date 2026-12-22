@@ -81,6 +81,8 @@ public sealed class AgentRunService : IAgentRunService
     /// </summary>
     public async Task<IReadOnlyList<AgentRosterItem>> RosterAsync(AccessContext caller, Guid? factoryId = null, CancellationToken ct = default)
     {
+        // The RAG service's health is an HTTP call, not a query: ask it while the database answers.
+        var healthTask = _rag.HealthAsync(ct);
         var agents = await _db.Agents.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct);
         var factories = await VisibleFactoriesAsync(caller, factoryId, ct);
         var today = DateTime.UtcNow.Date;
@@ -88,7 +90,7 @@ public sealed class AgentRunService : IAgentRunService
             .GroupBy(i => new { i.FactoryId, i.AgentId })
             .Select(g => new { g.Key.FactoryId, g.Key.AgentId, Total = g.Count(), Today = g.Count(i => i.CreatedAt >= today), Last = g.Max(i => (DateTime?)i.CreatedAt) })
             .ToListAsync(ct);
-        var health = await _rag.HealthAsync(ct);
+        var health = await healthTask;
         var model = ModelLabel();
         var status = Ready(health) ? "ready" : "unavailable";
 
@@ -109,8 +111,9 @@ public sealed class AgentRunService : IAgentRunService
         if (agent is null) return null;
         var factory = await ResolveFactoryAsync(caller, factoryId, ct);
 
+        var healthTask = _rag.HealthAsync(ct); // an HTTP call: asked while the database answers
         var context = await ReadContextAsync(caller, agent, factory.Id, ct);
-        var health = await _rag.HealthAsync(ct);
+        var health = await healthTask;
         var o = _rag.Options;
 
         var runs = OpsScope.Insights(_db, caller).Where(i => i.AgentId == agent.Id && i.FactoryId == factory.Id);

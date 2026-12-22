@@ -231,9 +231,12 @@ public sealed partial class AttendanceService
 
         var sessions = Filter(allowed ? _support.Sessions(caller) : _db.AttendanceSessions.Where(_ => false), (q, f) => q.Where(s => s.FactoryId == f), (q, l) => q.Where(s => s.LineId == l));
         var today = sessions.Where(s => s.WorkDate == day);
-        var present = await today.Where(s => s.CheckInAt != null).Select(s => s.WorkerId).Distinct().CountAsync(ct);
-        var late = await today.Where(s => s.IsLate).Select(s => s.WorkerId).Distinct().CountAsync(ct);
-        var missing = await today.Where(s => s.NeedsReview).CountAsync(ct);
+        // Today's sessions once (one row per session, three flags): present, late, needs-review and
+        // "has a session" all come from these rows instead of four queries.
+        var todayRows = await today.Select(s => new { s.WorkerId, CheckedIn = s.CheckInAt != null, s.IsLate, s.NeedsReview }).ToListAsync(ct);
+        var present = todayRows.Where(s => s.CheckedIn).Select(s => s.WorkerId).Distinct().Count();
+        var late = todayRows.Where(s => s.IsLate).Select(s => s.WorkerId).Distinct().Count();
+        var missing = todayRows.Count(s => s.NeedsReview);
         var checkedIn = await sessions.CountAsync(s => s.Status == SessionStatuses.Open, ct);
         var openIds = sessions.Where(s => s.Status == SessionStatuses.Open).Select(s => s.Id);
         var onBreakRows = await _db.BreakSessions.AsNoTracking().Where(b => b.Status == BreakStatuses.Active && openIds.Contains(b.AttendanceSessionId)).ToListAsync(ct);
@@ -252,7 +255,7 @@ public sealed partial class AttendanceService
         var calendar = await AttendanceCalendarLoader.LoadAsync(_db, rostered.Select(a => a.FactoryId).Distinct().ToList(), day, day, ct);
         var factoryOf = rostered.GroupBy(a => a.WorkerId).ToDictionary(g => g.Key, g => g.First().FactoryId);
         var (scheduled, excused) = calendar.Apply(rostered, a => a.WorkerId, _ => day, w => factoryOf.GetValueOrDefault(w));
-        var withSession = (await today.Select(s => s.WorkerId).Distinct().ToListAsync(ct)).ToHashSet();
+        var withSession = todayRows.Select(s => s.WorkerId).ToHashSet();
         var absent = scheduled.Count(a => !withSession.Contains(a.WorkerId)
                                           && now > AttendanceCalculator.ToUtc(day, a.StartLocal, tz).AddMinutes(a.LateGraceMinutes));
         var onLeave = excused.Where(e => e.Kind == ExcusalKinds.Leave && !withSession.Contains(e.WorkerId)).Select(e => e.WorkerId).Distinct().Count();

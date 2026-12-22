@@ -280,6 +280,10 @@ builder.Services.AddDbContext<BunonBrainDbContext>(opts =>
     }
 });
 
+// Independent read-only parts of a dashboard request (overview, planning monitor)
+// run side by side on their own connections; at most ReadLanes.MaxLanes at once.
+builder.Services.AddSingleton<BunonBrain.Infrastructure.Persistence.ReadLanes>();
+
 // ─── FluentValidation (assembly scan + global action filter) ──────────────
 // Validators live in BunonBrain.Application (AbstractValidator<TDto> for
 // the DTOs that live alongside them), so the scan must run over that

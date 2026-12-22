@@ -58,8 +58,25 @@ internal static class OrderOutputs
 public sealed class PlanningMonitorService : IPlanningMonitorService
 {
     private readonly BunonBrainDbContext _db;
+    private readonly ReadLanes? _lanes;
 
-    public PlanningMonitorService(BunonBrainDbContext db) { _db = db; }
+    public PlanningMonitorService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
+
+    /// <summary>
+    /// Starts a read-only part: in its own lane (own connection) when lanes are
+    /// available, so independent parts run side by side; otherwise it runs now, on
+    /// the request's context, before the next part starts.
+    /// </summary>
+    private async Task<Func<Task<T>>> Part<T>(Func<BunonBrainDbContext, Task<T>> work, CancellationToken ct)
+    {
+        if (_lanes is null)
+        {
+            var done = await work(_db);
+            return () => Task.FromResult(done);
+        }
+        var running = _lanes.RunAsync(work, ct);
+        return () => running;
+    }
 
     public async Task<AccessResult<MonitorDto>> MonitorAsync(AccessContext caller, MonitorQuery q, CancellationToken ct)
     {
@@ -74,6 +91,12 @@ public sealed class PlanningMonitorService : IPlanningMonitorService
         var date = q.Date ?? today;
         if (date > today.AddDays(30) || date < today.AddDays(-365)) return AccessResult<MonitorDto>.Invalid("date_invalid", "Choose a date within the last year or the next 30 days.");
 
+        // The plan in force for the date, and the allocated quantity per order: they don't need the lines.
+        var planPart = await Part(db => db.DailyProductionPlans.AsNoTracking().Include(p => p.Items)
+            .FirstOrDefaultAsync(p => p.FactoryId == factory.Id && p.PlanDate == date && p.Status == PlanStatuses.Published, ct), ct);
+        var allocatedPart = await Part(db => db.ProductionAllocations.AsNoTracking().Where(a => a.FactoryId == factory.Id && a.Status != AllocationStatuses.Cancelled)
+            .GroupBy(a => a.OrderId).Select(g => new { g.Key, N = g.Sum(x => x.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.N, ct), ct);
+
         // Lines in scope: the caller's lines, narrowed by the department / floor / line filters.
         var linesQ = _db.ProductionLines.AsNoTracking().Where(l => l.FactoryId == factory.Id);
         if (caller.IsLineScoped) { var ls = caller.LineIds.ToList(); linesQ = linesQ.Where(l => ls.Contains(l.Id)); }
@@ -85,19 +108,34 @@ public sealed class PlanningMonitorService : IPlanningMonitorService
         var lineIds = lines.Select(l => l.Id).ToHashSet();
         var lineNames = lines.ToDictionary(l => l.Id, l => l.Name);
 
-        // The plan in force for the date.
-        var plan = await _db.DailyProductionPlans.AsNoTracking().Include(p => p.Items).FirstOrDefaultAsync(p => p.FactoryId == factory.Id && p.PlanDate == date && p.Status == PlanStatuses.Published, ct);
+        var plan = await planPart();
         var items = plan?.Items.Where(i => lineIds.Contains(i.LineId)).ToList() ?? new List<DailyPlanItem>();
-        var calc = new PlanProgressCalculator(_db);
-        var evals = await calc.EvaluateAsync(factory.Id, items, clock, source, now, ct);
+        // Every item gets an evaluation, so the plan's orders are the items' orders.
+        var orderIds = items.Select(i => i.OrderId).Distinct().ToList();
 
-        var orderIds = evals.Select(e => e.Item.OrderId).Distinct().ToList();
-        var orders = await _db.ProductionOrders.AsNoTracking().Where(o => o.FactoryId == factory.Id && (o.Status == ProductionOrderStatus.Planned || o.Status == ProductionOrderStatus.InProgress || orderIds.Contains(o.Id))).ToListAsync(ct);
-        var orderOutputs = await OrderOutputs.ForOrdersAsync(_db, factory.Id, orders.Select(o => o.Id).ToList(), clock, source, now, ct);
-        var styleIds = orders.Select(o => o.StyleId).Distinct().ToList();
-        var styles = await _db.ProductionStyles.AsNoTracking().Where(s => styleIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Code, ct);
-        var allocatedBy = await _db.ProductionAllocations.AsNoTracking().Where(a => a.FactoryId == factory.Id && a.Status != AllocationStatuses.Cancelled)
-            .GroupBy(a => a.OrderId).Select(g => new { g.Key, N = g.Sum(x => x.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        // Independent parts, side by side: today's progress, the orders with their output, hourly
+        // counter output, open exceptions and today's allocations.
+        var evalsPart = await Part(db => new PlanProgressCalculator(db).EvaluateAsync(factory.Id, items, clock, source, now, ct), ct);
+        var ordersPart = await Part(async db =>
+        {
+            var list = await db.ProductionOrders.AsNoTracking().Where(o => o.FactoryId == factory.Id && (o.Status == ProductionOrderStatus.Planned || o.Status == ProductionOrderStatus.InProgress || orderIds.Contains(o.Id))).ToListAsync(ct);
+            var outputs = await OrderOutputs.ForOrdersAsync(db, factory.Id, list.Select(o => o.Id).ToList(), clock, source, now, ct);
+            var styleIds = list.Select(o => o.StyleId).Distinct().ToList();
+            var styleCodes = await db.ProductionStyles.AsNoTracking().Where(s => styleIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Code, ct);
+            return (list, outputs, styleCodes);
+        }, ct);
+        var hourlyPart = await Part(db => HourlyAsync(db, factory.Id, date, source, lineIds, clock, now, ct), ct);
+        var exceptionsPart = await Part(db => ExceptionService.QueryAsync(db, caller, factory.Id, source, lineIds, ct), ct);
+        var allocsPart = await Part(async db =>
+        {
+            var allocs = await Allocations(db, caller).Where(a => a.FactoryId == factory.Id && (a.Status == AllocationStatuses.Planned || a.Status == AllocationStatuses.Active)
+                                                                 && a.PlannedStart <= date && a.PlannedEnd >= date && (lineIds.Contains(a.LineId))).OrderBy(a => a.LineId).ToListAsync(ct);
+            return await AllocationService.MapAsync(db, allocs, ct);
+        }, ct);
+
+        var evals = await evalsPart();
+        var (orders, orderOutputs, styles) = await ordersPart();
+        var allocatedBy = await allocatedPart();
 
         var orderRows = orders.Where(o => OrderLifecycle.IsLive(o.Status)).Select(o => OrderRow(o, styles, allocatedBy, orderOutputs, clock, today)).OrderBy(r => r.DaysToDeadline ?? int.MaxValue).ToList();
         var upcoming = orderRows.Where(r => r.DaysToDeadline is { } d && d <= 14).OrderBy(r => r.DaysToDeadline).ToList();
@@ -136,14 +174,10 @@ public sealed class PlanningMonitorService : IPlanningMonitorService
         }).OrderBy(r => clock.Shift(r.ShiftId)?.Start).ToList();
 
         // Hourly verified output at the lines' output counters.
-        var hourly = await HourlyAsync(factory.Id, date, source, lineIds, clock, now, ct);
+        var hourly = await hourlyPart();
+        var exceptions = await exceptionsPart();
+        var allocDtos = await allocsPart();
 
-        var exceptions = await ExceptionService.QueryAsync(_db, caller, factory.Id, source, lineIds, ct);
-        var allocs = await Allocations(_db, caller).Where(a => a.FactoryId == factory.Id && (a.Status == AllocationStatuses.Planned || a.Status == AllocationStatuses.Active)
-                                                              && a.PlannedStart <= date && a.PlannedEnd >= date && (lineIds.Contains(a.LineId))).OrderBy(a => a.LineId).ToListAsync(ct);
-        var allocDtos = await AllocationService.MapAsync(_db, allocs, ct);
-
-        var points = await calc.Actuals.PointsAsync(factory.Id, source, ct);
         var withActual = evals.Where(e => e.Progress.Actual is not null).ToList();
         var targetToday = evals.Sum(e => e.Item.TargetQuantity);
         int? actualToday = withActual.Count == 0 ? null : withActual.Sum(e => e.Progress.Actual!.Value);
@@ -240,15 +274,15 @@ public sealed class PlanningMonitorService : IPlanningMonitorService
         return s.Any(x => x == ItemStates.Ahead) && s.All(x => x is ItemStates.Ahead or ItemStates.Complete) ? ItemStates.Ahead : ItemStates.OnTrack;
     }
 
-    private async Task<IReadOnlyList<MonitorHourPoint>> HourlyAsync(Guid factoryId, DateOnly date, string source, HashSet<string> lineIds, FactoryClock clock, DateTimeOffset now, CancellationToken ct)
+    private static async Task<IReadOnlyList<MonitorHourPoint>> HourlyAsync(BunonBrainDbContext db, Guid factoryId, DateOnly date, string source, HashSet<string> lineIds, FactoryClock clock, DateTimeOffset now, CancellationToken ct)
     {
-        var actuals = new PlanningActuals(_db);
+        var actuals = new PlanningActuals(db);
         var points = await actuals.PointsAsync(factoryId, source, ct);
         var lines = points.Keys.Where(lineIds.Contains).ToList();
         if (lines.Count == 0 || date > clock.Today(now)) return Array.Empty<MonitorHourPoint>();
         var (start, end) = clock.DayWindow(date);
-        var events = await (from e in _db.ProductionCounterEvents.AsNoTracking()
-                            join p in _db.LineOutputPoints.AsNoTracking() on new { e.DeviceId, e.LineId } equals new { p.DeviceId, p.LineId }
+        var events = await (from e in db.ProductionCounterEvents.AsNoTracking()
+                            join p in db.LineOutputPoints.AsNoTracking() on new { e.DeviceId, e.LineId } equals new { p.DeviceId, p.LineId }
                             where p.IsActive && e.FactoryId == factoryId && e.SourceType == source && e.OccurredAt >= start && e.OccurredAt < end && e.Pieces > 0 && lines.Contains(e.LineId)
                             select new { e.OccurredAt, e.Pieces }).ToListAsync(ct);
         var buckets = new SortedDictionary<DateTimeOffset, int>();

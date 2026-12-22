@@ -88,6 +88,10 @@ public sealed class AnalyticsContext
 
     public bool Can(string section) => Sections.Contains(section);
 
+    /// <summary>The same request (caller, filters, period, clock) on another context, for a part run in a <see cref="ReadLanes"/> lane.</summary>
+    internal AnalyticsContext On(BunonBrainDbContext db) =>
+        ReferenceEquals(db, _db) ? this : new AnalyticsContext(db, Caller, Filter, Period, Zone, Source, EventSource, ScopeLabel, Filters, Now);
+
     public static readonly IReadOnlyList<string> EventSources = new[] { "DEVICE", "MANUAL", "SIMULATOR" };
 
     public static async Task<AccessResult<AnalyticsContext>> CreateAsync(BunonBrainDbContext db, AccessContext caller, AnalyticsFilter f, CancellationToken ct)

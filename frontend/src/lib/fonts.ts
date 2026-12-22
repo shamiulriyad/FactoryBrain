@@ -1,4 +1,4 @@
-import { Big_Shoulders, IBM_Plex_Mono, IBM_Plex_Sans, Outfit } from "next/font/google";
+import { Big_Shoulders, IBM_Plex_Mono, IBM_Plex_Sans, Inter_Tight, Outfit } from "next/font/google";
 
 /**
  * BunonBrain typefaces, shared by the marketing homepage and the app
@@ -85,3 +85,16 @@ export const fontVariables = `${displayFont.variable} ${plexSans.variable} ${ple
 
 /** Same, for the signed-in app. */
 export const appFontVariables = `${displayFontApp.variable} ${plexSans.variable} ${plexMono.variable}`;
+
+/**
+ * The /v2 homepage: a light, tight grotesk for its large thin headlines,
+ * with IBM Plex Mono for the small labels.
+ */
+export const v2Font = Inter_Tight({
+  subsets: ["latin"],
+  weight: ["300", "400", "500"],
+  variable: "--font-v2",
+  display: "swap",
+});
+
+export const v2FontVariables = `${v2Font.variable} ${plexMono.variable}`;

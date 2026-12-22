@@ -1078,3 +1078,58 @@
     @keyframes bb-pulse { 0%, 100% { transform: scale(1); opacity: 0.9; } 50% { transform: scale(1.12); opacity: 0.25; } }
   }
 }
+
+/* ----- /v2 homepage (app/v2): black, one lime accent, grayscale footage,
+   thin type and small mono labels with corner marks. ----- */
+@layer components {
+  .v2-root {
+    --v2-lime: 207 220 90;      /* #CFDC5A */
+    --v2-ink: 12 12 12;         /* #0C0C0C */
+    --v2-paper: 236 236 236;    /* #ECECEC */
+    font-family: var(--font-v2), system-ui, sans-serif;
+    background: rgb(var(--v2-ink));
+    color: #F4F4F2;
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+  }
+  .v2-root :focus-visible { outline: 2px solid rgb(var(--v2-lime)); outline-offset: 3px; }
+  .v2-root ::selection { background: rgb(var(--v2-lime)); color: rgb(var(--v2-ink)); }
+  .v2-mono { font-family: var(--font-plex-mono), ui-monospace, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+  .v2-lime { color: rgb(var(--v2-lime)); }
+  .v2-bg-lime { background: rgb(var(--v2-lime)); color: rgb(var(--v2-ink)); }
+  /* The footage: grayscale, a little darker, like the reference. */
+  .v2-gray-shot {
+    filter: grayscale(1) contrast(1.2) brightness(0.45);
+  }
+  .v2-gray { filter: grayscale(1) contrast(1.08) brightness(0.62); }
+  /* Corner marks: four small squares at the corners of a framed element. */
+  .v2-corner { position: absolute; width: 5px; height: 5px; background: rgb(var(--v2-lime)); }
+  /* Fine grid on light sections. */
+  .v2-grid {
+    background-image:
+      linear-gradient(to right, rgb(0 0 0 / 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(0 0 0 / 0.045) 1px, transparent 1px);
+    background-size: 56px 56px;
+  }
+  .v2-outline-text { fill: none; stroke: rgb(255 255 255 / 0.16); stroke-width: 1; }
+  /* The intro: shown once per session, gone on its own even without JS. */
+  html.v2-seen .v2-intro { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .v2-reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1), transform 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+  .v2-reveal[data-shown="true"] { opacity: 1; transform: none; }
+  .v2-intro { animation: v2-intro-out 0.6s ease 1.5s forwards; }
+  @keyframes v2-intro-out { to { opacity: 0; visibility: hidden; } }
+  .v2-scan { animation: v2-scan 2.8s ease-in-out infinite; }
+  @keyframes v2-scan { 0%, 100% { top: 4%; opacity: 0; } 15%, 85% { opacity: 0.9; } 50% { top: 92%; } }
+  .v2-flow { animation: v2-flow 3.2s linear infinite; }
+  @keyframes v2-flow { to { stroke-dashoffset: -64; } }
+  .v2-blink { animation: v2-blink 1.6s steps(2) infinite; }
+  @keyframes v2-progress { from { width: 0; } to { width: 100%; } }
+  @keyframes v2-blink { 50% { opacity: 0.25; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-intro { display: none; }
+}
+

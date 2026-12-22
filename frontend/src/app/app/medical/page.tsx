@@ -5,6 +5,7 @@
 // appointments, follow-ups, activity) only for clinical roles, stock for the
 // pharmacy. The manual emergency card is shown whatever else fails.
 
+import { Columns, dayLabel } from "@/components/charts/kit";
 import Link from "next/link";
 import { Siren } from "lucide-react";
 import { RequirePermission } from "@/components/auth/RequireRole";
@@ -95,7 +96,12 @@ function Dashboard() {
                     </Panel>
                   )}
                   <Panel title="Visits, last 14 days" testId="dash-visits-by-day">
-                    <CountBars rows={d.visitsByDay.map((x) => ({ key: fmtDay(x.day), count: x.count }))} empty="No visits recorded." />
+                    <div className="p-4">
+                      {d.visitsByDay.every((x) => x.count === 0) ? <p className="py-8 text-center text-caption text-fg-tertiary">No visits recorded.</p> : (
+                        <Columns caption="Medical centre visits per day" height={150} testId="dash-visits-chart"
+                          rows={d.visitsByDay.map((x) => ({ key: x.day, label: dayLabel(x.day.slice(0, 10)), value: x.count }))} />
+                      )}
+                    </div>
                   </Panel>
                   {d.stock && (
                     <Panel title="Medicine stock alerts" flush right={<Link className="text-caption hover:underline" href={f(`${MED}/pharmacy?tab=alerts`)}>Medicine store</Link>} testId="dash-stock">

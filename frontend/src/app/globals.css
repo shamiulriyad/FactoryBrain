@@ -1313,3 +1313,6 @@ html.app-mono .eyebrow::before { content: ""; width: 6px; height: 6px; backgroun
 html.app-mono .font-semibold { font-weight: 500; }
 html.app-mono .font-bold { font-weight: 600; }
 html.app-mono .tracking-tight { letter-spacing: -0.01em; }
+
+/* Native date and time pickers follow the dark app (calendar icon and popup). */
+html.dark input[type="date"], html.dark input[type="datetime-local"], html.dark input[type="time"], html.dark input[type="month"] { color-scheme: dark; }

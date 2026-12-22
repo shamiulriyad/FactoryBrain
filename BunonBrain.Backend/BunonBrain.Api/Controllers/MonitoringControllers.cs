@@ -28,13 +28,13 @@ public class MonitoringController : ControllerBase
         _events = events; _alerts = alerts; _room = room;
     }
 
-    /// <summary>GET /api/monitoring/overview?factoryId&amp;departmentId&amp;floorId&amp;lineId&amp;cameraId&amp;eventType&amp;alertStatus&amp;from&amp;to</summary>
+    /// <summary>GET /api/monitoring/overview?factoryId&amp;departmentId&amp;floorId&amp;lineId&amp;cameraId&amp;eventType&amp;alertStatus&amp;from&amp;to&amp;hours (hours: the last N hours, 1–168, when from is not given)</summary>
     [HttpGet("overview")]
     [RequirePermission(Permissions.MonitoringView, Permissions.DevicesView)]
     public async Task<IActionResult> Overview([FromQuery] Guid? factoryId, [FromQuery] Guid? departmentId, [FromQuery] Guid? floorId, [FromQuery] string? lineId,
         [FromQuery] Guid? cameraId, [FromQuery] string? eventType, [FromQuery] string? alertStatus, [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to,
-        CancellationToken ct)
-        => Ok(await _room.OverviewAsync(this.Caller(), new MonitoringOverviewQuery(factoryId, departmentId, floorId, lineId, cameraId, eventType, alertStatus, from, to), ct));
+        [FromQuery] int? hours, CancellationToken ct)
+        => Ok(await _room.OverviewAsync(this.Caller(), new MonitoringOverviewQuery(factoryId, departmentId, floorId, lineId, cameraId, eventType, alertStatus, from, to, hours), ct));
 
     /// <summary>
     /// GET /api/monitoring/activity?kind=generic|garment&amp;factoryId&amp;lineId&amp;cameraId&amp;activity&amp;sourceType&amp;uncertainOnly&amp;from&amp;to&amp;activeSeconds —

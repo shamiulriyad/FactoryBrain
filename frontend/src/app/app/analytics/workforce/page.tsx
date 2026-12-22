@@ -48,11 +48,11 @@ function Workforce() {
             <ScopeLine scope={d.scope} warnings={d.warnings} />
             <KpiGrid kpis={d.kpis} defs={defs} />
             <Panel className="mb-4" title="Different things, kept apart" subtitle="These counts are never added together or turned into a score" icon={<Layers size={15} />} testId="workforce-concepts">
-              <div className="p-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-px bg-[var(--border-subtle)] sm:grid-cols-2 xl:grid-cols-3">
                 {d.concepts.map((c) => (
-                  <div key={c.id} className="rounded border border-border-subtle p-3">
+                  <div key={c.id} className="bg-surface-1 px-5 py-4">
                     <p className="flex items-center justify-between gap-2 text-caption text-fg-secondary">{c.label}<Badge tone={c.kind === "AI_ESTIMATE" ? "accent" : "neutral"}>{KIND_LABEL[c.kind]}</Badge></p>
-                    <p className="text-xl font-semibold tabular-nums">{c.value.toLocaleString("en-US")}</p>
+                    <p className="mt-1 text-[24px] font-light tabular-nums">{c.value.toLocaleString("en-US")}</p>
                     <p className="text-caption text-fg-tertiary">{c.note}</p>
                   </div>
                 ))}

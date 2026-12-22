@@ -36,10 +36,11 @@ export default function AssignmentDashboardPage() {
   );
 }
 
+// A full workstation is the normal state, so it is calm; an empty seat is the one to notice.
 const TILE: Record<Occupancy, string> = {
-  Available: "border-[var(--risk-low-border)] bg-[var(--risk-low-soft)]",
-  Occupied: "border-[var(--info-border)] bg-[var(--info-soft)]",
-  CapacityReached: "border-[var(--risk-medium-border)] bg-[var(--risk-medium-soft)]",
+  Available: "border-dashed border-[var(--risk-medium)] bg-transparent",
+  Occupied: "border-border-subtle bg-surface-2",
+  CapacityReached: "border-border-subtle border-l-2 border-l-[var(--accent)] bg-surface-2",
   Inactive: "border-border-subtle bg-surface-2 opacity-60"
 };
 

@@ -366,13 +366,17 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
         var lastHour = await eventScope.CountAsync(e => e.OccurredAt >= hourAgo, ct);
         var lastDay = await eventScope.CountAsync(e => e.OccurredAt >= dayAgo, ct);
         var ranged = eventScope;
-        var from = q.From?.ToUniversalTime() ?? dayAgo;
+        var from = q.From?.ToUniversalTime() ?? (q.Hours is { } hrs ? now.AddHours(-Math.Clamp(hrs, 1, 168)) : dayAgo);
         ranged = ranged.Where(e => e.OccurredAt >= from);
         if (q.To is { } to) { var u = to.ToUniversalTime(); ranged = ranged.Where(e => e.OccurredAt <= u); }
-        var rangeCounts = await ranged.GroupBy(e => e.SourceType).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+        // One grouped query gives both the range counts and the events-over-time chart (UTC hours; Dhaka is a whole-hour offset).
+        var hourRows = await HourRows(ranged).ToListAsync(ct);
         var recent = await ranged.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).Take(25).ToListAsync(ct);
-        var eventCounts = new EventCounts(lastHour, lastDay, rangeCounts.Sum(r => r.Count),
-            rangeCounts.Where(r => r.Key == MonitoringSourceTypes.Simulated).Sum(r => r.Count), rangeCounts.Where(r => r.Key == MonitoringSourceTypes.Real).Sum(r => r.Count));
+        var eventCounts = new EventCounts(lastHour, lastDay, hourRows.Sum(r => r.Count),
+            hourRows.Where(r => r.SourceType == MonitoringSourceTypes.Simulated).Sum(r => r.Count), hourRows.Where(r => r.SourceType == MonitoringSourceTypes.Real).Sum(r => r.Count));
+        var trend = EventTrend(hourRows.Select(r => new EventHourRow(
+                new DateTimeOffset(r.Year, r.Month, r.Day, r.Hour, 0, 0, TimeSpan.Zero), r.Category, r.SourceType, r.Count)).ToList(),
+            from, q.To?.ToUniversalTime() ?? now);
 
         // Lines and factories.
         var lines = await LineStatusAsync(caller, q, connections.Select(c => (c.Row.Camera, c.Row.CoverageLines, c.Conn.Status)).ToList(), now, ct);
@@ -381,7 +385,52 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
 
         return new MonitoringOverviewDto(now, vision, cameraCounts, deviceCounts, alertCounts, eventCounts,
             await MonitoringQueries.EventDtosAsync(_db, recent, ct), await MonitoringQueries.AlertDtosAsync(_db, caller, alertList, ct),
-            lines, factories, AiStatus);
+            lines, factories, AiStatus, trend);
+    }
+
+    internal sealed record HourRow(int Year, int Month, int Day, int Hour, string Category, string SourceType, int Count);
+
+    /// <summary>Events counted per UTC hour, category and source.</summary>
+    internal static IQueryable<HourRow> HourRows(IQueryable<MonitoringEvent> events) => events
+        .GroupBy(e => new { e.OccurredAt.Year, e.OccurredAt.Month, e.OccurredAt.Day, e.OccurredAt.Hour, e.Category, e.SourceType })
+        .Select(g => new HourRow(g.Key.Year, g.Key.Month, g.Key.Day, g.Key.Hour, g.Key.Category, g.Key.SourceType, g.Count()));
+
+    internal sealed record EventHourRow(DateTimeOffset Hour, string Category, string SourceType, int Count);
+
+    private static readonly TimeSpan Dhaka = TimeSpan.FromHours(6);
+
+    /// <summary>
+    /// Every hour (or, for ranges over 72 h, every Dhaka day) from <paramref name="from"/> to <paramref name="to"/>,
+    /// with the events of each; empty buckets are zeros so the chart shows quiet time as quiet.
+    /// </summary>
+    internal static EventTrendDto EventTrend(IReadOnlyList<EventHourRow> rows, DateTimeOffset from, DateTimeOffset to)
+    {
+        if (to < from) to = from;
+        var byDay = (to - from).TotalHours > 72;
+        DateTimeOffset Floor(DateTimeOffset t)
+        {
+            var u = t.ToUniversalTime();
+            if (!byDay) return new DateTimeOffset(u.Year, u.Month, u.Day, u.Hour, 0, 0, TimeSpan.Zero);
+            var local = u.ToOffset(Dhaka);
+            return new DateTimeOffset(local.Year, local.Month, local.Day, 0, 0, 0, Dhaka).ToUniversalTime();
+        }
+        var step = byDay ? TimeSpan.FromDays(1) : TimeSpan.FromHours(1);
+        var start = Floor(from);
+        var end = Floor(to);
+        // A custom range of many months would make thousands of buckets: keep the newest 400.
+        if ((end - start).Ticks / step.Ticks > 400) start = end - step * 400;
+        var groups = rows.GroupBy(r => Floor(r.Hour)).ToDictionary(g => g.Key, g => g.ToList());
+        var points = new List<EventBucketDto>();
+        for (var t = start; t <= end; t += step)
+        {
+            var g = groups.GetValueOrDefault(t);
+            points.Add(g is null ? new EventBucketDto(t, 0, 0, 0, 0) : new EventBucketDto(t,
+                g.Where(r => r.Category == MonitoringCategories.Vision).Sum(r => r.Count),
+                g.Where(r => r.Category != MonitoringCategories.Vision).Sum(r => r.Count),
+                g.Where(r => r.SourceType == MonitoringSourceTypes.Simulated).Sum(r => r.Count),
+                g.Where(r => r.SourceType == MonitoringSourceTypes.Real).Sum(r => r.Count)));
+        }
+        return new EventTrendDto(byDay ? "DAY" : "HOUR", from, to, points);
     }
 
     private async Task<IReadOnlyList<LineStatusDto>> LineStatusAsync(AccessContext caller, MonitoringOverviewQuery q,

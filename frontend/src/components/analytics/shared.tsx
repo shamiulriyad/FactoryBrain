@@ -7,8 +7,8 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useMemo } from "react";
-import { Info } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Info, SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Callout } from "@/components/ui/Callout";
 import { FilterSelect } from "@/components/ui/Field";
@@ -19,6 +19,7 @@ import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { P, type PagedResult } from "@/lib/access";
 import { cn } from "@/lib/cn";
+import { BLUE, Columns, LIME, RangeToggle, TRACK, TrendLines } from "@/components/charts/kit";
 import { dhaka, dhakaToday, qs } from "@/lib/monitoring";
 import { KIND_LABEL, kpiText, type AnalyticsScope, type Kpi, type MetricDefinition, type TrendPoint } from "@/lib/analytics";
 
@@ -79,68 +80,122 @@ export function useAnalyticsFilters(base: string) {
 
 type Show = { machine?: boolean; shift?: boolean; workstation?: boolean; eventSource?: boolean; family?: boolean };
 
+/** yyyy-mm-dd plus n days. */
+export function addDays(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+const PRESETS = [
+  { value: "today", label: "Today", days: 1 },
+  { value: "7d", label: "7D", days: 7 },
+  { value: "30d", label: "30D", days: 30 },
+  { value: "90d", label: "90D", days: 90 }
+] as const;
+
+/** Which preset the from/to pair means, or null for a custom range. */
+function presetOf(from: string, to: string, today: string): string | null {
+  if (!from && !to) return "today";
+  if (to && to !== today) return null;
+  return PRESETS.find((p) => p.days > 1 && from === addDays(today, -(p.days - 1)))?.value ?? (from === today ? "today" : null);
+}
+
+/**
+ * The period as quick presets (Today · 7D · 30D · 90D), the factory, and a
+ * Filters button for the rest (department, floor, line, workstation, machine,
+ * shift, exact dates, event source, data source). Everything lives in the URL.
+ */
 export function AnalyticsFilterBar({ f, set, factories, show = {} }: {
   f: Filters; set: (v: Record<string, string | null>) => void; factories: { id: string; code: string; name: string }[] | null; show?: Show;
 }) {
   const org = useFactoryOrg(f.factory || null);
-  const ws = useResource<PagedResult<{ id: string; code: string; lineId: string }>>(show.workstation !== false && f.factory ? `/api/workstations?factoryId=${f.factory}&pageSize=200` : null);
-  const machines = useResource<PagedResult<{ id: string; code: string }>>(show.machine && f.factory ? `/api/iot/machines?factoryId=${f.factory}&pageSize=500${f.source === "SIMULATED" ? "&source=SIMULATED" : ""}` : null);
-  const shifts = useResource<{ id: string; name: string }[]>(show.shift && f.factory ? `/api/shifts?factoryId=${f.factory}&includeInactive=false` : null);
   const today = dhakaToday();
+  const extraCount = [f.department, f.floor, f.line, f.workstation, f.machine, f.shift, f.eventSource, f.family, f.source !== "REAL" ? "x" : ""].filter(Boolean).length;
+  const [open, setOpen] = useState(extraCount > 0);
+  const ws = useResource<PagedResult<{ id: string; code: string; lineId: string }>>(open && show.workstation !== false && f.factory ? `/api/workstations?factoryId=${f.factory}&pageSize=200` : null);
+  const machines = useResource<PagedResult<{ id: string; code: string }>>(open && show.machine && f.factory ? `/api/iot/machines?factoryId=${f.factory}&pageSize=500${f.source === "SIMULATED" ? "&source=SIMULATED" : ""}` : null);
+  const shifts = useResource<{ id: string; name: string }[]>(open && show.shift && f.factory ? `/api/shifts?factoryId=${f.factory}&includeInactive=false` : null);
+  const preset = presetOf(f.from, f.to, today);
   return (
-    <div className="mb-4 flex flex-wrap items-end gap-2" data-testid="analytics-filters">
-      {factories && factories.length > 1 && (
-        <FilterSelect label="Factory" value={f.factory} onChange={(v) => set({ factory: v || null, department: null, floor: null, line: null, workstation: null, machine: null, shift: null })}>
-          <option value="">All my factories</option>{factories.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
-        </FilterSelect>
-      )}
-      {f.factory && (
-        <>
-          <FilterSelect label="Department" value={f.department} onChange={(v) => set({ department: v || null })}>
-            <option value="">All</option>{(org.departments.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+    <div className="mb-4" data-testid="analytics-filters">
+      <div className="flex flex-wrap items-center gap-2">
+        <RangeToggle label="Period" testId="analytics-period" value={preset}
+          options={PRESETS.map((p) => ({ value: p.value, label: p.label }))}
+          onChange={(v) => {
+            const p = PRESETS.find((x) => x.value === v)!;
+            set(p.days === 1 ? { from: null, to: null } : { from: addDays(today, -(p.days - 1)), to: today });
+          }} />
+        {!preset && <span className="text-caption text-fg-secondary tabular-nums">{f.from || "…"} – {f.to || today}</span>}
+        {factories && factories.length > 1 && (
+          <FilterSelect label="Factory" value={f.factory} onChange={(v) => set({ factory: v || null, department: null, floor: null, line: null, workstation: null, machine: null, shift: null })}>
+            <option value="">All my factories</option>{factories.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
           </FilterSelect>
-          <FilterSelect label="Floor" value={f.floor} onChange={(v) => set({ floor: v || null })}>
-            <option value="">All</option>{(org.floors.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </FilterSelect>
-          <FilterSelect label="Line" value={f.line} onChange={(v) => set({ line: v || null, workstation: null })} testId="analytics-line">
-            <option value="">All</option>{(org.lines.data ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </FilterSelect>
-          {show.workstation !== false && (
-            <FilterSelect label="Workstation" value={f.workstation} onChange={(v) => set({ workstation: v || null })}>
-              <option value="">All</option>{(ws.data?.items ?? []).filter((w) => !f.line || w.lineId === f.line).map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
+        )}
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} data-testid="analytics-more-filters"
+          className={cn("inline-flex h-7 items-center gap-1.5 border px-2.5 text-caption transition-colors",
+            open || extraCount ? "border-[var(--accent)] text-fg-primary" : "border-border-subtle text-fg-secondary hover:text-fg-primary")}>
+          <SlidersHorizontal size={12} aria-hidden /> Filters{extraCount ? ` (${extraCount})` : ""}
+        </button>
+        {f.source === "SIMULATED" && <span className="text-caption text-[var(--risk-medium)]">Showing simulated data</span>}
+      </div>
+      {open && (
+        <div className="mt-3 flex flex-wrap items-end gap-2 border border-border-subtle bg-surface-1 p-3">
+          {f.factory && (
+            <>
+              <FilterSelect label="Department" value={f.department} onChange={(v) => set({ department: v || null })}>
+                <option value="">All</option>{(org.departments.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </FilterSelect>
+              <FilterSelect label="Floor" value={f.floor} onChange={(v) => set({ floor: v || null })}>
+                <option value="">All</option>{(org.floors.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </FilterSelect>
+              <FilterSelect label="Line" value={f.line} onChange={(v) => set({ line: v || null, workstation: null })} testId="analytics-line">
+                <option value="">All</option>{(org.lines.data ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </FilterSelect>
+              {show.workstation !== false && (
+                <FilterSelect label="Workstation" value={f.workstation} onChange={(v) => set({ workstation: v || null })}>
+                  <option value="">All</option>{(ws.data?.items ?? []).filter((w) => !f.line || w.lineId === f.line).map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
+                </FilterSelect>
+              )}
+              {show.machine && (
+                <FilterSelect label="Machine" value={f.machine} onChange={(v) => set({ machine: v || null })}>
+                  <option value="">All</option>{(machines.data?.items ?? []).map((m) => <option key={m.id} value={m.id}>{m.code}</option>)}
+                </FilterSelect>
+              )}
+              {show.shift && (shifts.data?.length ?? 0) > 0 && (
+                <FilterSelect label="Shift" value={f.shift} onChange={(v) => set({ shift: v || null })}>
+                  <option value="">All</option>{shifts.data!.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </FilterSelect>
+              )}
+            </>
+          )}
+          <label className="flex items-center gap-2 text-caption text-fg-secondary">From
+            <Input type="date" className="h-9 [color-scheme:dark]" value={f.from} max={today} onChange={(e) => set({ from: e.target.value || null })} data-testid="analytics-from" />
+          </label>
+          <label className="flex items-center gap-2 text-caption text-fg-secondary">To
+            <Input type="date" className="h-9 [color-scheme:dark]" value={f.to} max={today} onChange={(e) => set({ to: e.target.value || null })} data-testid="analytics-to" />
+          </label>
+          {show.eventSource !== false && (
+            <FilterSelect label="Event source" value={f.eventSource} onChange={(v) => set({ eventSource: v || null })}>
+              <option value="">Any</option><option value="DEVICE">Devices</option><option value="MANUAL">Manual</option><option value="SIMULATOR">Simulator</option>
             </FilterSelect>
           )}
-          {show.machine && (
-            <FilterSelect label="Machine" value={f.machine} onChange={(v) => set({ machine: v || null })}>
-              <option value="">All</option>{(machines.data?.items ?? []).map((m) => <option key={m.id} value={m.id}>{m.code}</option>)}
+          {show.family && (
+            <FilterSelect label="Activity model" value={f.family} onChange={(v) => set({ family: v || null })}>
+              <option value="">Posture (generic)</option><option value="garment">Garment activity</option>
             </FilterSelect>
           )}
-          {show.shift && (shifts.data?.length ?? 0) > 0 && (
-            <FilterSelect label="Shift" value={f.shift} onChange={(v) => set({ shift: v || null })}>
-              <option value="">All</option>{shifts.data!.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </FilterSelect>
+          <FilterSelect label="Data" value={f.source} onChange={(v) => set({ source: v === "REAL" ? null : v })} testId="analytics-source">
+            <option value="REAL">Real data</option><option value="SIMULATED">Simulated data</option>
+          </FilterSelect>
+          {extraCount > 0 && (
+            <button type="button" className="ml-auto h-9 px-2 text-caption text-fg-secondary hover:text-fg-primary"
+              onClick={() => set({ department: null, floor: null, line: null, workstation: null, machine: null, shift: null, eventSource: null, family: null, source: null })}>
+              Clear filters
+            </button>
           )}
-        </>
+        </div>
       )}
-      <label className="text-caption text-fg-secondary flex flex-col gap-1">From
-        <Input type="date" className="h-9" value={f.from} max={today} onChange={(e) => set({ from: e.target.value || null })} data-testid="analytics-from" />
-      </label>
-      <label className="text-caption text-fg-secondary flex flex-col gap-1">To
-        <Input type="date" className="h-9" value={f.to} max={today} onChange={(e) => set({ to: e.target.value || null })} data-testid="analytics-to" />
-      </label>
-      {show.eventSource !== false && (
-        <FilterSelect label="Event source" value={f.eventSource} onChange={(v) => set({ eventSource: v || null })}>
-          <option value="">Any</option><option value="DEVICE">Devices</option><option value="MANUAL">Manual</option><option value="SIMULATOR">Simulator</option>
-        </FilterSelect>
-      )}
-      {show.family && (
-        <FilterSelect label="Activity model" value={f.family} onChange={(v) => set({ family: v || null })}>
-          <option value="">Posture (generic)</option><option value="garment">Garment activity</option>
-        </FilterSelect>
-      )}
-      <FilterSelect label="Data" value={f.source} onChange={(v) => set({ source: v === "REAL" ? null : v })} testId="analytics-source">
-        <option value="REAL">Real data</option><option value="SIMULATED">Simulated data</option>
-      </FilterSelect>
     </div>
   );
 }
@@ -151,8 +206,8 @@ export function ScopeLine({ scope, warnings }: { scope: AnalyticsScope; warnings
     <div className="mb-4 space-y-2" data-testid="analytics-scope">
       {scope.source === "SIMULATED" && <Callout tone="demo">SIMULATED data from the simulators — not real production, machines or attendance.</Callout>}
       <p className="text-caption text-fg-tertiary">
-        {scope.scope} · {scope.from === scope.to ? scope.from : `${scope.from} – ${scope.to}`} ({scope.timeZone}) · {scope.source === "SIMULATED" ? "simulated" : "real"} data
-        {scope.filters.length > 0 && <> · {scope.filters.map((x) => `${x.name}: ${x.value}`).join(" · ")}</>} · generated {dhaka(scope.generatedAt)}
+        {scope.from === scope.to ? scope.from : `${scope.from} – ${scope.to}`} · {scope.scope}
+        {scope.filters.filter((x) => x.name !== "Factory").map((x) => ` · ${x.name}: ${x.value}`).join("")} · updated {dhaka(scope.generatedAt)}
       </p>
       {(warnings ?? []).length > 0 && (
         <Callout tone="warning" testId="analytics-warnings"><ul className="list-disc pl-4 space-y-0.5">{warnings!.map((w) => <li key={w}>{w}</li>)}</ul></Callout>
@@ -167,55 +222,94 @@ export function useDefinitions(): Record<string, MetricDefinition> {
   return useMemo(() => Object.fromEntries((r.data ?? []).map((d) => [d.id, d])), [r.data]);
 }
 
-export function KpiCard({ k, defs, testId }: { k: Kpi; defs: Record<string, MetricDefinition>; testId?: string }) {
+function definitionText(d: MetricDefinition | undefined): string | undefined {
+  return d ? `${d.formula}\nWindow: ${d.window}\nIncludes: ${d.includes}\nExcludes: ${d.excludes}${d.denominator ? `\nDenominator: ${d.denominator}` : ""}\nMissing data: ${d.missingData}` : undefined;
+}
+
+/** One KPI as a flat cell: label (with its definition on hover), value, and its denominator or note. */
+export function KpiCard({ k, defs, testId, bare }: { k: Kpi; defs: Record<string, MetricDefinition>; testId?: string; bare?: boolean }) {
   const text = kpiText(k);
-  const d = defs[k.metricId];
-  const title = d ? `${d.formula}\nWindow: ${d.window}\nIncludes: ${d.includes}\nExcludes: ${d.excludes}${d.denominator ? `\nDenominator: ${d.denominator}` : ""}\nMissing data: ${d.missingData}` : undefined;
+  const title = definitionText(defs[k.metricId]);
   return (
-    <div className="rounded-[var(--radius-card,12px)] border border-border-subtle bg-surface-1 px-4 py-3 min-w-0" data-testid={testId ?? `kpi-${k.metricId}`}>
+    <div className={cn("min-w-0 px-5 py-4", !bare && "border border-border-subtle bg-surface-1")} data-testid={testId ?? `kpi-${k.metricId}`}>
       <div className="flex items-start justify-between gap-2">
-        <p className="text-caption text-fg-secondary truncate" title={k.label}>{k.label}</p>
-        <span className="inline-flex items-center gap-1 shrink-0">
+        <p className="truncate text-caption text-fg-secondary" title={k.label}>{k.label}</p>
+        <span className="inline-flex shrink-0 items-center gap-1">
           {k.kind === "AI_ESTIMATE" && <Badge tone="accent">AI estimate</Badge>}
-          {title && <span title={title} aria-label={`How ${k.label} is calculated: ${title}`} className="text-fg-tertiary cursor-help"><Info size={13} /></span>}
+          {title && <span title={title} aria-label={`How ${k.label} is calculated: ${title}`} className="cursor-help text-fg-tertiary"><Info size={12} /></span>}
         </span>
       </div>
       {text !== null
-        ? <p className="text-2xl font-semibold tabular-nums">{text}</p>
-        : <p className="text-body text-fg-tertiary py-1">{k.availability === "NOT_PERMITTED" ? "Not available for your role" : "No data"}</p>}
-      <p className="text-caption text-fg-tertiary truncate" title={k.note ?? undefined}>
-        {k.denominator != null && k.numerator != null && k.availability === "OK" ? `${k.numerator} of ${k.denominator} · ` : ""}{k.note ?? KIND_LABEL[k.kind]}
+        ? <p className="mt-1.5 text-[26px] font-light leading-none tabular-nums text-fg-primary">{text}</p>
+        : <p className="mt-1.5 text-body text-fg-tertiary">{k.availability === "NOT_PERMITTED" ? "Not available for your role" : "No data"}</p>}
+      <p className="mt-2 truncate text-caption text-fg-tertiary" title={k.note ?? undefined}>
+        {k.denominator != null && k.numerator != null && k.availability === "OK" ? `${k.numerator.toLocaleString("en-US")} of ${k.denominator.toLocaleString("en-US")} · ` : ""}{k.note ?? KIND_LABEL[k.kind]}
       </p>
     </div>
   );
 }
 
-export function KpiGrid({ kpis, defs, className }: { kpis: Kpi[]; defs: Record<string, MetricDefinition>; className?: string }) {
-  return <section className={cn("grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 mb-4", className)}>{kpis.map((k) => <KpiCard key={k.metricId} k={k} defs={defs} />)}</section>;
+/**
+ * KPIs as one strip of flat cells. KPIs without data are not drawn as empty
+ * tiles: they are named in one line under the strip (with why, on hover).
+ */
+export function KpiGrid({ kpis, defs, className, cols = 4 }: { kpis: Kpi[]; defs: Record<string, MetricDefinition>; className?: string; cols?: 2 | 3 | 4 }) {
+  const withData = kpis.filter((k) => kpiText(k) !== null);
+  const without = kpis.filter((k) => kpiText(k) === null);
+  return (
+    <section className={cn("mb-4", className)}>
+      {withData.length > 0 && (
+        <div className={cn("grid grid-cols-2 gap-px border border-border-subtle bg-[var(--border-subtle)]",
+          cols === 2 ? "md:grid-cols-2" : cols === 3 ? "md:grid-cols-3" : "md:grid-cols-4")}>
+          {withData.map((k) => <div key={k.metricId} className="bg-surface-1"><KpiCard k={k} defs={defs} bare /></div>)}
+          {Array.from({ length: (cols - (withData.length % cols)) % cols }).map((_, i) => <div key={`pad${i}`} className="hidden bg-surface-1 md:block" aria-hidden />)}
+        </div>
+      )}
+      {without.length > 0 && <NoDataLine kpis={without} className={withData.length ? "mt-2" : ""} />}
+    </section>
+  );
 }
 
-/** Horizontal bars; clicking a row drills down (e.g. filters to that line). */
+/** "No data yet: A, B, C" for KPIs without data, each with its reason on hover. */
+export function NoDataLine({ kpis, className }: { kpis: Kpi[]; className?: string }) {
+  return (
+    <p className={cn("text-caption text-fg-tertiary", className)} data-testid="kpi-no-data">
+      <span className="text-fg-secondary">No data yet:</span>{" "}
+      {kpis.map((k, i) => (
+        <span key={k.metricId} data-testid={`kpi-${k.metricId}`} title={k.note ?? undefined}>
+          {k.label}{k.availability === "NOT_PERMITTED" ? " (not for your role)" : ""}{i < kpis.length - 1 ? " · " : ""}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** Horizontal bars, square and thin; clicking a row drills down (e.g. filters to that line). */
 export function BarList<T>({ rows, value, label, extra, onSelect, empty = "No data in this range.", testId }: {
   rows: T[]; value: (r: T) => number; label: (r: T) => string; extra?: (r: T) => string | null; onSelect?: (r: T) => void; empty?: string; testId?: string;
 }) {
   const max = Math.max(1, ...rows.map((r) => Math.abs(value(r))));
-  if (rows.length === 0) return <p className="text-caption text-fg-tertiary">{empty}</p>;
+  if (rows.length === 0) return <p className="py-6 text-center text-caption text-fg-tertiary">{empty}</p>;
   return (
-    <ul className="space-y-1.5" data-testid={testId}>
+    <ul className="space-y-3" data-testid={testId}>
       {rows.map((r, i) => {
         const v = value(r);
         const body = (
           <>
-            <span className="truncate text-left" title={label(r)}>{label(r)}</span>
-            <span className="h-2 rounded-full bg-surface-2 overflow-hidden"><span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${(Math.abs(v) / max) * 100}%` }} /></span>
-            <span className="tabular-nums font-medium text-right">{v.toLocaleString("en-US")}{extra?.(r) ? <span className="text-fg-tertiary font-normal"> · {extra(r)}</span> : null}</span>
+            <span className="flex items-baseline justify-between gap-3 text-caption">
+              <span className="truncate text-left text-fg-primary" title={label(r)}>{label(r)}</span>
+              <span className="shrink-0 tabular-nums text-fg-primary">{v.toLocaleString("en-US")}{extra?.(r) ? <span className="text-fg-tertiary"> · {extra(r)}</span> : null}</span>
+            </span>
+            <span className="mt-1.5 block h-2" style={{ background: TRACK }}>
+              <span className="block h-full" style={{ width: `${(Math.abs(v) / max) * 100}%`, background: LIME }} />
+            </span>
           </>
         );
         return (
           <li key={i}>
             {onSelect
-              ? <button type="button" onClick={() => onSelect(r)} className="w-full grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2 text-caption hover:bg-surface-2 rounded px-1" title="Drill down">{body}</button>
-              : <div className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2 text-caption px-1">{body}</div>}
+              ? <button type="button" onClick={() => onSelect(r)} className="block w-full px-1 py-0.5 hover:bg-surface-2" title="Drill down">{body}</button>
+              : <div className="px-1">{body}</div>}
           </li>
         );
       })}
@@ -223,22 +317,19 @@ export function BarList<T>({ rows, value, label, extra, onSelect, empty = "No da
   );
 }
 
-/** Columns over time, with an optional planned marker per point. */
+/** Output over time: columns for short series, lines (with the plan as a second line when there is one) for longer ones. */
 export function TrendChart({ points, unit = "", testId }: { points: TrendPoint[]; unit?: string; testId?: string }) {
-  const max = Math.max(1, ...points.map((p) => Math.max(p.value, p.planned ?? 0)));
-  if (points.length === 0 || points.every((p) => p.value === 0 && !p.planned)) return <p className="text-caption text-fg-tertiary">No data in this range.</p>;
+  if (points.length === 0 || points.every((p) => p.value === 0 && !p.planned)) return <p className="py-8 text-center text-caption text-fg-tertiary">No data in this range.</p>;
+  const hasPlan = points.some((p) => p.planned != null && p.planned > 0);
+  if (points.length <= 2)
+    return <Columns caption="Output per period" unit={unit} testId={testId} rows={points.map((p) => ({ key: p.key, label: p.label, value: p.value }))}
+      limit={points.length === 1 && hasPlan ? { value: points[0].planned!, label: `Plan ${points[0].planned!.toLocaleString("en-US")}${unit}` } : null} />;
+  if (!hasPlan && points.length <= 16)
+    return <Columns caption="Output per period" unit={unit} testId={testId} rows={points.map((p) => ({ key: p.key, label: p.label, value: p.value }))} />;
   return (
-    <div className="flex items-end gap-1 h-40 overflow-x-auto" data-testid={testId} role="img" aria-label={points.map((p) => `${p.label}: ${p.value}${unit}`).join(", ")}>
-      {points.map((p) => (
-        <div key={p.key} className="relative flex flex-col items-center justify-end h-full min-w-[24px] flex-1"
-          title={`${p.label}: ${p.value.toLocaleString("en-US")}${unit}${p.planned != null ? ` · planned ${p.planned.toLocaleString("en-US")}` : ""}`}>
-          <span className="text-[10px] tabular-nums text-fg-tertiary">{p.value || ""}</span>
-          <span className="w-full rounded-t bg-[var(--accent)]" style={{ height: `${(p.value / max) * 78}%`, minHeight: p.value ? 2 : 0 }} />
-          {p.planned != null && p.planned > 0 && <span className="absolute left-0 right-0 border-t-2 border-dashed border-[var(--risk-medium)]" style={{ bottom: `calc(${(p.planned / max) * 78}% + 14px)` }} />}
-          <span className="text-[10px] text-fg-tertiary mt-0.5 whitespace-nowrap">{p.label}</span>
-        </div>
-      ))}
-    </div>
+    <TrendLines caption="Output over time" unit={unit} testId={testId}
+      series={hasPlan ? [{ key: "v", label: "Counted", color: LIME }, { key: "p", label: "Planned", color: BLUE }] : [{ key: "v", label: "Counted", color: LIME }]}
+      points={points.map((p) => ({ key: p.key, label: p.label, tick: p.label, values: { v: p.value, p: p.planned ?? null } }))} />
   );
 }
 
@@ -247,8 +338,8 @@ export function DataTable({ columns, rows, empty = "No data.", testId }: { colum
   return (
     <div className="overflow-x-auto" data-testid={testId}>
       <table className="w-full text-caption">
-        <thead><tr className="text-left text-fg-tertiary">{columns.map((c) => <th key={c} className="px-3 py-2 font-medium whitespace-nowrap">{c}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i} className="border-t border-border-subtle align-top">{r.map((c, j) => <td key={j} className="px-3 py-1.5 tabular-nums">{c ?? "—"}</td>)}</tr>)}</tbody>
+        <thead><tr className="text-left text-fg-tertiary">{columns.map((c) => <th key={c} className="whitespace-nowrap px-4 py-2.5 font-normal">{c}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i} className="border-t border-border-subtle align-top hover:bg-surface-2">{r.map((c, j) => <td key={j} className={cn("px-4 py-2 tabular-nums text-fg-primary", j === 0 && "whitespace-nowrap")}>{c ?? "—"}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );

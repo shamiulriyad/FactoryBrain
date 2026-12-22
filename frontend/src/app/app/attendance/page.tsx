@@ -26,6 +26,9 @@ import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format";
 import { P, type PagedResult } from "@/lib/access";
 import { SIMULATED_NOTE, type AttendanceSession, type AttendanceStatistics } from "@/lib/attendance";
+import { AttendanceTrendCard } from "@/components/analytics/trends";
+import { addDays } from "@/components/analytics/shared";
+import { dhakaToday } from "@/lib/monitoring";
 
 export default function AttendanceDashboardPage() {
   return (
@@ -117,23 +120,39 @@ function Dashboard() {
 
       {err && <ErrorState className="mt-4" title="Couldn't load attendance figures" body={err} retryLabel="Try again" onRetry={() => void stats.reload()} />}
 
-      <div className="mt-4 grid gap-3 grid-cols-2 md:grid-cols-4 xl:grid-cols-6" data-testid="attendance-stats">
+      <div className="mt-4 grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6" data-testid="attendance-stats">
         <StatCard label="Scheduled" value={s?.scheduledWorkers ?? "—"} hint="Workers with a shift that day" icon={<Users size={14} />} loading={stats.loading} testId="stat-scheduled" />
         <StatCard label="Present" value={s?.present ?? "—"} tone="good" icon={<UserCheck size={14} />} loading={stats.loading} href="/app/attendance/records" testId="stat-present" />
         <StatCard label="Absent" value={s?.absent ?? "—"} hint="Scheduled, no attendance, not on leave" tone={s && s.absent > 0 ? "warn" : "neutral"} icon={<UserX size={14} />} loading={stats.loading} testId="stat-absent" />
         <StatCard label="On leave" value={s?.onLeave ?? "—"} hint="Approved leave records" icon={<CalendarOff size={14} />} loading={stats.loading} href="/app/documents/list?type=hr.leave&status=APPROVED" testId="stat-on-leave" />
         <StatCard label="Late" value={s?.late ?? "—"} tone={s && s.late > 0 ? "warn" : "neutral"} icon={<Clock size={14} />} loading={stats.loading} href={`/app/attendance/records?late=true${day ? `&from=${day}&to=${day}` : ""}`} testId="stat-late" />
         <StatCard label="Checked in now" value={s?.checkedIn ?? "—"} icon={<LogIn size={14} />} loading={stats.loading} testId="stat-checked-in" />
-        <StatCard label="Missing punches" value={s?.missingPunches ?? "—"} hint="Flagged for review" tone={s && s.missingPunches > 0 ? "bad" : "neutral"} icon={<AlertTriangle size={14} />} loading={stats.loading} href="/app/attendance/records?needsReview=true" testId="stat-missing" />
-        <StatCard label="On break" value={s?.onBreak ?? "—"} icon={<Coffee size={14} />} loading={stats.loading} href="/app/attendance/breaks?active=true" testId="stat-on-break" />
-        <StatCard label="Overdue breaks" value={s?.overdueBreaks ?? "—"} tone={s && s.overdueBreaks > 0 ? "bad" : "neutral"} icon={<Timer size={14} />} loading={stats.loading} href="/app/attendance/breaks?overdue=true" testId="stat-overdue" />
-        <StatCard label="OT awaiting approval" value={s?.pendingOvertimeApprovals ?? "—"} tone={s && s.pendingOvertimeApprovals > 0 ? "warn" : "neutral"} loading={stats.loading} href="/app/attendance/overtime/approvals" testId="stat-ot-pending" />
-        <StatCard label="OT completed" value={s?.completedOvertime ?? "—"} hint="That day" loading={stats.loading} href="/app/attendance/overtime" testId="stat-ot-completed" />
-        <StatCard label="Corrections pending" value={s?.pendingCorrections ?? "—"} tone={s && s.pendingCorrections > 0 ? "warn" : "neutral"} loading={stats.loading} href="/app/attendance/corrections" testId="stat-corrections" />
-        <StatCard label="Events by source" value={s ? s.deviceEvents + s.manualEvents + s.simulatedEvents : "—"}
-          hint={s ? `${s.deviceEvents} reader · ${s.manualEvents} manual · ${s.simulatedEvents} simulated` : undefined}
-          icon={<FlaskConical size={14} />} loading={stats.loading} testId="stat-sources" />
       </div>
+
+      {/* Follow-ups: small counts that lead to the list behind them. */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 border border-border-subtle bg-surface-1 px-5 py-3 text-caption" data-testid="attendance-followups">
+        {[
+          { label: "Missing punches", n: s?.missingPunches, href: "/app/attendance/records?needsReview=true", testId: "stat-missing", bad: true },
+          { label: "On break", n: s?.onBreak, href: "/app/attendance/breaks?active=true", testId: "stat-on-break" },
+          { label: "Overdue breaks", n: s?.overdueBreaks, href: "/app/attendance/breaks?overdue=true", testId: "stat-overdue", bad: true },
+          { label: "OT awaiting approval", n: s?.pendingOvertimeApprovals, href: "/app/attendance/overtime/approvals", testId: "stat-ot-pending", bad: true },
+          { label: "OT completed", n: s?.completedOvertime, href: "/app/attendance/overtime", testId: "stat-ot-completed" },
+          { label: "Corrections pending", n: s?.pendingCorrections, href: "/app/attendance/corrections", testId: "stat-corrections", bad: true }
+        ].map((x) => (
+          <Link key={x.testId} href={x.href} data-testid={x.testId} className="inline-flex items-center gap-1.5 text-fg-secondary hover:text-fg-primary">
+            {x.bad && (x.n ?? 0) > 0 && <span className="h-1.5 w-1.5 rounded-full bg-[var(--risk-medium)]" aria-hidden />}
+            {x.label} <span className="tabular-nums text-fg-primary">{x.n ?? "—"}</span>
+          </Link>
+        ))}
+        {s && (
+          <span className="ml-auto text-fg-tertiary" data-testid="stat-sources">
+            {(s.deviceEvents + s.manualEvents + s.simulatedEvents).toLocaleString("en-US")} punches: {s.deviceEvents} reader · {s.manualEvents} manual · {s.simulatedEvents} simulated
+          </span>
+        )}
+      </div>
+
+      <AttendanceTrendCard className="mt-4" days="last 14 days"
+        path={`/api/analytics/workforce?${new URLSearchParams({ ...Object.fromEntries(scope), from: addDays(dhakaToday(), -13), to: dhakaToday() })}`} />
 
       {s?.holiday && <Callout className="mt-4" tone="info" title={`Holiday: ${s.holiday}`}>Nobody is expected on a holiday, so nobody is counted absent. Anyone who works is still counted present.</Callout>}
       {s && s.simulatedEvents > 0 && <Callout className="mt-4" tone="warning" title="Simulated events in this view">{SIMULATED_NOTE}</Callout>}

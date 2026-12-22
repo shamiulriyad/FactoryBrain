@@ -142,7 +142,8 @@ export function Legend({ items }: { items: { label: string; swatch: string }[] }
 function niceTicks(max: number): number[] {
   const raw = max / 3;
   const pow = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw) ?? raw;
+  // Counts are whole numbers: never a step below 1 (it would repeat a rounded tick).
+  const step = Math.max(1, [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw) ?? raw);
   const out: number[] = [];
   for (let t = 0; t <= max + step * 0.001 || out.length < 2; t += step) out.push(Math.round(t));
   if (out[out.length - 1] < max) out.push(Math.round(out[out.length - 1] + step));

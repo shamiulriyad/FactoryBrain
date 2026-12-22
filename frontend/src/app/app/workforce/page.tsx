@@ -22,12 +22,14 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState, SkeletonRows } from "@/components/ui/Status";
 import { useMyFactories } from "@/components/workers/shared";
 import { SessionTable } from "@/components/attendance/shared";
-import { DataTable, KpiGrid, pct, useDefinitions } from "@/components/analytics/shared";
+import { DataTable, KpiGrid, addDays, pct, useDefinitions } from "@/components/analytics/shared";
+import { AttendanceTrendCard } from "@/components/analytics/trends";
 import { useResource } from "@/lib/useResource";
 import { errorMessage } from "@/lib/api";
 import { useAuthStore, can } from "@/lib/auth";
 import { P, type PagedResult } from "@/lib/access";
 import { formatDate } from "@/lib/format";
+import { dhakaToday } from "@/lib/monitoring";
 import { cn } from "@/lib/cn";
 import { STATUS_TONE, WORKER_STATUSES, type Worker, type WorkerStatistics } from "@/lib/workers";
 import { OVERTIME_STATUS_LABEL, OVERTIME_STATUS_TONE, hours, type AttendanceSession, type AttendanceStatistics, type Overtime } from "@/lib/attendance";
@@ -141,6 +143,10 @@ function OverviewTab({ factoryParam, go }: { factoryParam: string; go: (v: Recor
         )}
       </div>
       {a?.holiday && <p className="mt-3 text-caption text-fg-tertiary">Today is a holiday ({a.holiday}): nobody is counted absent.</p>}
+      {seeAttendance && (
+        <AttendanceTrendCard className="mt-4" days="last 14 days"
+          path={withFactory("/api/analytics/workforce", factoryParam, { from: addDays(dhakaToday(), -13), to: dhakaToday() })} />
+      )}
 
       {seeWorkers && w && w.total === 0 && (
         <EmptyState className="mt-6" icon={<Users size={18} />} title="No workers yet" body="Register workers (one by one or by import) under Workers; the figures here fill in from those records." />

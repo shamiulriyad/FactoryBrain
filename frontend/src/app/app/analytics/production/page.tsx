@@ -27,6 +27,7 @@ function Production() {
   const defs = useDefinitions();
   const r = useResource<ProductionAnalytics>(`/api/analytics/production${query()}`, { pollMs: 60_000 });
   const d = r.data;
+  const hasCounts = !!d && [d.byLine, d.byShift, d.byMachine, d.byWorkstation, d.byDepartment, d.byFloor].some((g) => g.some((x) => x.pieces > 0));
   const extra = (g: AnalyticsGroup) => [g.sharePct != null ? `${g.sharePct} %` : null, g.piecesPerHour != null ? `${g.piecesPerHour}/h` : null].filter(Boolean).join(" · ") || null;
   return (
     <div className="page" data-testid="analytics-production">
@@ -40,6 +41,18 @@ function Production() {
           <>
             <ScopeLine scope={d.scope} warnings={d.warnings} />
             <KpiGrid kpis={d.kpis} defs={defs} />
+            {!hasCounts ? (
+              <div className="mb-4 grid gap-4 lg:grid-cols-2">
+                <Panel title="Daily output" subtitle="Counted pieces per production day against the plan" icon={<Activity size={15} />}>
+                  <div className="p-4"><TrendChart points={d.daily} testId="production-trend" /></div>
+                </Panel>
+                <div className="border border-dashed border-border-subtle p-6 text-caption text-fg-secondary" data-testid="production-no-counts">
+                  <p className="text-[14px] text-fg-primary">No counted output in this period</p>
+                  <p className="mt-1">Line, shift, machine, workstation, department and floor comparisons appear here once production counters report pieces.
+                    Output entered by people is shown under Planning &amp; targets.</p>
+                </div>
+              </div>
+            ) : (
             <div className="grid gap-4 lg:grid-cols-2 mb-4">
               <Panel title={d.hourly.length > 0 ? "Hourly output" : "Daily output"} subtitle={d.hourly.length > 0 ? "Pieces per hour (factory time)" : "Pieces per production day; dashed = planned"} icon={<Activity size={15} />}>
                 <div className="p-4"><TrendChart points={d.hourly.length > 0 ? d.hourly : d.daily} testId="production-trend" /></div>
@@ -65,6 +78,7 @@ function Production() {
               </Panel>
               {d.byFactory.length > 1 && <Panel title="Factories"><div className="p-4"><BarList rows={d.byFactory} value={(g) => g.pieces} label={(g) => g.label} onSelect={(g) => set({ factory: g.key })} /></div></Panel>}
             </div>
+            )}
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title="Planned vs actual" subtitle="Only where an active production plan exists" testId="production-plan">
                 <DataTable columns={["Line", "Planned", "Counted", "Achievement", "Plans"]} empty="No active production plan covers these lines and dates."

@@ -10,6 +10,7 @@ const config: Config = {
         canvas: "var(--bg-canvas)",
         sidebar: "var(--bg-sidebar)",
         surface: "var(--bg-surface)",
+        "surface-1": "var(--bg-surface)",
         "surface-2": "var(--bg-surface-2)",
         "surface-3": "var(--bg-surface-3)",
         info: "var(--info)",

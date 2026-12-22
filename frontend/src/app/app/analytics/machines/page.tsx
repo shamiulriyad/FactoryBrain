@@ -30,6 +30,7 @@ function Machines() {
   const defs = useDefinitions();
   const r = useResource<MachineAnalytics>(`/api/analytics/machines${query()}`, { pollMs: 60_000 });
   const d = r.data;
+  const noSensors = !!d && d.machines.length > 0 && d.machines.every((m) => !m.monitored);
   return (
     <div className="page" data-testid="analytics-machines">
       <PageHeader eyebrow="Factory analytics" title="Machine performance"
@@ -42,6 +43,16 @@ function Machines() {
           <>
             <ScopeLine scope={d.scope} warnings={d.warnings} />
             <KpiGrid kpis={d.kpis} defs={defs} />
+            {noSensors ? (
+              <div className="mb-4 border border-dashed border-border-subtle p-6 text-caption text-fg-secondary" data-testid="machines-no-sensors">
+                <p className="text-[14px] text-fg-primary">{d.machines.length} machine{d.machines.length === 1 ? " is" : "s are"} set up; none sends sensor data yet</p>
+                <p className="mt-1">Running time, downtime and uptime per day, line and machine appear here once machine sensors report. Connect them under Integrations or Device health.</p>
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-fg-secondary">Machines per line</summary>
+                  <ul className="mt-2 space-y-1">{d.lines.map((l) => <li key={l.lineId}>{l.lineName}: {l.machines} machine{l.machines === 1 ? "" : "s"}, {l.monitored} with a sensor</li>)}</ul>
+                </details>
+              </div>
+            ) : (<>
             <div className="grid gap-4 lg:grid-cols-2 mb-4">
               <Panel title="Daily running time" subtitle="Hours running per day (all monitored machines)" icon={<Activity size={15} />}>
                 <div className="p-4"><TrendChart points={d.daily.map((x) => ({ key: x.date, label: x.date.slice(5), start: x.date, value: Math.round(x.runningHours * 10) / 10 }))} unit=" h" /></div>
@@ -67,6 +78,7 @@ function Machines() {
               <DataTable columns={["Date", "Running", "Idle", "Downtime", "Data gap", "Uptime", "Errors"]}
                 rows={d.daily.map((x) => [x.date, hrs(x.runningHours), hrs(x.idleHours), hrs(x.downtimeHours), hrs(x.gapHours), pct(x.uptimePct), x.errors])} />
             </Panel>
+            </>)}
           </>
         )}
     </div>

@@ -195,7 +195,7 @@ public sealed record DismissAlertRequest(string Reason, int? ExpectedVersion = n
 
 public sealed record MonitoringOverviewQuery(
     Guid? FactoryId = null, Guid? DepartmentId = null, Guid? FloorId = null, string? LineId = null, Guid? CameraId = null,
-    string? EventType = null, string? AlertStatus = null, DateTimeOffset? From = null, DateTimeOffset? To = null);
+    string? EventType = null, string? AlertStatus = null, DateTimeOffset? From = null, DateTimeOffset? To = null, int? Hours = null);
 
 public sealed record CameraCounts(int Total, int Online, int Offline, int Unknown, int NotActive, int SimulatedHealth);
 public sealed record DeviceCounts(int Total, int Online, int Offline, int Unknown, int Maintenance, int Disabled, int Simulated, int Real);
@@ -221,7 +221,14 @@ public sealed record MonitoringOverviewDto(
     IReadOnlyList<MonitoringAlertDto> ActiveAlerts,
     IReadOnlyList<LineStatusDto> Lines,
     IReadOnlyList<FactoryStatusDto> Factories,
-    string AiStatus);
+    string AiStatus,
+    EventTrendDto? EventsOverTime = null);
+
+/// <summary>Events of one time bucket (an hour, or a Dhaka day for ranges over 72 h), split by category and by source.</summary>
+public sealed record EventBucketDto(DateTimeOffset Start, int Vision, int System, int Simulated, int Real);
+
+/// <summary>Events over the overview's range: <c>Bucket</c> is HOUR or DAY; every bucket of the range is listed, empty ones with zeros.</summary>
+public sealed record EventTrendDto(string Bucket, DateTimeOffset From, DateTimeOffset To, IReadOnlyList<EventBucketDto> Points);
 
 // ─── Activity (predicted posture / movement of temporary tracks) ─────────
 

@@ -155,7 +155,11 @@ export type MonitoringOverview = {
   lines: LineStatus[];
   factories: FactoryStatus[];
   aiStatus: string;
+  eventsOverTime?: EventTrend | null;
 };
+
+export type EventBucket = { start: string; vision: number; system: number; simulated: number; real: number };
+export type EventTrend = { bucket: "HOUR" | "DAY"; from: string; to: string; points: EventBucket[] };
 
 export type CameraFeed = {
   sourceType: string;

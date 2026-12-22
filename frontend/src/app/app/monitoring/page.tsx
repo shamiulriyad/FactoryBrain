@@ -10,7 +10,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Cctv, Cpu, Activity, ArrowRight, Factory as FactoryIcon, Filter, Fingerprint, PersonStanding, X } from "lucide-react";
+import { Bell, Cctv, Cpu, Activity, ArrowRight, Factory as FactoryIcon, Filter, FlaskConical, Fingerprint, PersonStanding, X } from "lucide-react";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -22,7 +22,7 @@ import { ErrorState, SkeletonRows } from "@/components/ui/Status";
 import { useFactoryOrg, useMyFactories } from "@/components/workers/shared";
 import { useQueryState } from "@/components/attendance/shared";
 import { AlertRow, EventList, LiveIndicator, MonitoringTabs, SeverityBadge, mergeEvents } from "@/components/monitoring/shared";
-import { ActivitySummary } from "@/components/monitoring/activity";
+import { BLUE, ChartCard, Columns, LIME, PartsBar, RangeToggle, TrendLines, dhakaBucketLabels } from "@/components/charts/kit";
 import type { IdentityOverview } from "@/lib/identity";
 import type { MachineOverview } from "@/lib/iot";
 import { useCan } from "@/lib/auth";
@@ -31,7 +31,7 @@ import { useMonitoringHub } from "@/lib/useMonitoringHub";
 import { P } from "@/lib/access";
 import { cn } from "@/lib/cn";
 import {
-  AI_NOT_CONNECTED, ALERT_STATUS_LABEL, EVENT_TYPES, EVENT_TYPE_LABEL, LINE_STATUS_LABEL, MON, ago, dhaka, dhakaInputToIso, isActivityEvent, qs,
+  ACTIVITY_LABEL, AI_NOT_CONNECTED, ALERT_STATUS_LABEL, EVENT_TYPES, EVENT_TYPE_LABEL, LINE_STATUS_LABEL, MON, activityColor, dhaka, dhakaInputToIso, isActivityEvent, qs,
   type LineStatus, type MonitoringActivity, type MonitoringCamera, type MonitoringEvent, type MonitoringOverview
 } from "@/lib/monitoring";
 
@@ -43,12 +43,14 @@ export default function MonitoringRoomPage() {
   );
 }
 
-const LINE_STATUS_STYLE: Record<string, string> = {
-  ALERT: "border-[var(--risk-high)] bg-[color-mix(in_srgb,var(--risk-high)_8%,transparent)]",
-  ATTENTION: "border-[var(--risk-medium)] bg-[color-mix(in_srgb,var(--risk-medium)_8%,transparent)]",
-  NORMAL: "border-border-subtle",
-  NO_COVERAGE: "border-dashed border-border-subtle opacity-80"
-};
+/** The chart's time ranges; 24 h is the API's default (no parameter). */
+const RANGES = [
+  { value: "6h", label: "6H", hours: 6 },
+  { value: "24h", label: "24H", hours: 24 },
+  { value: "3d", label: "3D", hours: 72 },
+  { value: "7d", label: "7D", hours: 168 }
+] as const;
+type RangeKey = (typeof RANGES)[number]["value"];
 
 function Room() {
   const q = useQueryState(MON);
@@ -56,7 +58,8 @@ function Room() {
   const factory = q.get("factory");
   const filters = {
     factoryId: factory, departmentId: q.get("department"), floorId: q.get("floor"), lineId: q.get("line"), cameraId: q.get("camera"),
-    eventType: q.get("type"), alertStatus: q.get("alerts"), from: dhakaInputToIso(q.get("from")), to: dhakaInputToIso(q.get("to"))
+    eventType: q.get("type"), alertStatus: q.get("alerts"), from: dhakaInputToIso(q.get("from")), to: dhakaInputToIso(q.get("to")),
+    hours: q.get("from") ? null : RANGES.find((r) => r.value === q.get("range"))?.hours ?? null
   };
   const path = `/api/monitoring/overview${qs(filters)}`;
   const overview = useResource<MonitoringOverview>(path, { pollMs: 60_000 });
@@ -108,6 +111,9 @@ function Room() {
 
   const activeFilters = Object.entries({ department: filters.departmentId, floor: filters.floorId, line: filters.lineId, camera: filters.cameraId,
     type: filters.eventType, alerts: q.get("alerts"), from: q.get("from"), to: q.get("to") }).filter(([, v]) => v).length;
+  const range: RangeKey | null = q.get("from") || q.get("to") ? null : ((RANGES.find((r) => r.value === q.get("range"))?.value) ?? "24h");
+  const rangeText = range ? `last ${RANGES.find((r) => r.value === range)!.label.toLowerCase().replace("h", " h").replace("d", " days")}` : "the chosen range";
+  const allSimulated = !!o && o.events.inRange > 0 && o.events.realInRange === 0 && o.alerts.real === 0;
 
   return (
     <div className="page" data-testid="monitoring-room">
@@ -130,7 +136,7 @@ function Room() {
           </div>
         }
       />
-      <MonitoringTabs className="mb-4" />
+      <MonitoringTabs className="mb-5" />
 
       {showFilters && (
         <Panel className="mb-4" testId="room-filters">
@@ -160,14 +166,14 @@ function Room() {
               {["OPEN", "ACKNOWLEDGED", "ESCALATED", "RESOLVED", "DISMISSED"].map((s) => <option key={s} value={s}>{ALERT_STATUS_LABEL[s]}</option>)}
             </FilterSelect>
             <label className="flex items-center gap-2 text-caption text-fg-tertiary">From
-              <Input type="datetime-local" value={q.get("from")} onChange={(e) => q.set({ from: e.target.value || null })} aria-label="From (Dhaka time)" />
+              <Input type="datetime-local" value={q.get("from")} onChange={(e) => q.set({ from: e.target.value || null, range: null })} aria-label="From (Dhaka time)" />
             </label>
             <label className="flex items-center gap-2 text-caption text-fg-tertiary">To
-              <Input type="datetime-local" value={q.get("to")} onChange={(e) => q.set({ to: e.target.value || null })} aria-label="To (Dhaka time)" />
+              <Input type="datetime-local" value={q.get("to")} onChange={(e) => q.set({ to: e.target.value || null, range: null })} aria-label="To (Dhaka time)" />
             </label>
           </div>
           <div className="px-4 pb-3 flex items-center justify-between text-caption text-fg-tertiary">
-            <span>Times are Dhaka time (UTC+6). Without a range, events of the last 24 hours are shown.</span>
+            <span>Times are Dhaka time (UTC+6). Without a range, the chart&apos;s range (24 hours unless you pick another) is used.</span>
             {activeFilters > 0 && (
               <Button size="sm" variant="ghost" iconLeft={<X size={12} />} onClick={() => q.set({ department: null, floor: null, line: null, camera: null, type: null, alerts: null, from: null, to: null })}>
                 Clear filters
@@ -182,37 +188,76 @@ function Room() {
       ) : !o ? (
         <SkeletonRows rows={6} />
       ) : (
-        <>
+        <div className="space-y-4">
+          {allSimulated && (
+            <p className="flex items-center gap-2 border border-border-subtle bg-surface-1 px-4 py-2.5 text-caption text-fg-secondary" data-testid="room-simulated-note">
+              <FlaskConical size={13} className="shrink-0 text-[var(--risk-medium)]" aria-hidden />
+              Every event and alert here comes from the monitoring simulator (marked Simulated), not from real cameras or machines.
+            </p>
+          )}
+
           {/* Status strip */}
-          <section aria-label="Status" className="grid gap-3 grid-cols-2 lg:grid-cols-5 mb-4" data-testid="room-status">
-            <Tile icon={<Cctv size={15} />} label="Cameras" testId="tile-cameras"
-              value={<><span className="text-[var(--risk-low,#16a34a)]">{o.cameras.online}</span><span className="text-fg-tertiary"> / {o.cameras.total}</span></>}
-              hint={`${o.cameras.online} online · ${o.cameras.offline} offline · ${o.cameras.unknown} unknown`}
-              bad={o.cameras.offline > 0} href={`${MON}/cameras${factory ? `?factory=${factory}` : ""}`} />
-            <Tile icon={<Cpu size={15} />} label="Devices" testId="tile-devices"
-              value={<><span className="text-[var(--risk-low,#16a34a)]">{o.devices.online}</span><span className="text-fg-tertiary"> / {o.devices.total}</span></>}
-              hint={`${o.devices.offline} offline · ${o.devices.real} real · ${o.devices.simulated} simulated`}
-              bad={o.devices.offline > 0} href={`${MON}/devices${factory ? `?factory=${factory}` : ""}`} />
-            <Tile icon={<Bell size={15} />} label="Active alerts" testId="tile-alerts" value={o.alerts.active}
-              hint={`${o.alerts.critical + o.alerts.high} high or critical · ${o.alerts.escalated} escalated`}
-              bad={o.alerts.critical + o.alerts.high > 0} href={`${MON}/alerts?status=ACTIVE${factory ? `&factory=${factory}` : ""}`} />
-            <Tile icon={<Bell size={15} />} label="Unacknowledged" testId="tile-unacknowledged" value={o.alerts.unacknowledged}
-              hint={o.alerts.simulated > 0 ? `${o.alerts.simulated} of the active alerts are SIMULATED` : "Waiting for someone to look"}
-              bad={o.alerts.unacknowledged > 0} href={`${MON}/alerts?status=OPEN${factory ? `&factory=${factory}` : ""}`} />
-            <Tile icon={<Activity size={15} />} label="Events (1 h)" testId="tile-events" value={o.events.lastHour}
-              hint={`${o.events.inRange} in range · ${o.events.simulatedInRange} simulated · ${o.events.realInRange} real`}
-              href={`${MON}/events${factory ? `?factory=${factory}` : ""}`} />
+          <section aria-label="Status" className="grid grid-cols-2 border border-border-subtle bg-surface-1 lg:grid-cols-5" data-testid="room-status">
+            <Stat icon={<Cctv size={14} />} label="Cameras online" testId="tile-cameras" href={`${MON}/cameras${factory ? `?factory=${factory}` : ""}`}
+              value={<>{o.cameras.online}<span className="text-fg-tertiary"> / {o.cameras.total}</span></>}
+              hint={o.cameras.offline ? `${o.cameras.offline} offline` : o.cameras.unknown ? `${o.cameras.unknown} not reporting` : "All reporting"}
+              warn={o.cameras.offline > 0} />
+            <Stat icon={<Cpu size={14} />} label="Devices online" testId="tile-devices" href={`${MON}/devices${factory ? `?factory=${factory}` : ""}`}
+              value={<>{o.devices.online}<span className="text-fg-tertiary"> / {o.devices.total}</span></>}
+              hint={o.devices.offline ? `${o.devices.offline} offline` : o.devices.unknown ? `${o.devices.unknown} not reporting` : "All reporting"}
+              warn={o.devices.offline > 0} />
+            <Stat icon={<Bell size={14} />} label="Active alerts" testId="tile-alerts" href={`${MON}/alerts?status=ACTIVE${factory ? `&factory=${factory}` : ""}`}
+              value={o.alerts.active} hint={o.alerts.critical + o.alerts.high ? `${o.alerts.critical + o.alerts.high} high or critical` : "None high or critical"}
+              warn={o.alerts.critical + o.alerts.high > 0} />
+            <Stat icon={<Bell size={14} />} label="Not yet seen" testId="tile-unacknowledged" href={`${MON}/alerts?status=OPEN${factory ? `&factory=${factory}` : ""}`}
+              value={o.alerts.unacknowledged} hint={o.alerts.escalated ? `${o.alerts.escalated} escalated` : "Waiting for someone to look"} warn={o.alerts.unacknowledged > 0} />
+            <Stat icon={<Activity size={14} />} label="Events, last hour" testId="tile-events" href={`${MON}/events${factory ? `?factory=${factory}` : ""}`}
+              value={o.events.lastHour.toLocaleString("en-US")} hint={`${o.events.inRange.toLocaleString("en-US")} in the ${rangeText}`} />
           </section>
 
           {!o.canSeeVision && (
-            <Callout tone="info" className="mb-4">You see camera, device and model status. People-tracking events need the monitoring permission.</Callout>
+            <Callout tone="info">You see camera, device and model status. People-tracking events need the monitoring permission.</Callout>
           )}
 
-          <div className="grid gap-4 xl:grid-cols-5 mb-4">
+          {/* Charts */}
+          <div className="grid gap-4 xl:grid-cols-3">
+            <ChartCard className="xl:col-span-2" title="Events over time"
+              hint={o.eventsOverTime ? `${o.eventsOverTime.bucket === "DAY" ? "Per day" : "Per hour"} · Dhaka time · ${o.events.inRange.toLocaleString("en-US")} in all` : "Per hour · Dhaka time"}
+              right={<RangeToggle label="Chart range" options={RANGES.map((r) => ({ value: r.value, label: r.label }))} value={range}
+                onChange={(v) => q.set({ range: v === "24h" ? null : v, from: null, to: null })} testId="room-range" />}
+              testId="room-trend">
+              {o.eventsOverTime && o.eventsOverTime.points.length > 0 ? (
+                <TrendLines caption="Events per time bucket" height={190} testId="room-trend-chart" summary={`Hover for each ${o.eventsOverTime.bucket === "DAY" ? "day" : "hour"}`}
+                  series={o.canSeeVision
+                    ? [{ key: "vision", label: "People and activity", color: LIME }, { key: "system", label: "Equipment status", color: BLUE }]
+                    : [{ key: "system", label: "Equipment status", color: LIME }]}
+                  points={o.eventsOverTime.points.map((p) => {
+                    const l = dhakaBucketLabels(p.start, o.eventsOverTime!.bucket);
+                    return { key: p.start, label: l.label, tick: l.tick, values: { vision: p.vision, system: p.system } };
+                  })} />
+              ) : (
+                <p className="py-12 text-center text-caption text-fg-tertiary">No events in this range yet.</p>
+              )}
+            </ChartCard>
+            <ChartCard title="Events per line" hint="Last hour · pick a line to filter the room" testId="room-lines">
+              {o.lines.length === 0 ? (
+                <p className="py-12 text-center text-caption text-fg-tertiary">No production lines in your scope.</p>
+              ) : (
+                <Columns caption="Events in the last hour per production line" height={150} onPick={(id) => q.set({ line: id })}
+                  rows={o.lines.slice(0, 8).map((l) => ({
+                    key: l.lineId, label: l.lineName, value: l.eventsLastHour, muted: l.status === "NO_COVERAGE",
+                    note: <LineNote l={l} />
+                  }))} />
+              )}
+            </ChartCard>
+          </div>
+
+          {/* Feed and alerts */}
+          <div className="grid gap-4 xl:grid-cols-5">
             <Panel className="xl:col-span-3" title="Live event feed" subtitle="Newest first · Dhaka time" icon={<Activity size={15} />}
               right={<Link href={`${MON}/events${factory ? `?factory=${factory}` : ""}`} className="text-caption text-[var(--accent)] inline-flex items-center gap-1">Timeline <ArrowRight size={12} /></Link>}
               flush testId="room-feed">
-              <div className="max-h-[28rem] overflow-y-auto">
+              <div className="max-h-[26rem] overflow-y-auto">
                 <EventList rows={feed} highlight={fresh} testId="room-feed-list"
                   empty={<p className="px-4 py-8 text-center text-caption text-fg-tertiary">No events in this range. Start the monitoring simulator to see the room come alive, or wait for equipment status changes.</p>} />
               </div>
@@ -223,29 +268,22 @@ function Room() {
               {o.activeAlerts.length === 0 ? (
                 <p className="px-4 py-8 text-center text-caption text-fg-tertiary">No alerts here. Quiet is good.</p>
               ) : (
-                <ul className="divide-y divide-border-subtle max-h-[28rem] overflow-y-auto">
+                <ul className="divide-y divide-border-subtle max-h-[26rem] overflow-y-auto">
                   {o.activeAlerts.map((a) => <li key={a.id}><AlertRow a={a} compact /></li>)}
                 </ul>
               )}
             </Panel>
           </div>
 
-          {canSeeMachines && <MachinePanel factory={factory} reloadKey={machineKey} />}
-          {o.canSeeVision && <IdentityPanel factory={factory} reloadKey={activityKey} />}
-          {o.canSeeVision && <ActivityPanel factory={factory} reloadKey={activityKey} />}
-
-          <Panel title="Production lines" subtitle="Camera coverage, alerts and activity per line" icon={<FactoryIcon size={15} />} className="mb-4" testId="room-lines">
-            {o.lines.length === 0 ? (
-              <p className="px-4 py-6 text-caption text-fg-tertiary">No production lines in your scope.</p>
-            ) : (
-              <div className="p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                {o.lines.map((l) => <LineTile key={l.lineId} l={l} onPick={() => q.set({ line: l.lineId })} />)}
-              </div>
-            )}
-          </Panel>
+          {/* Machines, identity, activity at a glance */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            {canSeeMachines && <MachinePanel factory={factory} reloadKey={machineKey} />}
+            {o.canSeeVision && <IdentityPanel factory={factory} reloadKey={activityKey} />}
+            {o.canSeeVision && <ActivityPanel factory={factory} reloadKey={activityKey} />}
+          </div>
 
           {o.factories.length > 1 && (
-            <Panel title="Factories" icon={<FactoryIcon size={15} />} className="mb-4" flush testId="room-factories">
+            <Panel title="Factories" icon={<FactoryIcon size={15} />} flush testId="room-factories">
               <ul className="divide-y divide-border-subtle">
                 {o.factories.map((f) => (
                   <li key={f.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -262,164 +300,157 @@ function Room() {
           )}
 
           <p className="text-caption text-fg-tertiary" data-testid="room-ai-note">{AI_NOT_CONNECTED} Updated {dhaka(o.asOf)} (Dhaka).</p>
-        </>
+        </div>
       )}
     </div>
   );
 }
 
-/** Machines at a glance: running / idle / stopped / offline counts, pieces today, active machine alerts. Real machines only. */
+/** Waits for the reload key to settle (at most one reload every 3 s). */
+function useReloadOn(reloadKey: number, reload: () => Promise<unknown>) {
+  const last = useRef(0);
+  useEffect(() => {
+    if (reloadKey === 0) return;
+    const wait = Math.max(0, 3000 - (Date.now() - last.current));
+    const t = setTimeout(() => { last.current = Date.now(); void reload(); }, wait);
+    return () => clearTimeout(t);
+  }, [reloadKey, reload]);
+}
+
+function GlanceCard({ title, icon, href, linkLabel, testId, children }: {
+  title: string; icon: React.ReactNode; href: string; linkLabel: string; testId: string; children: React.ReactNode;
+}) {
+  return (
+    <section className="border border-border-subtle bg-surface-1 p-5" data-testid={testId}>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h3 className="inline-flex items-center gap-2 text-[14px] font-medium text-fg-primary"><span className="text-fg-tertiary">{icon}</span>{title}</h3>
+        <Link href={href} className="inline-flex items-center gap-1 text-caption text-[var(--accent)]">{linkLabel} <ArrowRight size={12} /></Link>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Num({ label, value, warn }: { label: string; value: React.ReactNode; warn?: boolean }) {
+  return (
+    <div>
+      <dt className="text-caption text-fg-tertiary">{label}</dt>
+      <dd className={cn("text-[22px] font-light tabular-nums leading-tight", warn ? "text-[var(--risk-medium)]" : "text-fg-primary")}>{value}</dd>
+    </div>
+  );
+}
+
+/** Machines at a glance: states in one bar, pieces today, machine alerts. Real machines only. */
 function MachinePanel({ factory, reloadKey }: { factory: string; reloadKey: number }) {
   const data = useResource<MachineOverview>(`/api/iot/overview${qs({ factoryId: factory, source: "REAL" })}`, { pollMs: 60_000 });
-  const reload = data.reload;
-  const last = useRef(0);
-  useEffect(() => {
-    if (reloadKey === 0) return;
-    const wait = Math.max(0, 3000 - (Date.now() - last.current));
-    const t = setTimeout(() => { last.current = Date.now(); void reload(); }, wait);
-    return () => clearTimeout(t);
-  }, [reloadKey, reload]);
+  useReloadOn(reloadKey, data.reload);
   const d = data.data;
   if (d && d.counts.total === 0) return null;
+  const c = d?.counts;
+  const reporting = c ? c.running + c.idle + c.stopped + c.offline + c.error + c.maintenance : 0;
   return (
-    <Panel title="Machines" subtitle="States from machine sensors; counts from production counters. Machine data, not worker data." icon={<Cpu size={15} />}
-      right={<Link href={`${MON}/machines${factory ? `?factory=${factory}` : ""}`} className="text-caption text-[var(--accent)] inline-flex items-center gap-1">Machines <ArrowRight size={12} /></Link>}
-      className="mb-4" testId="room-machines">
-      <div className="p-4">
-        {data.error && !d ? <p className="text-caption text-fg-tertiary">Machines could not be loaded: {data.error.message}</p>
-          : !d ? <SkeletonRows rows={1} />
-          : (
-            <dl className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-caption">
-              <div><dt className="text-fg-tertiary">Running</dt><dd className="text-xl font-semibold tabular-nums">{d.counts.running}</dd></div>
-              <div><dt className="text-fg-tertiary">Idle</dt><dd className="text-xl font-semibold tabular-nums">{d.counts.idle}</dd></div>
-              <div><dt className="text-fg-tertiary">Stopped</dt><dd className={cn("text-xl font-semibold tabular-nums", d.counts.stopped > 0 && "text-[var(--risk-medium)]")}>{d.counts.stopped}</dd></div>
-              <div><dt className="text-fg-tertiary">Offline / error</dt><dd className={cn("text-xl font-semibold tabular-nums", d.counts.offline + d.counts.error > 0 && "text-[var(--risk-high)]")}>{d.counts.offline + d.counts.error}</dd></div>
-              <div><dt className="text-fg-tertiary">Pieces today</dt><dd className="text-xl font-semibold tabular-nums">{d.canSeeProduction ? d.piecesToday : "—"}</dd></div>
-              <div><dt className="text-fg-tertiary">Machine alerts</dt><dd className="text-xl font-semibold tabular-nums">{d.alerts.length}</dd></div>
+    <GlanceCard title="Machines" icon={<Cpu size={15} />} href={`${MON}/machines${factory ? `?factory=${factory}` : ""}`} linkLabel="Machines" testId="room-machines">
+      {data.error && !d ? <p className="text-caption text-fg-tertiary">Machines could not be loaded: {data.error.message}</p>
+        : !d || !c ? <SkeletonRows rows={2} />
+        : (
+          <div className="space-y-4">
+            {reporting === 0 ? (
+              <p className="text-caption text-fg-secondary">{c.total} machine(s) set up; none is sending sensor data yet.</p>
+            ) : (
+              <PartsBar label="Machine states" parts={[
+                { label: "Running", value: c.running, color: "var(--risk-low)" },
+                { label: "Idle", value: c.idle, color: "var(--fg-tertiary)" },
+                { label: "Stopped", value: c.stopped, color: "var(--risk-medium)" },
+                { label: "Offline", value: c.offline + c.error, color: "var(--risk-high)" }
+              ]} />
+            )}
+            <dl className="grid grid-cols-2 gap-3">
+              <Num label="Pieces today" value={d.canSeeProduction ? d.piecesToday.toLocaleString("en-US") : "—"} />
+              <Num label="Machine alerts" value={d.alerts.length} warn={d.alerts.length > 0} />
             </dl>
-          )}
-      </div>
-    </Panel>
+          </div>
+        )}
+    </GlanceCard>
   );
 }
 
-/** Worker identity at a glance: verified, unverified and ambiguous tracks, review queue, readers, recent changes. */
+/** Worker identity at a glance: verified, unverified and ambiguous tracks, review queue, readers. */
 function IdentityPanel({ factory, reloadKey }: { factory: string; reloadKey: number }) {
   const data = useResource<IdentityOverview>(`/api/identity/overview${qs({ factoryId: factory })}`, { pollMs: 60_000 });
-  const reload = data.reload;
-  const last = useRef(0);
-  useEffect(() => {
-    if (reloadKey === 0) return;
-    const wait = Math.max(0, 3000 - (Date.now() - last.current));
-    const t = setTimeout(() => { last.current = Date.now(); void reload(); }, wait);
-    return () => clearTimeout(t);
-  }, [reloadKey, reload]);
+  useReloadOn(reloadKey, data.reload);
   const d = data.data;
-  const verified = d?.tracks.filter((t) => t.identity === "VERIFIED") ?? [];
   return (
-    <Panel title="Worker identity" subtitle="Tracks verified by RFID card, reader location, assignment and camera zone. Never by appearance." icon={<Fingerprint size={15} />}
-      right={<Link href={`${MON}/identity${factory ? `?factory=${factory}` : ""}`} className="text-caption text-[var(--accent)] inline-flex items-center gap-1">Identity <ArrowRight size={12} /></Link>}
-      className="mb-4" testId="room-identity">
-      <div className="p-4">
-        {data.error && !d ? <p className="text-caption text-fg-tertiary">Identity could not be loaded: {data.error.message}</p>
-          : !d ? <SkeletonRows rows={1} />
-          : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              <dl className="grid grid-cols-2 gap-2 text-caption sm:col-span-2 xl:col-span-1">
-                <div><dt className="text-fg-tertiary">Verified now</dt><dd className="text-xl font-semibold tabular-nums">{d.counts.verifiedNow}</dd></div>
-                <div><dt className="text-fg-tertiary">Unverified tracks</dt><dd className="text-xl font-semibold tabular-nums">{d.counts.unverifiedTracks}</dd></div>
-                <div><dt className="text-fg-tertiary">Ambiguous</dt><dd className={cn("text-xl font-semibold tabular-nums", d.counts.ambiguousTracks > 0 && "text-[var(--risk-medium)]")}>{d.counts.ambiguousTracks}</dd></div>
-                <div><dt className="text-fg-tertiary">Pending review</dt><dd className="text-xl font-semibold tabular-nums">{d.counts.pendingReview}</dd></div>
-                <div className="col-span-2"><dt className="text-fg-tertiary">RFID readers online</dt><dd className="tabular-nums">{d.counts.readersOnline} / {d.counts.readers}</dd></div>
-              </dl>
-              <div className="text-caption">
-                <p className="text-fg-tertiary mb-1">Currently verified</p>
-                {verified.length === 0 ? <p className="text-fg-tertiary">None.</p> : (
-                  <ul className="space-y-0.5">{verified.slice(0, 6).map((t) => (
-                    <li key={`${t.cameraId}/${t.trackId}`}><span className="font-mono">{t.cameraCode} · {t.trackId}</span> → <span className="font-medium">{t.worker?.code}</span> · {t.workstation?.code}</li>
-                  ))}</ul>
-                )}
-              </div>
-              <div className="text-caption">
-                <p className="text-fg-tertiary mb-1">Recent changes</p>
-                {d.recentChanges.length === 0 ? <p className="text-fg-tertiary">None.</p> : (
-                  <ul className="space-y-0.5">{d.recentChanges.slice(0, 6).map((c) => (
-                    <li key={c.id} className="truncate"><span className="tabular-nums text-fg-tertiary">{dhaka(c.at)}</span> · {c.cameraCode} · {c.trackId} → {c.toStatus.toLowerCase().replace(/_/g, " ")}</li>
-                  ))}</ul>
-                )}
-              </div>
-            </div>
-          )}
-      </div>
-    </Panel>
+    <GlanceCard title="Worker identity" icon={<Fingerprint size={15} />} href={`${MON}/identity${factory ? `?factory=${factory}` : ""}`} linkLabel="Identity" testId="room-identity">
+      {data.error && !d ? <p className="text-caption text-fg-tertiary">Identity could not be loaded: {data.error.message}</p>
+        : !d ? <SkeletonRows rows={2} />
+        : (
+          <div className="space-y-3">
+            <dl className="grid grid-cols-3 gap-3">
+              <Num label="Verified now" value={d.counts.verifiedNow} />
+              <Num label="Unverified" value={d.counts.unverifiedTracks} />
+              <Num label="To review" value={d.counts.pendingReview + d.counts.ambiguousTracks} warn={d.counts.ambiguousTracks > 0} />
+            </dl>
+            <p className="text-caption text-fg-tertiary">
+              RFID readers online {d.counts.readersOnline} of {d.counts.readers}. Identity comes from cards, readers and assignments, never from appearance.
+            </p>
+          </div>
+        )}
+    </GlanceCard>
   );
 }
 
-/** Current predicted activity of tracks in scope; refreshed (at most every 3 s) when activity events arrive. */
+/** Current predicted activity of tracks in scope, in one bar; refreshed (at most every 3 s) when activity events arrive. */
 function ActivityPanel({ factory, reloadKey }: { factory: string; reloadKey: number }) {
   const activity = useResource<MonitoringActivity>(`/api/monitoring/activity${qs({ factoryId: factory })}`, { pollMs: 60_000 });
-  const reload = activity.reload;
-  const last = useRef(0);
-  useEffect(() => {
-    if (reloadKey === 0) return;
-    const wait = Math.max(0, 3000 - (Date.now() - last.current));
-    const t = setTimeout(() => { last.current = Date.now(); void reload(); }, wait);
-    return () => clearTimeout(t);
-  }, [reloadKey, reload]);
+  useReloadOn(reloadKey, activity.reload);
   const a = activity.data;
   return (
-    <Panel title="Predicted activity" subtitle="Tracks in view now · posture and movement predictions, not identities or productivity" icon={<PersonStanding size={15} />}
-      right={<Link href={`${MON}/activity${factory ? `?factory=${factory}` : ""}`} className="text-caption text-[var(--accent)] inline-flex items-center gap-1">Activity <ArrowRight size={12} /></Link>}
-      className="mb-4" testId="room-activity">
-      <div className="p-4 space-y-2">
-        {activity.error && !a ? <p className="text-caption text-fg-tertiary">Activity could not be loaded: {activity.error.message}</p>
-          : !a ? <SkeletonRows rows={1} />
-          : (
-            <>
-              <ActivitySummary data={a} compact />
-              <p className="text-caption text-fg-tertiary">
-                {a.counts.currentTracks} track(s) with a prediction in the last {Math.round(a.activeSeconds / 60)} min
-                {a.counts.uncertainRate != null && <> · {Math.round(a.counts.uncertainRate * 100)}% of the last hour&apos;s activity events were uncertain</>}
-              </p>
-            </>
-          )}
-      </div>
-    </Panel>
+    <GlanceCard title="Predicted activity" icon={<PersonStanding size={15} />} href={`${MON}/activity${factory ? `?factory=${factory}` : ""}`} linkLabel="Activity" testId="room-activity">
+      {activity.error && !a ? <p className="text-caption text-fg-tertiary">Activity could not be loaded: {activity.error.message}</p>
+        : !a ? <SkeletonRows rows={2} />
+        : (
+          <div className="space-y-3" data-testid="activity-summary">
+            {a.counts.currentTracks === 0 ? (
+              <p className="text-caption text-fg-secondary">No tracks in view in the last {Math.round(a.activeSeconds / 60)} min.</p>
+            ) : (
+              <PartsBar label="Tracks in view by predicted activity"
+                parts={a.activities.map((x) => ({ label: ACTIVITY_LABEL[x] ?? x, value: a.counts.current.find((c) => c.activity === x)?.tracks ?? 0, color: activityColor(x) }))
+                  .filter((p) => p.value > 0)} />
+            )}
+            <p className="text-caption text-fg-tertiary">
+              {a.counts.currentTracks} track(s) in view · posture and movement predictions, not identities or productivity
+              {a.counts.uncertainRate != null && <> · {Math.round(a.counts.uncertainRate * 100)}% uncertain in the last hour</>}
+            </p>
+          </div>
+        )}
+    </GlanceCard>
   );
 }
 
-function Tile({ icon, label, value, hint, bad, href, testId }: { icon: React.ReactNode; label: string; value: React.ReactNode; hint: string; bad?: boolean; href: string; testId: string }) {
+function Stat({ icon, label, value, hint, warn, href, testId }: { icon: React.ReactNode; label: string; value: React.ReactNode; hint: string; warn?: boolean; href: string; testId: string }) {
   return (
     <Link href={href} data-testid={testId}
-      className={cn("rounded-[var(--radius-card,12px)] border bg-surface-1 px-4 py-3 hover:border-[var(--accent)] transition-colors",
-        bad ? "border-[var(--risk-high)]" : "border-border-subtle")}>
-      <span className="flex items-center gap-1.5 text-caption text-fg-secondary">{icon}{label}</span>
-      <span className="block text-2xl font-semibold tabular-nums mt-1">{value}</span>
-      <span className="block text-caption text-fg-tertiary mt-0.5 truncate" title={hint}>{hint}</span>
+      className="group border-b border-r border-border-subtle px-5 py-4 transition-colors hover:bg-surface-2 lg:border-b-0 [&:last-child]:border-r-0">
+      <span className="flex items-center gap-1.5 text-caption text-fg-secondary"><span className="text-fg-tertiary">{icon}</span>{label}</span>
+      <span className="mt-1.5 block text-[28px] font-light tabular-nums leading-none text-fg-primary">{value}</span>
+      <span className={cn("mt-2 flex items-center gap-1.5 truncate text-caption", warn ? "text-fg-secondary" : "text-fg-tertiary")} title={hint}>
+        {warn && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--risk-medium)]" aria-hidden />}{hint}
+      </span>
     </Link>
   );
 }
 
 function StatusDot({ status }: { status: string }) {
   const color = status === "ALERT" ? "bg-[var(--risk-high)]" : status === "ATTENTION" ? "bg-[var(--risk-medium)]" : status === "NORMAL" ? "bg-[var(--risk-low,#16a34a)]" : "bg-border-strong";
-  return <span className={cn("h-2.5 w-2.5 rounded-full shrink-0", color)} title={LINE_STATUS_LABEL[status] ?? status} aria-hidden />;
+  return <span className={cn("h-2 w-2 rounded-full shrink-0", color)} title={LINE_STATUS_LABEL[status] ?? status} aria-hidden />;
 }
 
-function LineTile({ l, onPick }: { l: LineStatus; onPick: () => void }) {
+/** Under each line's column: its state and alerts, as a dot and a few words. */
+function LineNote({ l }: { l: LineStatus }) {
   return (
-    <button type="button" onClick={onPick} className={cn("text-left rounded-[var(--radius-control)] border p-3 hover:border-[var(--accent)]", LINE_STATUS_STYLE[l.status])} data-testid="line-tile" data-status={l.status}>
-      <div className="flex items-center gap-2">
-        <StatusDot status={l.status} />
-        <span className="font-medium text-fg-primary truncate">{l.lineName}</span>
-        {l.factoryCode && <span className="ml-auto text-caption text-fg-tertiary">{l.factoryCode}</span>}
-      </div>
-      <p className="text-caption text-fg-secondary mt-1">{LINE_STATUS_LABEL[l.status]}</p>
-      <dl className="mt-2 grid grid-cols-3 gap-2 text-caption">
-        <div><dt className="text-fg-tertiary">Cameras</dt><dd className="tabular-nums">{l.camerasOnline}/{l.cameras}{l.camerasOffline > 0 && <span className="text-[var(--risk-high)]"> · {l.camerasOffline} off</span>}</dd></div>
-        <div><dt className="text-fg-tertiary">Alerts</dt><dd className="tabular-nums flex items-center gap-1">{l.activeAlerts}{l.highestSeverity && <SeverityBadge severity={l.highestSeverity} />}</dd></div>
-        <div><dt className="text-fg-tertiary">Events 1 h</dt><dd className="tabular-nums">{l.eventsLastHour}</dd></div>
-      </dl>
-      <p className="text-caption text-fg-tertiary mt-1">Last event {ago(l.lastEventAt)}</p>
-    </button>
+    <span className="inline-flex items-center justify-center gap-1" data-testid="line-tile" data-status={l.status}>
+      <StatusDot status={l.status} />
+      {l.status === "NO_COVERAGE" ? "No camera" : l.activeAlerts ? `${l.activeAlerts} alert${l.activeAlerts === 1 ? "" : "s"}` : LINE_STATUS_LABEL[l.status]}
+    </span>
   );
 }

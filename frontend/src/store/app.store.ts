@@ -39,7 +39,8 @@ const safeGet = <T,>(key: string, fallback: T): T => storage.get<T>(key, fallbac
 export const useAppStore = create<AppState>((set, get) => ({
   // English only; any language saved by an older build is ignored.
   locale: defaultLocale,
-  theme: safeGet<Theme>("bunonbrain:theme", "light"),
+  // One design (ink and lime); the old light/dark choice is no longer offered.
+  theme: "dark",
   commandPaletteOpen: false,
   paletteSeed: "",
   resetRequired: false,
@@ -54,18 +55,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   applyTheme: () => {
     if (typeof document === "undefined") return;
-    const stored = get().theme;
-    let resolved: "light" | "dark" = stored === "system"
-      ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
-      : stored;
+    // The app has one look: ink and lime (html.app-mono / html.dark in globals.css).
     const root = document.documentElement;
-    if (resolved === "light") {
-      root.classList.add("light");
-      root.classList.remove("dark");
-    } else {
-      root.classList.add("dark");
-      root.classList.remove("light");
-    }
+    root.classList.add("dark");
+    root.classList.remove("light");
   },
   openCommandPalette: (seed = "") => set({ commandPaletteOpen: true, paletteSeed: seed }),
   closeCommandPalette: () => set({ commandPaletteOpen: false }),

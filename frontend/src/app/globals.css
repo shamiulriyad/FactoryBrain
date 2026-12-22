@@ -312,52 +312,56 @@
     --glass-shadow: 0 24px 48px rgba(16, 38, 61, 0.2);
   }
 
-  /* ----- App shell: plain black and white. Added to <html> by the /app layout
-         only, so the public site keeps the brand look. Status colours (green /
-         amber / red) stay: they carry meaning. Everything else is neutral. ----- */
-  html.app-mono {
-    --logo-ink: #FFFFFF; --logo-accent: #FFFFFF;
-    --bg-canvas: #000000;
-    --bg-sidebar: #000000;
-    --bg-surface: #0A0A0A;
-    --bg-surface-2: #141414;
-    --bg-surface-3: #1F1F1F;
-    --bg-glass: #0A0A0A;
+  /* ----- The app in the website's design: ink and lime. html.app-mono is added
+         by the /app layout (so portals are covered); html.dark is the only theme,
+         so onboarding, 404 and other pages outside the shell match. The public
+         site (.site-v2) and the sign-in pages (.auth-v2) set their own tokens.
+         Status colours (green / amber / red) stay: they carry meaning. ----- */
+  html.app-mono, html.dark {
+    --logo-ink: #FFFFFF; --logo-accent: #CFDC5A;
+    --bg-canvas: #0C0C0C;
+    --bg-sidebar: #0C0C0C;
+    --bg-surface: #141414;
+    --bg-surface-2: #1A1A1A;
+    --bg-surface-3: #242424;
+    --bg-glass: #141414;
     --bg-overlay: rgba(0, 0, 0, 0.72);
     --border-subtle: rgba(255, 255, 255, 0.10);
     --border-strong: rgba(255, 255, 255, 0.22);
-    --grid-line: rgba(255, 255, 255, 0.05);
-    --fg-primary: #FFFFFF;
-    --fg-secondary: #D4D4D4;
-    --fg-tertiary: #A3A3A3;
-    --accent-rgb: 255 255 255;
-    --accent: #FFFFFF;
-    --accent-strong: #E5E5E5;
-    --accent-soft: rgba(255, 255, 255, 0.08);
-    --accent-border: rgba(255, 255, 255, 0.35);
-    --accent-fg-on-bg: #000000;
-    --info: #E5E5E5;
-    --info-soft: rgba(255, 255, 255, 0.07);
-    --info-border: rgba(255, 255, 255, 0.28);
-    --bench: #000000; --bench-2: #0A0A0A; --bench-fg: #FFFFFF; --bench-muted: #A3A3A3; --bench-border: rgba(255, 255, 255, 0.10);
-    --btn-primary-bg: #FFFFFF; --btn-primary-bg-hover: #E5E5E5; --btn-primary-fg: #000000; --btn-primary-border: transparent;
-    --btn-secondary-bg: #141414; --btn-secondary-bg-hover: #1F1F1F; --btn-secondary-fg: #FFFFFF; --btn-secondary-border: rgba(255, 255, 255, 0.20);
-    --btn-ghost-bg-hover: rgba(255, 255, 255, 0.08); --btn-ghost-fg: #D4D4D4; --btn-ghost-fg-hover: #FFFFFF;
-    --btn-success-bg: #FFFFFF; --btn-success-bg-hover: #E5E5E5; --btn-success-fg: #000000;
-    --focus-ring: #FFFFFF;
-    --selection-bg: rgba(255, 255, 255, 0.28);
+    --grid-line: rgba(255, 255, 255, 0.04);
+    --fg-primary: #F4F4F2;
+    --fg-secondary: #CFCFCB;
+    --fg-tertiary: #9C9C98;
+    --accent-rgb: 207 220 90;
+    --accent: #CFDC5A;
+    --accent-strong: #E1EA8C;
+    --accent-soft: rgba(207, 220, 90, 0.10);
+    --accent-border: rgba(207, 220, 90, 0.42);
+    --accent-fg-on-bg: #0C0C0C;
+    --info: #E5E5E3;
+    --info-soft: rgba(255, 255, 255, 0.06);
+    --info-border: rgba(255, 255, 255, 0.26);
+    --bench: #0C0C0C; --bench-2: #141414; --bench-fg: #F4F4F2; --bench-muted: #9C9C98; --bench-border: rgba(255, 255, 255, 0.10);
+    --risk-low-fg-on-bg: #0C0C0C; --risk-medium-fg-on-bg: #0C0C0C;
+    --btn-primary-bg: #CFDC5A; --btn-primary-bg-hover: #E1EA8C; --btn-primary-fg: #0C0C0C; --btn-primary-border: transparent;
+    --btn-secondary-bg: #1A1A1A; --btn-secondary-bg-hover: #242424; --btn-secondary-fg: #F4F4F2; --btn-secondary-border: rgba(255, 255, 255, 0.20);
+    --btn-ghost-bg: transparent; --btn-ghost-bg-hover: rgba(255, 255, 255, 0.07); --btn-ghost-fg: #CFCFCB; --btn-ghost-fg-hover: #FFFFFF; --btn-ghost-border: transparent;
+    --btn-success-bg: #CFDC5A; --btn-success-bg-hover: #E1EA8C; --btn-success-fg: #0C0C0C; --btn-success-border: transparent;
+    --focus-ring: #CFDC5A;
+    --selection-bg: rgba(207, 220, 90, 0.30);
     --chart-grid: rgba(255, 255, 255, 0.06);
     --chart-axis: rgba(255, 255, 255, 0.14);
-    --radius-card: 14px;
-    --radius-control: 10px;
+    --world-dot: rgba(255, 255, 255, 0.10);
+    --radius-card: 0px;
+    --radius-control: 0px;
     --shadow-card: none;
     --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.7);
     --glass-border: rgba(255, 255, 255, 0.14);
 
-    --sb-bg: 0 0 0; --sb-input: 20 20 20; --sb-border: 38 38 38; --sb-divider: 28 28 28;
-    --sb-active: 31 31 31; --sb-hover: 20 20 20;
-    --sb-text: 255 255 255; --sb-dim: 212 212 212; --sb-muted: 163 163 163; --sb-label: 140 140 140;
-    --sb-accent: 255 255 255; --sb-ink: 0 0 0;
+    --sb-bg: 12 12 12; --sb-input: 26 26 26; --sb-border: 40 40 40; --sb-divider: 30 30 30;
+    --sb-active: 30 30 30; --sb-hover: 22 22 22;
+    --sb-text: 244 244 242; --sb-dim: 207 207 203; --sb-muted: 156 156 152; --sb-label: 140 140 136;
+    --sb-accent: 207 220 90; --sb-ink: 12 12 12;
   }
 
   html.light.app-mono {
@@ -1296,3 +1300,16 @@
 /* Inter Tight reads heavy at 600 with tight tracking; ease both in these pages. */
 .auth-v2 .font-semibold { font-weight: 500; }
 .auth-v2 .tracking-tight { letter-spacing: -0.01em; }
+
+/* The signed-in app: website font and square corners (round dots and pills stay round). */
+html.app-mono body, html.app-mono .font-plex { font-family: var(--font-v2), system-ui, sans-serif; }
+html.app-mono :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) { border-radius: 0; }
+/* Section labels: the website's mono label with a lime square. */
+html.app-mono .eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--font-plex-mono), ui-monospace, monospace; font-weight: 500; letter-spacing: 0.08em; color: #CFDC5A; }
+html.app-mono .eyebrow::before { content: ""; width: 6px; height: 6px; background: #CFDC5A; flex-shrink: 0; }
+
+/* App type: Inter Tight runs narrow, so heavy weights and tight tracking read
+   cramped; soften them inside the signed-in app the same way as .auth-v2. */
+html.app-mono .font-semibold { font-weight: 500; }
+html.app-mono .font-bold { font-weight: 600; }
+html.app-mono .tracking-tight { letter-spacing: -0.01em; }

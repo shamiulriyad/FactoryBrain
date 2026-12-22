@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Logo, LogoSymbol } from "@/components/brand/Logo";
+import { BrandLogo, BrandSymbol } from "@/components/v2/BrandMark";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, useMemo } from "react";
 import { ChevronDown, KeyRound, PanelLeftClose, Search, X } from "lucide-react";
@@ -104,7 +104,7 @@ function useClosedGroups(): [Record<string, boolean>, (id: string) => void] {
 
 /** The sidebar follows the black / white theme, so the symbol takes its text colour. */
 function LogoMark({ size = 28 }: { size?: number }) {
-  return <span className="text-sb-text"><LogoSymbol size={size} tone="mono" /></span>;
+  return <BrandSymbol size={size} tone="onDark" />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -305,7 +305,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
               onClick={onClose}
               className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent"
             >
-              <span className="text-sb-text"><Logo height={compact ? 26 : 30} tone="mono" label="BunonBrain" /></span>
+              <BrandLogo height={compact ? 26 : 30} tone="onDark" />
             </Link>
             {mode === "drawer" ? (
               <button type="button" onClick={onClose} aria-label={t("sidebar.close")} className={iconButton} data-drawer-close>

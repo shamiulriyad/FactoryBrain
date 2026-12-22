@@ -8,7 +8,7 @@ import { CommandPalette } from "@/components/layout/CommandPalette";
 import { MobileNav } from "@/components/sidebar/MobileNav";
 import { useFloorStatusFeed } from "@/lib/useFloorStatus";
 import { ToastProvider } from "@/components/ui/Toast";
-import { BrandMark } from "@/components/brand/BrandMark";
+import { BrandSymbol } from "@/components/v2/BrandMark";
 import { useAppStore } from "@/store/app.store";
 import { useBusinessStore } from "@/store/business.store";
 import { useMounted } from "@/lib/persist";
@@ -92,7 +92,7 @@ function Inner({ children }: { children: React.ReactNode }) {
   if (authStatus !== "authenticated") {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-canvas" role="status" aria-live="polite">
-        <BrandMark size={36} framed />
+        <BrandSymbol size={40} tone="onDark" />
         <p className="text-caption text-fg-tertiary">{t("auth.checking")}</p>
       </div>
     );

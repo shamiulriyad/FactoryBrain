@@ -1,27 +1,19 @@
 "use client";
 
-import { Search, Moon, Sun, Monitor, LogOut, Menu, Repeat } from "lucide-react";
+import { Search, LogOut, Menu, Repeat } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { logout, useAuthStore } from "@/lib/auth";
 import { roleLabel } from "@/lib/access";
-import { useAppStore, type Theme } from "@/store/app.store";
+import { useAppStore } from "@/store/app.store";
 import { useT } from "@/lib/useT";
 import { cn } from "@/lib/cn";
 import { currentNavItem } from "@/lib/navigation";
 import { NotificationBell } from "@/components/layout/NotificationBell";
 import { AccountMenu, TopbarLinks } from "@/components/layout/AccountMenu";
 
-const THEME_OPTIONS: Array<{ value: Theme; icon: typeof Sun; label: string }> = [
-  { value: "light", icon: Sun, label: "Light theme" },
-  { value: "dark", icon: Moon, label: "Dark theme" },
-  { value: "system", icon: Monitor, label: "Follow system theme" }
-];
-
 export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
   const open = useAppStore((s) => s.openCommandPalette);
-  const setTheme = useAppStore((s) => s.setTheme);
-  const theme = useAppStore((s) => s.theme);
   const { t } = useT();
   const pathname = usePathname();
   const router = useRouter();
@@ -66,30 +58,6 @@ export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
           <span className="hidden sm:inline text-caption flex-1 text-left">{t("common.search")}</span>
           <span className="hidden sm:inline kbd">Ctrl K</span>
         </button>
-
-        <div className="hidden sm:inline-flex rounded-[var(--radius-control)] border border-border-subtle p-0.5 bg-surface-2" role="radiogroup" aria-label="Theme">
-          {THEME_OPTIONS.map((o) => {
-            const Icon = o.icon;
-            const active = theme === o.value;
-            return (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                aria-label={o.label}
-                title={o.label}
-                onClick={() => setTheme(o.value)}
-                className={cn(
-                  "size-7 rounded-md inline-flex items-center justify-center transition-colors",
-                  active ? "bg-[var(--bg-surface)] text-fg-primary shadow-sm" : "text-fg-tertiary hover:text-fg-primary"
-                )}
-              >
-                <Icon size={14} />
-              </button>
-            );
-          })}
-        </div>
 
         {(isDemo || isJudge) && (
           <Link

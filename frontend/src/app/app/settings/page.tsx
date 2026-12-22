@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Building2, Palette, Database, Trash2, Sun, Moon, Monitor, Users, Cpu } from "lucide-react";
+import { Building2, Database, Trash2, Users, Cpu } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useT } from "@/lib/useT";
-import { useAppStore, type Theme } from "@/store/app.store";
+import { useAppStore } from "@/store/app.store";
 import { Panel } from "@/components/ui/Panel";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Input } from "@/components/ui/Input";
@@ -25,14 +25,13 @@ import { useResource, announceDataChanged } from "@/lib/useResource";
 import { apiJson, errorMessage } from "@/lib/api";
 
 // "advanced" keeps its id so existing deep links (?section=advanced) still open the AI section.
-type SectionId = "profile" | "appearance" | "advanced" | "users" | "dataReset";
+type SectionId = "profile" | "advanced" | "users" | "dataReset";
 
 /** `perms`: any one opens the section; none = everyone. */
 const SECTIONS: Array<{ id: SectionId; icon: typeof Building2; labelKey: string; perms?: string[]; hint: string }> = [
   { id: "advanced", icon: Cpu, labelKey: "settings.aiModels", hint: "Language model & embeddings", perms: [P.KnowledgeView, P.PlatformSettingsManage] },
   { id: "users", icon: Users, labelKey: "settings.usersSection", hint: "Roles and access" },
   { id: "profile", icon: Building2, labelKey: "settings.businessProfile", hint: "Factory name and location" },
-  { id: "appearance", icon: Palette, labelKey: "settings.appearance", hint: "Theme, language" },
   { id: "dataReset", icon: Database, labelKey: "settings.dataReset", hint: "This browser" }
 ];
 
@@ -43,7 +42,7 @@ export default function SettingsPage() {
   const sectionParam = search?.get("section") as SectionId | null;
   const user = useAuthStore((s) => s.user);
   const sections = SECTIONS.filter((s) => can(user, ...(s.perms ?? [])));
-  const [active, setActive] = useState<SectionId>(sections[0]?.id ?? "appearance");
+  const [active, setActive] = useState<SectionId>(sections[0]?.id ?? "profile");
 
   // Honor ?section= deep links from the command palette.
   useEffect(() => {
@@ -98,7 +97,6 @@ export default function SettingsPage() {
           )}
           {active === "users" && <UsersAccessPanel />}
           {active === "profile" && <ProfileSection />}
-          {active === "appearance" && <AppearanceSection />}
           {active === "dataReset" && <DataResetSection router={router} />}
         </div>
       </div>
@@ -193,40 +191,6 @@ function ProfileSection() {
           )}
         </>
       ) : null}
-    </Panel>
-  );
-}
-
-function AppearanceSection() {
-  const { t } = useT();
-  const theme = useAppStore((s) => s.theme);
-  const setTheme = useAppStore((s) => s.setTheme);
-  const options: Array<{ v: Theme; Icon: typeof Sun; label: string }> = [
-    { v: "light", Icon: Sun, label: t("settings.themeLight") },
-    { v: "dark", Icon: Moon, label: t("settings.themeDark") },
-    { v: "system", Icon: Monitor, label: t("settings.themeSystem") }
-  ];
-  return (
-    <Panel title={t("settings.appearance")} subtitle={LOCAL_NOTE}>
-      <Row label={t("settings.theme")} hint="Light, dark, or follow your system">
-        <div className="inline-flex rounded-[var(--radius-control)] border border-border-subtle p-0.5 bg-surface-2" role="radiogroup" aria-label={t("settings.theme")}>
-          {options.map((o) => (
-            <button
-              key={o.v}
-              type="button"
-              role="radio"
-              aria-checked={theme === o.v}
-              onClick={() => setTheme(o.v)}
-              className={cn(
-                "h-8 px-3 rounded-md inline-flex items-center gap-1.5 text-caption transition-colors",
-                theme === o.v ? "bg-[var(--bg-surface)] text-fg-primary shadow-sm" : "text-fg-secondary hover:text-fg-primary"
-              )}
-            >
-              <o.Icon size={13} /> {o.label}
-            </button>
-          ))}
-        </div>
-      </Row>
     </Panel>
   );
 }

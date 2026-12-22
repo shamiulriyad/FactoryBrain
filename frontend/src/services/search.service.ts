@@ -111,9 +111,6 @@ const PAGE_HINTS_EN: Record<string, { title: string; hint: string; titleBn: stri
 };
 
 const SETTINGS: Array<{ id: string; title: string; hint: string; titleBn: string; hintBn: string; section: string }> = [
-  { id: "settings:language", title: "Language", hint: "Switch interface language", titleBn: "ভাষা", hintBn: "ইন্টারফেসের ভাষা", section: "appearance" },
-  { id: "settings:theme", title: "Theme", hint: "Light, dark, or system", titleBn: "থিম", hintBn: "হালকা, গাঢ় বা সিস্টেম", section: "appearance" },
-  { id: "settings:density", title: "Density", hint: "Comfortable or compact layout", titleBn: "ঘনত্ব", hintBn: "আরামদায়ক বা কম্প্যাক্ট", section: "appearance" },
   { id: "settings:businessName", title: "Business name", hint: "Shown in greetings and exports", titleBn: "ব্যবসার নাম", hintBn: "অভিবাদন ও এক্সপোর্টে দেখানো হয়", section: "profile" },
   { id: "settings:city", title: "City", hint: "Headquarters location", titleBn: "শহর", hintBn: "সদর দপ্তরের অবস্থান", section: "profile" },
   { id: "settings:agentMode", title: "Per-agent autonomy", hint: "Auto, approval, paused", titleBn: "প্রতি এজেন্ট স্বায়ত্তশাসন", hintBn: "স্বয়ংক্রিয়, অনুমোদন, বিরত", section: "agents" },

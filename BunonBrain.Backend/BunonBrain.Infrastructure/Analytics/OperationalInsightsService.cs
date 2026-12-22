@@ -63,9 +63,10 @@ public sealed class OperationalInsightsService : IOperationalInsights
 
         var parts = new List<Func<BunonBrainDbContext, AnalyticsContext, Task>>();
 
-        // Line staffing (the workforce build; the largest part, so it starts first).
+        // Line staffing (the workforce build; the largest part, so it starts first). Being first, it runs on the
+        // request's own context and holds no lane, so it may use lanes for its own parts; on a lane it may not.
         if (canAtt || canAssign)
-            parts.Add(async (db, c) => staff = await new WorkforceAnalyticsService(db, _options).LineStaffAsync(c, ct));
+            parts.Add(async (db, c) => staff = await new WorkforceAnalyticsService(db, _options, ReferenceEquals(db, _db) ? _lanes : null).LineStaffAsync(c, ct));
 
         // Machines and their counters.
         if (canMach)

@@ -776,11 +776,14 @@ public sealed class MedicalCareService : IMedicalCareService
         var refs = new Dictionary<Guid, string>();
         if (srcIds.Count > 0)
         {
-            foreach (var x in await Db.MedicalVisits.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Select(v => new { v.Id, v.Reference }).ToListAsync(ct)) refs[x.Id] = x.Reference;
-            foreach (var x in await Db.EmergencyIncidents.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Select(v => new { v.Id, v.Reference }).ToListAsync(ct)) refs[x.Id] = x.Reference;
-            foreach (var x in await Db.HospitalReferrals.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Select(v => new { v.Id, v.Reference }).ToListAsync(ct)) refs[x.Id] = x.Reference;
-            foreach (var x in await Db.OccupationalIncidents.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Select(v => new { v.Id, v.Reference }).ToListAsync(ct)) refs[x.Id] = x.Reference;
-            foreach (var x in await Db.CheckupRecords.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Join(Db.CheckupCampaigns, r => r.CampaignId, c => c.Id, (r, c) => new { r.Id, c.Title }).ToListAsync(ct)) refs[x.Id] = x.Title;
+            // The source's reference from whichever table holds it, in one query (UNION ALL; ids are unique across them).
+            var names = await Db.MedicalVisits.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Select(v => new { v.Id, Name = v.Reference })
+                .Concat(Db.EmergencyIncidents.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Select(v => new { v.Id, Name = v.Reference }))
+                .Concat(Db.HospitalReferrals.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Select(v => new { v.Id, Name = v.Reference }))
+                .Concat(Db.OccupationalIncidents.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Select(v => new { v.Id, Name = v.Reference }))
+                .Concat(Db.CheckupRecords.AsNoTracking().Where(v => srcIds.Contains(v.Id)).Join(Db.CheckupCampaigns, r => r.CampaignId, c => c.Id, (r, c) => new { r.Id, Name = c.Title }))
+                .ToListAsync(ct);
+            foreach (var x in names) refs[x.Id] = x.Name;
         }
         var today = Today;
         return rows.Select(f => new MedFollowUpDto(f.Id, f.FactoryId, map[f.WorkerId], f.SourceType, f.SourceId, f.SourceId is { } s ? refs.GetValueOrDefault(s) : null, f.DueDate, f.Reason,
@@ -841,17 +844,23 @@ public sealed class MedicalCareService : IMedicalCareService
         if (w is null)
             return AccessResult<MedSelfOverview>.Ok(new MedSelfOverview(null, fallbackFactory, Array.Empty<MedAppointmentDto>(), Array.Empty<MedSelfPrescription>(),
                 Array.Empty<MedComplaintListItem>(), Array.Empty<MedFollowUpDto>(), Array.Empty<MedAwarenessContentDto>(), Array.Empty<MedAwarenessCampaignDto>(), fallback));
-        var worker = await _m.WorkerDtoAsync(w.Id, ct);
-        var appts = await AppointmentItemsAsync(Db.MedicalAppointments.AsNoTracking().Where(a => a.WorkerId == w.Id).OrderByDescending(a => a.CreatedAt).Take(20), ct);
-        var rx = await Db.Prescriptions.AsNoTracking().Include(x => x.Items).Where(x => x.WorkerId == w.Id && x.Status != "DRAFT" && x.Status != "CANCELLED")
-            .OrderByDescending(x => x.FinalizedAt).Take(10).ToListAsync(ct);
-        var complaints = await MedicalQueries.ComplaintItemsAsync(_m, Db.HealthcareComplaints.AsNoTracking().Where(c => c.WorkerId == w.Id && !c.IsAnonymous).OrderByDescending(c => c.CreatedAt).Take(20), ct);
-        var follow = await FollowUpItemsAsync(Db.MedicalFollowUps.AsNoTracking().Where(f => f.WorkerId == w.Id && (f.Status == "PENDING" || f.Status == "SCHEDULED")).OrderBy(f => f.DueDate), ct);
-        var content = await Db.AwarenessContent.AsNoTracking().Where(c => c.FactoryId == w.FactoryId && c.IsPublished).OrderByDescending(c => c.UpdatedAt).Take(30).ToListAsync(ct);
+        // The page's sections are independent: side by side when lanes are available.
+        var r = _m.StartReads(ct);
+        MedicalCareService CareOn(MedicalCore m) => ReferenceEquals(m, _m) ? this : new MedicalCareService(m);
+        var workerT = r.Run(m => m.WorkerDtoAsync(w.Id, ct));
+        var apptsT = r.Run(m => CareOn(m).AppointmentItemsAsync(m.Db.MedicalAppointments.AsNoTracking().Where(a => a.WorkerId == w.Id).OrderByDescending(a => a.CreatedAt).Take(20), ct));
+        var rxT = r.Run(m => m.Db.Prescriptions.AsNoTracking().Include(x => x.Items).Where(x => x.WorkerId == w.Id && x.Status != "DRAFT" && x.Status != "CANCELLED")
+            .OrderByDescending(x => x.FinalizedAt).Take(10).ToListAsync(ct));
+        var complaintsT = r.Run(m => MedicalQueries.ComplaintItemsAsync(m, m.Db.HealthcareComplaints.AsNoTracking().Where(c => c.WorkerId == w.Id && !c.IsAnonymous).OrderByDescending(c => c.CreatedAt).Take(20), ct));
+        var followT = r.Run(m => CareOn(m).FollowUpItemsAsync(m.Db.MedicalFollowUps.AsNoTracking().Where(f => f.WorkerId == w.Id && (f.Status == "PENDING" || f.Status == "SCHEDULED")).OrderBy(f => f.DueDate), ct));
+        var contentT = r.Run(m => m.Db.AwarenessContent.AsNoTracking().Where(c => c.FactoryId == w.FactoryId && c.IsPublished).OrderByDescending(c => c.UpdatedAt).Take(30).ToListAsync(ct));
         var today = Today;
-        var sessions = await MedicalQueries.AwarenessCampaignItemsAsync(_m, Db.AwarenessCampaigns.AsNoTracking()
-            .Where(c => c.FactoryId == w.FactoryId && c.Status != "CANCELLED" && (c.SessionDate >= today || Db.AwarenessParticipation.Any(p => p.CampaignId == c.Id && p.WorkerId == w.Id)))
-            .OrderByDescending(c => c.SessionDate).Take(10), ct);
+        var sessionsT = r.Run(m => MedicalQueries.AwarenessCampaignItemsAsync(m, m.Db.AwarenessCampaigns.AsNoTracking()
+            .Where(c => c.FactoryId == w.FactoryId && c.Status != "CANCELLED" && (c.SessionDate >= today || m.Db.AwarenessParticipation.Any(p => p.CampaignId == c.Id && p.WorkerId == w.Id)))
+            .OrderByDescending(c => c.SessionDate).Take(10), ct));
+        await Task.WhenAll(workerT, apptsT, rxT, complaintsT, followT, contentT, sessionsT);
+        var worker = workerT.Result; var appts = apptsT.Result; var rx = rxT.Result; var complaints = complaintsT.Result;
+        var follow = followT.Result; var content = contentT.Result; var sessions = sessionsT.Result;
         return AccessResult<MedSelfOverview>.Ok(new MedSelfOverview(worker, w.FactoryId, appts,
             rx.Select(x => new MedSelfPrescription(x.Id, x.Reference, x.Status, x.FinalizedAt, x.PrescriberEmail,
                 x.Items.OrderBy(i => i.Position).Select(i => new MedSelfPrescriptionItem(i.MedicineName, i.Dose, i.Frequency, i.DurationDays, i.Instructions)).ToList())).ToList(),

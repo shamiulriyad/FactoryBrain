@@ -54,15 +54,20 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
     {
         var list = await cams.OrderBy(c => c.Code).Take(500).ToListAsync(ct);
         var ids = list.Select(c => c.Id).ToList();
-        var sources = await _db.CameraSources.AsNoTracking().Where(s => s.RetiredAt == null && ids.Contains(s.CameraId)).ToDictionaryAsync(s => s.CameraId, ct);
-        var devices = (await _db.Devices.AsNoTracking().Where(d => d.CameraId != null && ids.Contains(d.CameraId.Value)).ToListAsync(ct))
-            .ToDictionary(d => d.CameraId!.Value);
-        var coverage = await _db.CameraCoverage.AsNoTracking().Where(v => v.RemovedAt == null && ids.Contains(v.CameraId))
-            .Select(v => new { v.CameraId, v.LineId, v.WorkstationId }).ToListAsync(ct);
-        var wsIds = coverage.Where(v => v.WorkstationId != null).Select(v => v.WorkstationId!.Value).Distinct().ToList();
-        var wsCodes = await _db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Code, ct);
+        // The cameras' sources, health devices and coverage (with each workstation's code) side by side when
+        // lanes are available.
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var sourcesT = r.Run(db => db.CameraSources.AsNoTracking().Where(s => s.RetiredAt == null && ids.Contains(s.CameraId)).ToDictionaryAsync(s => s.CameraId, ct));
+        var devicesT = r.Run(db => db.Devices.AsNoTracking().Where(d => d.CameraId != null && ids.Contains(d.CameraId.Value)).ToListAsync(ct));
+        var coverageT = r.Run(db => db.CameraCoverage.AsNoTracking().Where(v => v.RemovedAt == null && ids.Contains(v.CameraId))
+            .Select(v => new { v.CameraId, v.LineId, v.WorkstationId, WsCode = db.Workstations.Where(w => w.Id == v.WorkstationId).Select(w => w.Code).FirstOrDefault() })
+            .ToListAsync(ct));
+        await Task.WhenAll(sourcesT, devicesT, coverageT);
+        var sources = sourcesT.Result;
+        var devices = devicesT.Result.ToDictionary(d => d.CameraId!.Value);
+        var coverage = coverageT.Result;
         return list.Select(c => new CameraRow(c, sources.GetValueOrDefault(c.Id), devices.GetValueOrDefault(c.Id),
-            coverage.Where(v => v.CameraId == c.Id && v.WorkstationId != null).Select(v => wsCodes.GetValueOrDefault(v.WorkstationId!.Value, "?")).OrderBy(x => x).ToList(),
+            coverage.Where(v => v.CameraId == c.Id && v.WorkstationId != null).Select(v => v.WsCode ?? "?").OrderBy(x => x).ToList(),
             coverage.Where(v => v.CameraId == c.Id).Select(v => v.LineId).Distinct().ToList())).ToList();
     }
 
@@ -112,15 +117,19 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
     {
         var now = DateTimeOffset.UtcNow;
         var ids = rows.Select(r => r.Camera.Id).ToList();
-        var factories = await _db.Factories.AsNoTracking().ToDictionaryAsync(f => f.Id, f => f.Code, ct);
         var floorIds = rows.Select(r => r.Camera.FloorId).Distinct().ToList();
-        var floors = await _db.ProductionFloors.AsNoTracking().Where(f => floorIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Name, ct);
         var lineIds = rows.Where(r => r.Camera.LineId != null).Select(r => r.Camera.LineId!).Distinct().ToList();
-        var lines = await _db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
-        var zones = await _db.CameraZones.AsNoTracking().Where(z => z.IsActive && ids.Contains(z.CameraId)).GroupBy(z => z.CameraId)
-            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
-        var alerts = await CameraAlertsAsync(caller, ids, ct);
-        var last = await CameraLastEventsAsync(caller, ids, ct);
+        // Independent reads, side by side when lanes are available (copies on a lane have none of their own).
+        var p = ReadLanes.Start(_lanes, _db, ct);
+        var factoriesT = p.Run(db => db.Factories.AsNoTracking().ToDictionaryAsync(f => f.Id, f => f.Code, ct));
+        var floorsT = p.Run(db => db.ProductionFloors.AsNoTracking().Where(f => floorIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Name, ct));
+        var linesT = p.Run(db => db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct));
+        var zonesT = p.Run(db => db.CameraZones.AsNoTracking().Where(z => z.IsActive && ids.Contains(z.CameraId)).GroupBy(z => z.CameraId)
+            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct));
+        var alertsT = p.Run(db => (ReferenceEquals(db, _db) ? this : new MonitoringRoomService(db)).CameraAlertsAsync(caller, ids, ct));
+        var lastT = p.Run(db => (ReferenceEquals(db, _db) ? this : new MonitoringRoomService(db)).CameraLastEventsAsync(caller, ids, ct));
+        await Task.WhenAll(factoriesT, floorsT, linesT, zonesT, alertsT, lastT);
+        var (factories, floors, lines, zones, alerts, last) = (factoriesT.Result, floorsT.Result, linesT.Result, zonesT.Result, alertsT.Result, lastT.Result);
         return rows.Select(r =>
         {
             var c = r.Camera;
@@ -170,19 +179,25 @@ public sealed class MonitoringRoomService : IMonitoringRoomService
         var rows = await CameraRowsAsync(CameraService.InScope(_db, caller).Where(c => c.Id == id), ct);
         if (rows.Count == 0) return AccessResult<MonitoringCameraDetailDto>.NotFound("camera_not_found", "Camera not found.");
         var cam = (await CameraDtosAsync(caller, rows, ct))[0];
-        var zones = await _db.CameraZones.AsNoTracking().Where(z => z.CameraId == id && z.IsActive).OrderBy(z => z.Name)
-            .Select(z => new MonZone(z.Id, z.Name, z.ZoneType)).ToListAsync(ct);
-        var events = await MonitoringQueries.EventsInScope(_db, caller).Where(e => e.CameraId == id)
-            .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).Take(30).ToListAsync(ct);
-        var alerts = await MonitoringQueries.AlertsInScope(_db, caller).Where(a => a.CameraId == id && AlertStatuses.Active.Contains(a.Status))
-            .OrderByDescending(a => a.LastOccurredAt).Take(20).ToListAsync(ct);
-        var cvEvents = _db.MonitoringEvents.AsNoTracking().Where(e => e.CameraId == id && e.Producer == MonitoringProducers.CvService);
-        var lastCv = await cvEvents.MaxAsync(e => (DateTimeOffset?)e.OccurredAt, ct);
+        // The five reads are independent: side by side when lanes are there (activity is read even without a CV event; it then can't be true).
         var activityTypes = MonitoringEventTypes.Activity;
-        var activitySeen = lastCv is not null && await cvEvents.AnyAsync(e => activityTypes.Contains(e.EventType), ct);
+        IQueryable<MonitoringEvent> CvEvents(BunonBrainDbContext x) =>
+            x.MonitoringEvents.AsNoTracking().Where(e => e.CameraId == id && e.Producer == MonitoringProducers.CvService);
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var zonesT = reads.Run(x => x.CameraZones.AsNoTracking().Where(z => z.CameraId == id && z.IsActive).OrderBy(z => z.Name)
+            .Select(z => new MonZone(z.Id, z.Name, z.ZoneType)).ToListAsync(ct));
+        var eventsT = reads.Run(x => MonitoringQueries.EventsInScope(x, caller).Where(e => e.CameraId == id)
+            .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).Take(30).ToListAsync(ct));
+        var alertsT = reads.Run(x => MonitoringQueries.AlertsInScope(x, caller).Where(a => a.CameraId == id && AlertStatuses.Active.Contains(a.Status))
+            .OrderByDescending(a => a.LastOccurredAt).Take(20).ToListAsync(ct));
+        var lastCvT = reads.Run(x => CvEvents(x).MaxAsync(e => (DateTimeOffset?)e.OccurredAt, ct));
+        var anyActivityT = reads.Run(x => CvEvents(x).AnyAsync(e => activityTypes.Contains(e.EventType), ct));
+        await Task.WhenAll(zonesT, eventsT, alertsT, lastCvT, anyActivityT);
+        var (zones, events, alerts, lastCv) = (zonesT.Result, eventsT.Result, alertsT.Result, lastCvT.Result);
+        var activitySeen = lastCv is not null && anyActivityT.Result;
         var (aiStatus, aiMessage) = CvStatus(lastCv, activitySeen, DateTimeOffset.UtcNow);
         return AccessResult<MonitoringCameraDetailDto>.Ok(new MonitoringCameraDetailDto(cam, zones,
-            await MonitoringQueries.EventDtosAsync(_db, events, ct), await MonitoringQueries.AlertDtosAsync(_db, caller, alerts, ct), aiStatus, aiMessage));
+            await MonitoringQueries.EventDtosAsync(_db, events, ct, _lanes), await MonitoringQueries.AlertDtosAsync(_db, caller, alerts, ct, _lanes), aiStatus, aiMessage));
     }
 
     // ─── Activity ──────────────────────────────────────────────────────────

@@ -33,10 +33,13 @@ public sealed partial class CameraService : ICameraService
     private readonly AiSecretProtector _secrets;
     private readonly IMonitoringSystemHooks _monitoring;
     private readonly ILogger<CameraService> _log;
+    private readonly ReadLanes? _lanes;
 
-    public CameraService(BunonBrainDbContext db, ICameraFileStore files, AiSecretProtector secrets, IMonitoringSystemHooks monitoring, ILogger<CameraService> log)
+    /// <param name="lanes">Optional (DI gives them): a camera page's lookups run side by side.</param>
+    public CameraService(BunonBrainDbContext db, ICameraFileStore files, AiSecretProtector secrets, IMonitoringSystemHooks monitoring, ILogger<CameraService> log,
+        ReadLanes? lanes = null)
     {
-        _db = db; _files = files; _secrets = secrets; _monitoring = monitoring; _log = log;
+        _db = db; _files = files; _secrets = secrets; _monitoring = monitoring; _log = log; _lanes = lanes;
     }
 
     // ─── Reach ─────────────────────────────────────────────────────────────
@@ -517,21 +520,35 @@ public sealed partial class CameraService : ICameraService
         var floorIds = rows.Select(r => r.FloorId).Distinct().ToList();
         var deptIds = rows.Where(r => r.DepartmentId != null).Select(r => r.DepartmentId!.Value).Distinct().ToList();
 
-        var factories = await _db.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => new { f.Code, f.Name }, ct);
-        var floors = await _db.ProductionFloors.AsNoTracking().Where(f => floorIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => new OrgRef(f.Id, f.Code, f.Name), ct);
-        var depts = deptIds.Count == 0 ? new Dictionary<Guid, OrgRef>()
-            : await _db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct);
-        var sources = await _db.CameraSources.AsNoTracking().Where(s => s.RetiredAt == null && ids.Contains(s.CameraId)).ToDictionaryAsync(s => s.CameraId, ct);
-        var coverage = await _db.CameraCoverage.AsNoTracking().Where(v => v.RemovedAt == null && ids.Contains(v.CameraId)).OrderBy(v => v.CreatedAt).ToListAsync(ct);
-        var wsIds = coverage.Where(v => v.WorkstationId != null).Select(v => v.WorkstationId!.Value).Distinct().ToList();
-        var workstations = wsIds.Count == 0 ? new Dictionary<Guid, CameraWorkstationRef>()
-            : await _db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id))
+        // Every lookup is independent (the coverage's workstations and lines are read through a subquery of
+        // the same coverage rows), so they run side by side when lanes are available.
+        var rowLineIds = rows.Where(r => r.LineId != null).Select(r => r.LineId!).Distinct().ToList();
+        IQueryable<CameraCoverage> Coverage(BunonBrainDbContext db) => db.CameraCoverage.AsNoTracking().Where(v => v.RemovedAt == null && ids.Contains(v.CameraId));
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var factoriesT = r.Run(db => db.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => new { f.Code, f.Name }, ct));
+        var floorsT = r.Run(db => db.ProductionFloors.AsNoTracking().Where(f => floorIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => new OrgRef(f.Id, f.Code, f.Name), ct));
+        var deptsT = deptIds.Count == 0 ? Task.FromResult(new Dictionary<Guid, OrgRef>())
+            : r.Run(db => db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct));
+        var sourcesT = r.Run(db => db.CameraSources.AsNoTracking().Where(s => s.RetiredAt == null && ids.Contains(s.CameraId)).ToDictionaryAsync(s => s.CameraId, ct));
+        var coverageT = r.Run(db => Coverage(db).OrderBy(v => v.CreatedAt).ToListAsync(ct));
+        var workstationsT = r.Run(db =>
+        {
+            var coverage = Coverage(db);
+            return db.Workstations.AsNoTracking().Where(w => coverage.Any(v => v.WorkstationId == w.Id))
                 .ToDictionaryAsync(w => w.Id, w => new CameraWorkstationRef(w.Id, w.Code, w.LineId, w.IsActive), ct);
-        var lineIds = rows.Where(r => r.LineId != null).Select(r => r.LineId!).Concat(coverage.Select(v => v.LineId)).Distinct().ToList();
-        var lines = await _db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => new WorkerLineRef(l.Id, l.Name), ct);
-        var zoneCounts = await _db.CameraZones.AsNoTracking().Where(z => z.IsActive && ids.Contains(z.CameraId))
-            .GroupBy(z => z.CameraId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
-        var devices = await _db.Devices.AsNoTracking().Where(d => d.CameraId != null && ids.Contains(d.CameraId.Value)).ToDictionaryAsync(d => d.CameraId!.Value, ct);
+        });
+        var linesT = r.Run(db =>
+        {
+            var coverage = Coverage(db);
+            return db.ProductionLines.AsNoTracking().Where(l => rowLineIds.Contains(l.Id) || coverage.Any(v => v.LineId == l.Id))
+                .ToDictionaryAsync(l => l.Id, l => new WorkerLineRef(l.Id, l.Name), ct);
+        });
+        var zoneCountsT = r.Run(db => db.CameraZones.AsNoTracking().Where(z => z.IsActive && ids.Contains(z.CameraId))
+            .GroupBy(z => z.CameraId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct));
+        var devicesT = r.Run(db => db.Devices.AsNoTracking().Where(d => d.CameraId != null && ids.Contains(d.CameraId.Value)).ToDictionaryAsync(d => d.CameraId!.Value, ct));
+        await Task.WhenAll(factoriesT, floorsT, deptsT, sourcesT, coverageT, workstationsT, linesT, zoneCountsT, devicesT);
+        var (factories, floors, depts, sources, coverage) = (factoriesT.Result, floorsT.Result, deptsT.Result, sourcesT.Result, coverageT.Result);
+        var (workstations, lines, zoneCounts, devices) = (workstationsT.Result, linesT.Result, zoneCountsT.Result, devicesT.Result);
         var canManage = caller.Has(Permissions.CamerasManage);
         var now = DateTimeOffset.UtcNow;
 

@@ -117,13 +117,24 @@ internal sealed class FactoryClock
 
     public static async Task<FactoryClock> LoadAsync(BunonBrainDbContext db, Guid factoryId, CancellationToken ct)
     {
-        var tzId = await db.AttendancePolicies.AsNoTracking().Where(p => p.FactoryId == factoryId).Select(p => p.TimeZoneId).FirstOrDefaultAsync(ct) ?? AttendanceRules.DefaultTimeZone;
+        // One query (it is a network round trip): the time zone, the active shifts with their breaks and the
+        // recent holidays. The holidays are read from one day earlier than needed, because the local date is
+        // known only once the zone is (a local date is at most a day from the UTC date), and trimmed below.
+        var roughSince = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-HolidayLookbackDays - 1);
+        var row = await db.Factories.AsNoTracking().Where(f => f.Id == factoryId).Select(f => new
+        {
+            Tz = db.AttendancePolicies.Where(p => p.FactoryId == factoryId).Select(p => p.TimeZoneId).FirstOrDefault(),
+            Shifts = db.Shifts.Where(s => s.FactoryId == factoryId && s.IsActive).OrderBy(s => s.StartLocal)
+                .Select(s => new { s.Id, s.Code, s.Name, s.StartLocal, s.EndLocal, s.WorkingDays, Breaks = s.Breaks.Select(b => new { b.StartLocal, b.DurationMinutes }).ToList() })
+                .ToList(),
+            Holidays = db.FactoryHolidays.Where(h => h.FactoryId == factoryId && h.Date >= roughSince).Select(h => new { h.Date, h.Name }).ToList(),
+        }).AsSingleQuery().FirstOrDefaultAsync(ct);
+        var tzId = row?.Tz ?? AttendanceRules.DefaultTimeZone;
         // Route every lookup through the attendance rules: the API runs with invariant globalization, where IANA ids don't resolve by themselves.
         var zone = AttendanceRules.ResolveTimeZone(tzId) ?? AttendanceRules.ResolveTimeZone(AttendanceRules.DefaultTimeZone) ?? TimeZoneInfo.Utc;
-        var shifts = await db.Shifts.AsNoTracking().Include(s => s.Breaks).Where(s => s.FactoryId == factoryId && s.IsActive).OrderBy(s => s.StartLocal).ToListAsync(ct);
         var since = AttendanceCalculator.LocalDate(DateTimeOffset.UtcNow, zone).AddDays(-HolidayLookbackDays);
-        var holidays = await db.FactoryHolidays.AsNoTracking().Where(h => h.FactoryId == factoryId && h.Date >= since)
-            .Select(h => new { h.Date, h.Name }).ToListAsync(ct);
+        var shifts = row?.Shifts ?? new();
+        var holidays = (row?.Holidays ?? new()).Where(h => h.Date >= since).ToList();
         return new FactoryClock(factoryId, zone, tzId, shifts.Select(s => new PlanShift(s.Id, s.Code, s.Name, s.StartLocal, s.EndLocal, s.WorkingDays,
             s.Breaks.Select(b => new ScheduleBreak(b.StartLocal, b.DurationMinutes)).ToList())).ToList(),
             holidays.GroupBy(h => h.Date).ToDictionary(g => g.Key, g => g.First().Name));

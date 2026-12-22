@@ -53,7 +53,7 @@ public static class DeviceQueries
     public static DateTimeOffset? Deadline(DateTimeOffset? lastSeen, int offlineAfterSeconds) =>
         lastSeen?.AddSeconds(offlineAfterSeconds);
 
-    public static async Task<IReadOnlyList<DeviceDto>> ToDtosAsync(BunonBrainDbContext db, IReadOnlyList<Device> rows, CancellationToken ct)
+    public static async Task<IReadOnlyList<DeviceDto>> ToDtosAsync(BunonBrainDbContext db, IReadOnlyList<Device> rows, CancellationToken ct, ReadLanes? lanes = null)
     {
         if (rows.Count == 0) return Array.Empty<DeviceDto>();
         var factoryIds = rows.Select(r => r.FactoryId).Distinct().ToList();
@@ -63,12 +63,16 @@ public static class DeviceQueries
         var cameraIds = rows.Where(r => r.CameraId != null).Select(r => r.CameraId!.Value).Distinct().ToList();
         var readerIds = rows.Where(r => r.AttendanceReaderId != null).Select(r => r.AttendanceReaderId!.Value).Distinct().ToList();
 
-        var factories = await db.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct);
-        var lines = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => new WorkerLineRef(l.Id, l.Name), ct);
-        var ws = await db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => new DeviceLinkRef(w.Id, w.Code, w.Name), ct);
-        var machines = await db.Machines.AsNoTracking().Where(m => machineIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => new DeviceLinkRef(m.Id, m.Code, m.MachineType), ct);
-        var cameras = await db.Cameras.AsNoTracking().Where(c => cameraIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => new DeviceLinkRef(c.Id, c.Code, c.Name), ct);
-        var readers = await db.AttendanceReaders.AsNoTracking().Where(r => readerIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => new DeviceLinkRef(r.Id, r.Code, r.Name), ct);
+        // The six lookups are independent: side by side when lanes are there, one after another otherwise.
+        var reads = ReadLanes.Start(lanes, db, ct);
+        var factoriesT = reads.Run(x => x.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct));
+        var linesT = reads.Run(x => x.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => new WorkerLineRef(l.Id, l.Name), ct));
+        var wsT = reads.Run(x => x.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => new DeviceLinkRef(w.Id, w.Code, w.Name), ct));
+        var machinesT = reads.Run(x => x.Machines.AsNoTracking().Where(m => machineIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => new DeviceLinkRef(m.Id, m.Code, m.MachineType), ct));
+        var camerasT = reads.Run(x => x.Cameras.AsNoTracking().Where(c => cameraIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => new DeviceLinkRef(c.Id, c.Code, c.Name), ct));
+        var readersT = reads.Run(x => x.AttendanceReaders.AsNoTracking().Where(r => readerIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => new DeviceLinkRef(r.Id, r.Code, r.Name), ct));
+        await Task.WhenAll(factoriesT, linesT, wsT, machinesT, camerasT, readersT);
+        var (factories, lines, ws, machines, cameras, readers) = (factoriesT.Result, linesT.Result, wsT.Result, machinesT.Result, camerasT.Result, readersT.Result);
         var now = DateTimeOffset.UtcNow;
 
         return rows.Select(d =>
@@ -107,8 +111,9 @@ public sealed class DeviceService : IDeviceService
     private readonly BunonBrainDbContext _db;
 
     private readonly IMonitoringSystemHooks _monitoring;
+    private readonly ReadLanes? _lanes;
 
-    public DeviceService(BunonBrainDbContext db, IMonitoringSystemHooks monitoring) { _db = db; _monitoring = monitoring; }
+    public DeviceService(BunonBrainDbContext db, IMonitoringSystemHooks monitoring, ReadLanes? lanes = null) { _db = db; _monitoring = monitoring; _lanes = lanes; }
 
     private static AccessResult<T> NotFound<T>() => AccessResult<T>.NotFound("device_not_found", "Device not found.");
 
@@ -122,33 +127,45 @@ public sealed class DeviceService : IDeviceService
         var page = Math.Max(1, q.Page);
         var size = Math.Clamp(q.PageSize, 1, MaxPageSize);
         var now = DateTimeOffset.UtcNow;
-        var devices = DeviceQueries.InScope(_db, caller);
-        if (q.FactoryId is { } f) devices = devices.Where(d => d.FactoryId == f);
-        if (DeviceCategories.Parse(q.Category) is { } cat) devices = devices.Where(d => d.Category == cat);
-        if (DeviceStatuses.Parse(q.Status) is { } st) devices = devices.Where(d => d.Status == st);
-        if (HealthStatuses.Parse(q.Health) is { } h) devices = DeviceQueries.WithHealth(devices, h, now);
-        if (q.Simulated is { } sim) devices = devices.Where(d => d.IsSimulated == sim);
-        if (!string.IsNullOrWhiteSpace(q.LineId)) devices = devices.Where(d => d.LineId == q.LineId.Trim());
-        if (q.CameraId is { } cam) devices = devices.Where(d => d.CameraId == cam);
-        if (!string.IsNullOrWhiteSpace(q.Search))
+        // The count and the page side by side on their own contexts (one after another on the request's context without lanes).
+        IQueryable<Device> Filtered(BunonBrainDbContext x)
         {
-            var pattern = "%" + OrganizationService.Like(q.Search.Trim()) + "%";
-            devices = devices.Where(d => EF.Functions.ILike(d.Code, pattern, "\\") || EF.Functions.ILike(d.Name, pattern, "\\")
-                                         || (d.SerialNumber != null && EF.Functions.ILike(d.SerialNumber, pattern, "\\")));
+            var devices = DeviceQueries.InScope(x, caller);
+            if (q.FactoryId is { } f) devices = devices.Where(d => d.FactoryId == f);
+            if (DeviceCategories.Parse(q.Category) is { } cat) devices = devices.Where(d => d.Category == cat);
+            if (DeviceStatuses.Parse(q.Status) is { } st) devices = devices.Where(d => d.Status == st);
+            if (HealthStatuses.Parse(q.Health) is { } h) devices = DeviceQueries.WithHealth(devices, h, now);
+            if (q.Simulated is { } sim) devices = devices.Where(d => d.IsSimulated == sim);
+            if (!string.IsNullOrWhiteSpace(q.LineId)) devices = devices.Where(d => d.LineId == q.LineId.Trim());
+            if (q.CameraId is { } cam) devices = devices.Where(d => d.CameraId == cam);
+            if (!string.IsNullOrWhiteSpace(q.Search))
+            {
+                var pattern = "%" + OrganizationService.Like(q.Search.Trim()) + "%";
+                devices = devices.Where(d => EF.Functions.ILike(d.Code, pattern, "\\") || EF.Functions.ILike(d.Name, pattern, "\\")
+                                             || (d.SerialNumber != null && EF.Functions.ILike(d.SerialNumber, pattern, "\\")));
+            }
+            return devices;
         }
-        var total = await devices.CountAsync(ct);
-        var desc = q.Sort?.StartsWith('-') == true;
-        devices = q.Sort?.TrimStart('-').ToLowerInvariant() switch
+        IQueryable<Device> Page(BunonBrainDbContext x)
         {
-            "name" => desc ? devices.OrderByDescending(d => d.Name) : devices.OrderBy(d => d.Name),
-            "category" => desc ? devices.OrderByDescending(d => d.Category).ThenBy(d => d.Code) : devices.OrderBy(d => d.Category).ThenBy(d => d.Code),
-            "lastseen" => desc ? devices.OrderByDescending(d => d.LastSeenAt) : devices.OrderBy(d => d.LastSeenAt),
-            "health" => desc ? devices.OrderByDescending(d => d.Status).ThenByDescending(d => d.ConnectionStatus).ThenBy(d => d.Code)
-                             : devices.OrderBy(d => d.Status).ThenBy(d => d.ConnectionStatus).ThenBy(d => d.Code),
-            _ => desc ? devices.OrderByDescending(d => d.Code) : devices.OrderBy(d => d.Code),
-        };
-        var rows = await devices.Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<DeviceDto>(await DeviceQueries.ToDtosAsync(_db, rows, ct), page, size, total);
+            var devices = Filtered(x);
+            var desc = q.Sort?.StartsWith('-') == true;
+            devices = q.Sort?.TrimStart('-').ToLowerInvariant() switch
+            {
+                "name" => desc ? devices.OrderByDescending(d => d.Name) : devices.OrderBy(d => d.Name),
+                "category" => desc ? devices.OrderByDescending(d => d.Category).ThenBy(d => d.Code) : devices.OrderBy(d => d.Category).ThenBy(d => d.Code),
+                "lastseen" => desc ? devices.OrderByDescending(d => d.LastSeenAt) : devices.OrderBy(d => d.LastSeenAt),
+                "health" => desc ? devices.OrderByDescending(d => d.Status).ThenByDescending(d => d.ConnectionStatus).ThenBy(d => d.Code)
+                                 : devices.OrderBy(d => d.Status).ThenBy(d => d.ConnectionStatus).ThenBy(d => d.Code),
+                _ => desc ? devices.OrderByDescending(d => d.Code) : devices.OrderBy(d => d.Code),
+            };
+            return devices.Skip((page - 1) * size).Take(size);
+        }
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var totalT = reads.Run(x => Filtered(x).CountAsync(ct));
+        var rowsT = reads.Run(x => Page(x).ToListAsync(ct));
+        await Task.WhenAll(totalT, rowsT);
+        return new PagedResult<DeviceDto>(await DeviceQueries.ToDtosAsync(_db, rowsT.Result, ct, _lanes), page, size, totalT.Result);
     }
 
     public async Task<AccessResult<DeviceDto>> GetAsync(AccessContext caller, Guid id, CancellationToken ct)

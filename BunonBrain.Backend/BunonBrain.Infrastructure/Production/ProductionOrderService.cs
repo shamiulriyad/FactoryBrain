@@ -27,10 +27,12 @@ public sealed class ProductionOrderService : IProductionOrderService
 
     private readonly BunonBrainDbContext _db;
     private readonly ProductionReadModel _read;
+    private readonly ReadLanes? _lanes;
 
-    public ProductionOrderService(BunonBrainDbContext db, ProductionOptions options)
+    /// <param name="lanes">Optional (DI gives them): the order list's count and page are read side by side.</param>
+    public ProductionOrderService(BunonBrainDbContext db, ProductionOptions options, ReadLanes? lanes = null)
     {
-        _db = db; _read = new ProductionReadModel(db, options);
+        _db = db; _read = new ProductionReadModel(db, options); _lanes = lanes;
     }
 
     // ── Reads ───────────────────────────────────────────────────────────────
@@ -60,35 +62,50 @@ public sealed class ProductionOrderService : IProductionOrderService
         if (q.Sort is not null and not ("due" or "newest" or "priority")) errors.Add("sort", "sort must be due, newest or priority.");
         if (errors.Count > 0) return ProductionResult<Paged<OrderListItem>>.Invalid(errors);
 
-        var query = PlanningScope.Orders(_db, caller);
-        if (statuses is not null) query = query.Where(o => statuses.Contains(o.Status));
-        if (q.StyleId is { } sid) query = query.Where(o => o.StyleId == sid);
-        if (q.FactoryId is { } fid) query = query.Where(o => o.FactoryId == fid);
-        if (priority is not null) query = query.Where(o => o.Priority == priority);
-        if (Clean(q.Q) is { } text)
+        var text = Clean(q.Q);
+        IQueryable<ProductionOrder> Query(BunonBrainDbContext db)
         {
-            var pattern = "%" + EscapeLike(text) + "%";
-            query = query.Where(o => EF.Functions.ILike(o.OrderNumber, pattern, "\\") || (o.Buyer != null && EF.Functions.ILike(o.Buyer, pattern, "\\"))
-                                     || (o.OrderReference != null && EF.Functions.ILike(o.OrderReference, pattern, "\\")));
+            var query = PlanningScope.Orders(db, caller);
+            if (statuses is not null) query = query.Where(o => statuses.Contains(o.Status));
+            if (q.StyleId is { } sid) query = query.Where(o => o.StyleId == sid);
+            if (q.FactoryId is { } fid) query = query.Where(o => o.FactoryId == fid);
+            if (priority is not null) query = query.Where(o => o.Priority == priority);
+            if (text is not null)
+            {
+                var pattern = "%" + EscapeLike(text) + "%";
+                query = query.Where(o => EF.Functions.ILike(o.OrderNumber, pattern, "\\") || (o.Buyer != null && EF.Functions.ILike(o.Buyer, pattern, "\\"))
+                                         || (o.OrderReference != null && EF.Functions.ILike(o.OrderReference, pattern, "\\")));
+            }
+            return query;
         }
-        var total = await query.CountAsync(ct);
-        var ordered = q.Sort switch
+        // The count and the page side by side when lanes are available. The page brings each order's style,
+        // sewing output and active plan count in the same query (they were three more queries).
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var totalT = r.Run(db => Query(db).CountAsync(ct));
+        var pageT = r.Run(db =>
         {
-            "newest" => query.OrderByDescending(o => o.CreatedAt).ThenBy(o => o.OrderNumber),
-            "priority" => query.OrderByDescending(o => o.Priority == "URGENT" ? 3 : o.Priority == "HIGH" ? 2 : o.Priority == "NORMAL" ? 1 : 0).ThenBy(o => o.DueDate).ThenBy(o => o.OrderNumber),
-            _ => query.OrderBy(o => o.DueDate).ThenBy(o => o.OrderNumber),
-        };
-        var rows = await ordered.Skip((q.Page - 1) * q.PageSize).Take(q.PageSize).ToListAsync(ct);
-
-        var ids = rows.Select(o => o.Id).ToList();
-        var styleIds = rows.Select(o => o.StyleId).Distinct().ToList();
-        var styles = await _db.ProductionStyles.AsNoTracking().Where(s => styleIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
-        var produced = await _db.ProductionOutputEvents.AsNoTracking()
-            .Where(e => ids.Contains(e.OrderId) && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput)
-            .GroupBy(e => e.OrderId).Select(g => new { g.Key, Good = g.Sum(e => e.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Good, ct);
-        var activePlans = await _db.ProductionPlans.AsNoTracking()
-            .Where(p => ids.Contains(p.OrderId) && p.Status == ProductionPlanStatus.Active)
-            .GroupBy(p => p.OrderId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+            var query = Query(db);
+            var ordered = q.Sort switch
+            {
+                "newest" => query.OrderByDescending(o => o.CreatedAt).ThenBy(o => o.OrderNumber),
+                "priority" => query.OrderByDescending(o => o.Priority == "URGENT" ? 3 : o.Priority == "HIGH" ? 2 : o.Priority == "NORMAL" ? 1 : 0).ThenBy(o => o.DueDate).ThenBy(o => o.OrderNumber),
+                _ => query.OrderBy(o => o.DueDate).ThenBy(o => o.OrderNumber),
+            };
+            return ordered.Skip((q.Page - 1) * q.PageSize).Take(q.PageSize).Select(o => new
+            {
+                O = o,
+                Style = db.ProductionStyles.Where(s => s.Id == o.StyleId).Select(s => new { s.Code, s.Name }).FirstOrDefault(),
+                Good = db.ProductionOutputEvents.Where(e => e.OrderId == o.Id && !e.IsSuperseded && e.Stage == ProductionStage.SewingOutput).Sum(e => (int?)e.Quantity) ?? 0,
+                Plans = db.ProductionPlans.Count(p => p.OrderId == o.Id && p.Status == ProductionPlanStatus.Active),
+            }).ToListAsync(ct);
+        });
+        await Task.WhenAll(totalT, pageT);
+        var total = totalT.Result;
+        var page = pageT.Result;
+        var rows = page.Select(x => x.O).ToList();
+        var styles = page.Where(x => x.Style is not null).GroupBy(x => x.O.StyleId).ToDictionary(g => g.Key, g => g.First().Style!);
+        var produced = page.ToDictionary(x => x.O.Id, x => x.Good);
+        var activePlans = page.ToDictionary(x => x.O.Id, x => x.Plans);
 
         var now = DateTime.UtcNow;
         // Delay risk of the live orders on this page, from one load of their inputs.

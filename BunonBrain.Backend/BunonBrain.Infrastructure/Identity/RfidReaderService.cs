@@ -24,7 +24,11 @@ namespace BunonBrain.Infrastructure.Identity;
 public sealed class RfidReaderService : IRfidReaderService
 {
     private readonly BunonBrainDbContext _db;
-    public RfidReaderService(BunonBrainDbContext db) { _db = db; }
+    private readonly ReadLanes? _lanes;
+
+    /// <param name="lanes">Optional (DI gives them): the reader list's independent reads run side by side. The identity
+    /// overview calls this service from its first section, which runs on the request's context and holds no lane.</param>
+    public RfidReaderService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
     public async Task<IReadOnlyList<RfidReaderDto>> ReadersAsync(AccessContext caller, Guid? factoryId, CancellationToken ct)
     {
@@ -40,20 +44,33 @@ public sealed class RfidReaderService : IRfidReaderService
         if (devices.Count == 0) return Array.Empty<RfidReaderDto>();
         var now = DateTimeOffset.UtcNow;
         var ids = devices.Select(d => d.Id).ToList();
-        var mappings = await _db.RfidReaderMappings.AsNoTracking().Where(m => ids.Contains(m.DeviceId) && m.EffectiveTo == null).ToListAsync(ct);
-        var mappingDtos = await MappingDtosAsync(mappings, ct);
-        var factories = await _db.Factories.AsNoTracking().ToDictionaryAsync(f => f.Id, f => f.Code, ct);
         var hourAgo = now.AddHours(-1);
-        var reads = await _db.RfidReadEvents.AsNoTracking().Where(r => ids.Contains(r.DeviceId) && r.OccurredAt >= now.AddDays(-7))
-            .GroupBy(r => r.DeviceId).Select(g => new { g.Key, Hour = g.Count(r => r.OccurredAt >= hourAgo), Last = g.Max(r => r.OccurredAt) })
-            .ToDictionaryAsync(x => x.Key, ct);
-        // The camera zones of each mapped workstation (what the engine will look at).
-        var wsIds = mappings.Where(m => m.WorkstationId != null).Select(m => m.WorkstationId!.Value).ToList();
-        var zoneIds = mappings.Where(m => m.CameraZoneId != null).Select(m => m.CameraZoneId!.Value).ToList();
-        var zones = await _db.CameraZones.AsNoTracking().Where(z => z.IsActive && ((z.WorkstationId != null && wsIds.Contains(z.WorkstationId.Value)) || zoneIds.Contains(z.Id)))
-            .ToListAsync(ct);
-        var camIds = zones.Select(z => z.CameraId).Distinct().ToList();
-        var cams = await _db.Cameras.AsNoTracking().Where(c => camIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Code, ct);
+        var weekAgo = now.AddDays(-7);
+        IQueryable<RfidReaderMapping> Current(BunonBrainDbContext db) => db.RfidReaderMappings.AsNoTracking().Where(m => ids.Contains(m.DeviceId) && m.EffectiveTo == null);
+        // Four independent queries, side by side when lanes are available: the current mappings with their
+        // names, the factory codes, the reads per reader, and the camera zones (with their camera's code) of
+        // each mapped workstation or zone (what the engine will look at).
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var mappingsT = r.Run(db => MappingRowsAsync(db, Current(db), ct));
+        var factoriesT = r.Run(db => db.Factories.AsNoTracking().ToDictionaryAsync(f => f.Id, f => f.Code, ct));
+        var readsT = r.Run(db => db.RfidReadEvents.AsNoTracking().Where(e => ids.Contains(e.DeviceId) && e.OccurredAt >= weekAgo)
+            .GroupBy(e => e.DeviceId).Select(g => new { g.Key, Hour = g.Count(e => e.OccurredAt >= hourAgo), Last = g.Max(e => e.OccurredAt) })
+            .ToDictionaryAsync(x => x.Key, ct));
+        var zonesT = r.Run(db =>
+        {
+            var current = Current(db);
+            return db.CameraZones.AsNoTracking()
+                .Where(z => z.IsActive && ((z.WorkstationId != null && current.Any(m => m.WorkstationId == z.WorkstationId)) || current.Any(m => m.CameraZoneId == z.Id)))
+                .Select(z => new { Z = z, Cam = db.Cameras.Where(c => c.Id == z.CameraId).Select(c => c.Code).FirstOrDefault() }).ToListAsync(ct);
+        });
+        await Task.WhenAll(mappingsT, factoriesT, readsT, zonesT);
+        var mappings = mappingsT.Result.Select(x => x.M).ToList();
+        var mappingDtos = mappingsT.Result.ToDictionary(x => x.M.Id, x => x.Dto);
+        var factories = factoriesT.Result;
+        var reads = readsT.Result;
+        var zones = zonesT.Result.Select(x => x.Z).ToList();
+        var cams = new Dictionary<Guid, string>();
+        foreach (var x in zonesT.Result) if (x.Cam is not null) cams[x.Z.CameraId] = x.Cam;
         return devices.Select(d =>
         {
             var m = mappings.FirstOrDefault(x => x.DeviceId == d.Id);
@@ -71,27 +88,32 @@ public sealed class RfidReaderService : IRfidReaderService
 
     private async Task<Dictionary<Guid, ReaderMappingDto>> MappingDtosAsync(List<RfidReaderMapping> rows, CancellationToken ct)
     {
-        var deps = rows.Where(r => r.DepartmentId != null).Select(r => r.DepartmentId!.Value).Distinct().ToList();
-        var floors = rows.Where(r => r.FloorId != null).Select(r => r.FloorId!.Value).Distinct().ToList();
-        var lines = rows.Where(r => r.LineId != null).Select(r => r.LineId!).Distinct().ToList();
-        var ws = rows.Where(r => r.WorkstationId != null).Select(r => r.WorkstationId!.Value).Distinct().ToList();
-        var zs = rows.Where(r => r.CameraZoneId != null).Select(r => r.CameraZoneId!.Value).Distinct().ToList();
-        var depN = await _db.Departments.AsNoTracking().Where(d => deps.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
-        var floorN = await _db.ProductionFloors.AsNoTracking().Where(f => floors.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Name, ct);
-        var lineN = await _db.ProductionLines.AsNoTracking().Where(l => lines.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
-        var wsN = await _db.Workstations.AsNoTracking().Where(w => ws.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Code, ct);
-        var zones = await _db.CameraZones.AsNoTracking().Where(z => zs.Contains(z.Id)).Select(z => new { z.Id, z.Name, z.CameraId }).ToListAsync(ct);
-        var zcams = zones.Select(z => z.CameraId).Distinct().ToList();
-        var camN = await _db.Cameras.AsNoTracking().Where(c => zcams.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Code, ct);
-        return rows.ToDictionary(r => r.Id, r =>
+        var ids = rows.Select(r => r.Id).ToList();
+        return (await MappingRowsAsync(_db, _db.RfidReaderMappings.AsNoTracking().Where(m => ids.Contains(m.Id)), ct)).ToDictionary(x => x.M.Id, x => x.Dto);
+    }
+
+    /// <summary>Stored mappings with their department, floor, line, workstation, zone and zone camera names, in one query.</summary>
+    private static async Task<List<(RfidReaderMapping M, ReaderMappingDto Dto)>> MappingRowsAsync(BunonBrainDbContext db, IQueryable<RfidReaderMapping> q, CancellationToken ct)
+    {
+        var rows = await q.Select(m => new
         {
-            var z = zones.FirstOrDefault(x => x.Id == r.CameraZoneId);
-            return new ReaderMappingDto(r.Id, r.DeviceId, r.Precision, MappingPrecisions.WorkstationLevel.Contains(r.Precision), r.DepartmentId,
-                r.DepartmentId is { } d ? depN.GetValueOrDefault(d) : null, r.FloorId, r.FloorId is { } f ? floorN.GetValueOrDefault(f) : null,
-                r.LineId is null ? null : new MonLine(r.LineId, lineN.GetValueOrDefault(r.LineId, r.LineId)),
-                r.WorkstationId is { } w ? new MonRef(w, wsN.GetValueOrDefault(w, "?"), null) : null, r.CameraZoneId, z?.Name,
-                z is null ? null : camN.GetValueOrDefault(z.CameraId), r.Location, r.EffectiveFrom, r.EffectiveTo, r.CreatedByEmail);
-        });
+            M = m,
+            Dept = db.Departments.Where(d => d.Id == m.DepartmentId).Select(d => d.Name).FirstOrDefault(),
+            Floor = db.ProductionFloors.Where(f => f.Id == m.FloorId).Select(f => f.Name).FirstOrDefault(),
+            Line = db.ProductionLines.Where(l => l.Id == m.LineId).Select(l => l.Name).FirstOrDefault(),
+            Ws = db.Workstations.Where(w => w.Id == m.WorkstationId).Select(w => w.Code).FirstOrDefault(),
+            Zone = db.CameraZones.Where(z => z.Id == m.CameraZoneId).Select(z => z.Name).FirstOrDefault(),
+            ZoneCam = db.CameraZones.Where(z => z.Id == m.CameraZoneId).Select(z => db.Cameras.Where(c => c.Id == z.CameraId).Select(c => c.Code).FirstOrDefault()).FirstOrDefault(),
+        }).ToListAsync(ct);
+        return rows.Select(x =>
+        {
+            var r = x.M;
+            return (r, new ReaderMappingDto(r.Id, r.DeviceId, r.Precision, MappingPrecisions.WorkstationLevel.Contains(r.Precision), r.DepartmentId,
+                r.DepartmentId is null ? null : x.Dept, r.FloorId, r.FloorId is null ? null : x.Floor,
+                r.LineId is null ? null : new MonLine(r.LineId, x.Line ?? r.LineId),
+                r.WorkstationId is { } w ? new MonRef(w, x.Ws ?? "?", null) : null, r.CameraZoneId, r.CameraZoneId is null ? null : x.Zone,
+                r.CameraZoneId is null ? null : x.ZoneCam, r.Location, r.EffectiveFrom, r.EffectiveTo, r.CreatedByEmail));
+        }).ToList();
     }
 
     public async Task<AccessResult<RfidReaderDto>> SetMappingAsync(AccessContext caller, Guid deviceId, ReaderMappingRequest req, string? traceId, CancellationToken ct)

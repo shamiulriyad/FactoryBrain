@@ -39,11 +39,16 @@ public sealed class IdentityAssociationService : IIdentityAssociationService
     private readonly IRfidReaderService _readers;
     private readonly ILogger<IdentityAssociationService> _log;
 
+    private readonly ReadLanes? _lanes;
+
     public IdentityAssociationService(BunonBrainDbContext db, IdentityEvidenceEvaluator evidence, IIdentityPublisher publisher, IOptions<IdentityOptions> options,
-        IRfidReaderService readers, ILogger<IdentityAssociationService> log)
+        IRfidReaderService readers, ILogger<IdentityAssociationService> log, ReadLanes? lanes = null)
     {
-        _db = db; _evidence = evidence; _publisher = publisher; _o = options.Value; _readers = readers; _log = log;
+        _db = db; _evidence = evidence; _publisher = publisher; _o = options.Value; _readers = readers; _log = log; _lanes = lanes;
     }
+
+    /// <summary>A read-only copy on a lane's context, for the overview's parts (no lanes of its own; it never uses the readers service).</summary>
+    private IdentityAssociationService On(BunonBrainDbContext db) => new(db, _evidence, _publisher, Options.Create(_o), _readers, _log);
 
     internal static Task LockFactoryAsync(BunonBrainDbContext db, Guid factoryId, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({"identity:" + factoryId.ToString("N")}))", ct);
@@ -332,37 +337,73 @@ public sealed class IdentityAssociationService : IIdentityAssociationService
     public async Task<IdentityOverviewDto> OverviewAsync(AccessContext caller, Guid? factoryId, string? lineId, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
-        var tracks = await TrackIdentitiesAsync(caller, factoryId, lineId, null, ct);
-        var scope = IdentityQueries.InScope(_db, caller);
-        if (factoryId is { } f) scope = scope.Where(a => a.FactoryId == f);
-        if (!string.IsNullOrWhiteSpace(lineId)) { var l = lineId.Trim(); scope = scope.Where(a => a.LineId == l); }
-        var verifiedNow = await IdentityQueries.CurrentlyVerified(_db, scope, now).CountAsync(ct);
-        var review = await scope.Where(a => AssociationStatuses.NeedsReview.Contains(a.Status) && a.EndAt == null)
-            .OrderByDescending(a => a.UpdatedAt).Take(20).ToListAsync(ct);
-        var reviewCount = await scope.CountAsync(a => AssociationStatuses.NeedsReview.Contains(a.Status) && a.EndAt == null, ct);
-        var scopeIds = scope.Select(a => a.Id);
-        var history = await _db.IdentityAssociationHistory.AsNoTracking().Where(h => scopeIds.Contains(h.AssociationId))
-            .OrderByDescending(h => h.At).ThenByDescending(h => h.Id).Take(30).ToListAsync(ct);
-        var histAssoc = history.Select(h => h.AssociationId).Distinct().ToList();
-        var hRows = await _db.WorkerTrackAssociations.AsNoTracking().Where(a => histAssoc.Contains(a.Id))
-            .Select(a => new { a.Id, a.Number, a.CameraId, a.TrackId, a.IsSimulated }).ToDictionaryAsync(a => a.Id, ct);
-        var hCams = hRows.Values.Select(v => v.CameraId).Distinct().ToList();
-        var camCodes = await _db.Cameras.AsNoTracking().Where(c => hCams.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Code, ct);
-        var changes = history.Select(h =>
+        IQueryable<WorkerTrackAssociation> Scope(BunonBrainDbContext db)
         {
-            var a = hRows[h.AssociationId];
-            return new AssociationChangeDto(h.Id, h.AssociationId, IdentityQueries.Code(a.Number), camCodes.GetValueOrDefault(a.CameraId, "?"), a.TrackId,
-                h.Action, h.FromStatus, h.ToStatus, h.Reason, h.IsManual, h.ActorEmail, h.At, a.IsSimulated);
-        }).ToList();
-        var readers = await _readers.ReadersAsync(caller, factoryId, ct);
-        var reads = ReadsScope(caller, factoryId);
-        var pendingReads = await reads.CountAsync(r => r.Evaluation == AssociationStatuses.Pending, ct);
-        var recentReads = await IdentityQueries.ReadDtosAsync(_db, await reads.OrderByDescending(r => r.OccurredAt).ThenByDescending(r => r.Id).Take(15).ToListAsync(ct), ct);
+            var scope = IdentityQueries.InScope(db, caller);
+            if (factoryId is { } f) scope = scope.Where(a => a.FactoryId == f);
+            if (!string.IsNullOrWhiteSpace(lineId)) { var l = lineId.Trim(); scope = scope.Where(a => a.LineId == l); }
+            return scope;
+        }
+
+        // Independent sections. With lanes they run side by side, each on its own connection (every query
+        // is a network round trip); without, one after another. The readers come from the readers service,
+        // which uses the request's own context, so that section is always the first (the request's) one.
+        List<TrackIdentityDto> tracks = new();
+        IReadOnlyList<RfidReaderDto> readers = Array.Empty<RfidReaderDto>();
+        int verifiedNow = 0, reviewCount = 0, pendingReads = 0;
+        IReadOnlyList<AssociationDto> review = Array.Empty<AssociationDto>();
+        List<AssociationChangeDto> changes = new();
+        IReadOnlyList<RfidReadDto> recentReads = Array.Empty<RfidReadDto>();
+        var sections = new List<Func<IdentityAssociationService, Task>>
+        {
+            async svc => readers = await svc._readers.ReadersAsync(caller, factoryId, ct),
+            async svc => tracks = await svc.TrackIdentitiesAsync(caller, factoryId, lineId, null, ct),
+            async svc =>
+            {
+                var scope = Scope(svc._db);
+                verifiedNow = await IdentityQueries.CurrentlyVerified(svc._db, scope, now).CountAsync(ct);
+                reviewCount = await scope.CountAsync(a => AssociationStatuses.NeedsReview.Contains(a.Status) && a.EndAt == null, ct);
+            },
+            async svc =>
+            {
+                var rows = await Scope(svc._db).Where(a => AssociationStatuses.NeedsReview.Contains(a.Status) && a.EndAt == null)
+                    .OrderByDescending(a => a.UpdatedAt).Take(20).ToListAsync(ct);
+                review = await IdentityQueries.DtosAsync(svc._db, rows, now, ct);
+            },
+            async svc =>
+            {
+                var db = svc._db;
+                var scopeIds = Scope(db).Select(a => a.Id);
+                var history = await db.IdentityAssociationHistory.AsNoTracking().Where(h => scopeIds.Contains(h.AssociationId))
+                    .OrderByDescending(h => h.At).ThenByDescending(h => h.Id).Take(30).ToListAsync(ct);
+                var histAssoc = history.Select(h => h.AssociationId).Distinct().ToList();
+                // Each association with its camera's code, in one query.
+                var hRows = await db.WorkerTrackAssociations.AsNoTracking().Where(a => histAssoc.Contains(a.Id))
+                    .Select(a => new { a.Id, a.Number, a.CameraId, a.TrackId, a.IsSimulated, CameraCode = db.Cameras.Where(c => c.Id == a.CameraId).Select(c => c.Code).FirstOrDefault() })
+                    .ToDictionaryAsync(a => a.Id, ct);
+                changes = history.Select(h =>
+                {
+                    var a = hRows[h.AssociationId];
+                    return new AssociationChangeDto(h.Id, h.AssociationId, IdentityQueries.Code(a.Number), a.CameraCode ?? "?", a.TrackId,
+                        h.Action, h.FromStatus, h.ToStatus, h.Reason, h.IsManual, h.ActorEmail, h.At, a.IsSimulated);
+                }).ToList();
+            },
+            async svc =>
+            {
+                var reads = svc.ReadsScope(caller, factoryId);
+                pendingReads = await reads.CountAsync(r => r.Evaluation == AssociationStatuses.Pending, ct);
+                recentReads = await IdentityQueries.ReadDtosAsync(svc._db, await reads.OrderByDescending(r => r.OccurredAt).ThenByDescending(r => r.Id).Take(15).ToListAsync(ct), ct);
+            },
+        };
+        if (_lanes is null)
+            foreach (var section in sections) await section(this);
+        else
+            await Task.WhenAll(sections.Select((section, i) => i == 0 ? section(this) : _lanes.RunAsync(async db => { await section(On(db)); return true; }, ct)));
+
         var counts = new IdentityCounts(verifiedNow, tracks.Count(t => t.Identity == AssociationStatuses.Unverified),
             tracks.Count(t => AssociationStatuses.NeedsReview.Contains(t.Identity)), reviewCount, pendingReads,
             readers.Count(r => r.Health == "Online"), readers.Count);
-        return new IdentityOverviewDto(now, counts, tracks.Take(200).ToList(), await IdentityQueries.DtosAsync(_db, review, now, ct), changes, readers,
-            recentReads, OverviewNote);
+        return new IdentityOverviewDto(now, counts, tracks.Take(200).ToList(), review, changes, readers, recentReads, OverviewNote);
     }
 
     private IQueryable<RfidReadEvent> ReadsScope(AccessContext caller, Guid? factoryId)

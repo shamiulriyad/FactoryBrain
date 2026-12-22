@@ -28,8 +28,9 @@ public sealed class ActivityAnalyticsService : IActivityAnalytics
         "never used for pay, deductions, discipline or ranking individual workers.";
 
     private readonly BunonBrainDbContext _db;
+    private readonly ReadLanes? _lanes;
 
-    public ActivityAnalyticsService(BunonBrainDbContext db) { _db = db; }
+    public ActivityAnalyticsService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
     public async Task<AccessResult<ActivityInsightsDto>> ActivityAsync(AccessContext caller, AnalyticsFilter filter, CancellationToken ct)
     {
@@ -72,7 +73,7 @@ public sealed class ActivityAnalyticsService : IActivityAnalytics
         return (w.ToString(), args);
     }
 
-    private IQueryable<T> Query<T>(string sql, List<object> args) => _db.Database.SqlQuery<T>(FormattableStringFactory.Create(sql, args.ToArray()));
+    private static IQueryable<T> Query<T>(BunonBrainDbContext db, string sql, List<object> args) => db.Database.SqlQuery<T>(FormattableStringFactory.Create(sql, args.ToArray()));
 
     public sealed class LabelRow { public DateOnly Day { get; set; } public string LineId { get; set; } = ""; public string Activity { get; set; } = ""; public bool Uncertain { get; set; } public long N { get; set; } }
     public sealed class BandRow { public string Band { get; set; } = ""; public long N { get; set; } }
@@ -88,34 +89,48 @@ public sealed class ActivityAnalyticsService : IActivityAnalytics
         var (w1, a1) = Scope(ctx, family.Types);
         var tzArg = a1.Count; a1.Add(tz);
         var unc = a1.Count; a1.Add(uncertainType);
-        var labels = await Query<LabelRow>(
+        // Round 1, side by side (one after another without lanes): the three event reads, the identity counts and the active cameras.
+        var p = ReadLanes.Start(_lanes, _db, ct);
+        var labelsT = p.Run(x => Query<LabelRow>(x,
             $"SELECT (e.\"OccurredAt\" AT TIME ZONE {{{tzArg}}})::date AS \"Day\", COALESCE(e.\"LineId\", '') AS \"LineId\", " +
             $"UPPER(COALESCE(e.\"Payload\"::jsonb ->> 'activity', 'UNKNOWN')) AS \"Activity\", (e.\"EventType\" = {{{unc}}}) AS \"Uncertain\", count(*) AS \"N\" " +
-            $"FROM monitoring_events e WHERE {w1} GROUP BY 1, 2, 3, 4", a1).ToListAsync(ct);
+            $"FROM monitoring_events e WHERE {w1} GROUP BY 1, 2, 3, 4", a1).ToListAsync(ct));
 
         // 2. Confidence bands (predictions with a confidence).
         var (w2, a2) = Scope(ctx, family.Types);
-        var bands = await Query<BandRow>(
+        var bandsT = p.Run(x => Query<BandRow>(x,
             "SELECT CASE WHEN e.\"Confidence\" < 0.5 THEN '< 0.5' WHEN e.\"Confidence\" < 0.7 THEN '0.5 – 0.7' WHEN e.\"Confidence\" < 0.9 THEN '0.7 – 0.9' ELSE '≥ 0.9' END AS \"Band\", " +
-            $"count(*) AS \"N\" FROM monitoring_events e WHERE {w2} AND e.\"Confidence\" IS NOT NULL GROUP BY 1", a2).ToListAsync(ct);
+            $"count(*) AS \"N\" FROM monitoring_events e WHERE {w2} AND e.\"Confidence\" IS NOT NULL GROUP BY 1", a2).ToListAsync(ct));
 
         // 3. Camera coverage: hours with any vision event, tracks, predictions, observation time (per track last − first, capped at 12 h).
         var (w3, a3) = Scope(ctx, MonitoringEventTypes.Vision);
         var fam = a3.Count; a3.Add(family.Types);
-        var cameras = await Query<CameraRow>(
+        var camerasT = p.Run(x => Query<CameraRow>(x,
             "SELECT t.\"CameraId\" AS \"CameraId\", max(h.\"Hours\") AS \"Hours\", count(*) AS \"Tracks\", sum(t.\"Predictions\")::bigint AS \"Predictions\", " +
             "sum(LEAST(EXTRACT(EPOCH FROM (t.\"Last\" - t.\"First\")), 43200))::float8 AS \"Seconds\", max(t.\"Last\") AS \"LastAt\" FROM (" +
             "  SELECT e.\"CameraId\", e.\"TrackId\", min(e.\"OccurredAt\") AS \"First\", max(e.\"OccurredAt\") AS \"Last\", " +
             $"  count(*) FILTER (WHERE e.\"EventType\" = ANY({{{fam}}})) AS \"Predictions\" FROM monitoring_events e " +
             $"  WHERE {w3} AND e.\"CameraId\" IS NOT NULL AND e.\"TrackId\" IS NOT NULL GROUP BY 1, 2) t " +
             "JOIN (SELECT e.\"CameraId\", count(DISTINCT date_trunc('hour', e.\"OccurredAt\")) AS \"Hours\" FROM monitoring_events e " +
-            $"  WHERE {w3} AND e.\"CameraId\" IS NOT NULL GROUP BY 1) h ON h.\"CameraId\" = t.\"CameraId\" GROUP BY 1", a3).ToListAsync(ct);
+            $"  WHERE {w3} AND e.\"CameraId\" IS NOT NULL GROUP BY 1) h ON h.\"CameraId\" = t.\"CameraId\" GROUP BY 1", a3).ToListAsync(ct));
 
         // 4. Identity: tracks with a VERIFIED association during the period, ambiguous / review ones.
-        var assoc = ctx.Associations();
-        var verifiedTracks = await assoc.Where(a => a.Status == "VERIFIED").Select(a => new { a.CameraId, a.TrackId }).Distinct().CountAsync(ct);
-        var reviewTracks = await assoc.Where(a => a.Status == "AMBIGUOUS" || a.Status == "MANUAL_REVIEW").Select(a => new { a.CameraId, a.TrackId }).Distinct().CountAsync(ct);
-        var verifiedWorkers = await assoc.Where(a => a.Status == "VERIFIED" && a.WorkerId != null).Select(a => a.WorkerId).Distinct().CountAsync(ct);
+        var verifiedTracksT = p.Run(x => ctx.On(x).Associations().Where(a => a.Status == "VERIFIED").Select(a => new { a.CameraId, a.TrackId }).Distinct().CountAsync(ct));
+        var reviewTracksT = p.Run(x => ctx.On(x).Associations().Where(a => a.Status == "AMBIGUOUS" || a.Status == "MANUAL_REVIEW").Select(a => new { a.CameraId, a.TrackId })
+            .Distinct().CountAsync(ct));
+        var verifiedWorkersT = p.Run(x => ctx.On(x).Associations().Where(a => a.Status == "VERIFIED" && a.WorkerId != null).Select(a => a.WorkerId).Distinct().CountAsync(ct));
+        var activeCamerasT = p.Run(x => x.Cameras.AsNoTracking().CountAsync(c => c.Status == "Active" && (ctx.Filter.FactoryId == null || c.FactoryId == ctx.Filter.FactoryId)
+            && (ctx.Caller.Scope == RoleScope.Platform || ctx.Caller.FactoryIds.Contains(c.FactoryId)), ct));
+        await Task.WhenAll(labelsT, bandsT, camerasT, verifiedTracksT, reviewTracksT, verifiedWorkersT, activeCamerasT);
+        var (labels, bands, cameras) = (labelsT.Result, bandsT.Result, camerasT.Result);
+        var (verifiedTracks, reviewTracks, verifiedWorkers) = (verifiedTracksT.Result, reviewTracksT.Result, verifiedWorkersT.Result);
+
+        // Round 2: line names and camera codes.
+        var p2 = ReadLanes.Start(_lanes, _db, ct);
+        var lineNamesT = p2.Run(x => ctx.On(x).LineNamesAsync(labels.Select(l => l.LineId == "" ? null : l.LineId), ct));
+        var camIds = cameras.Select(x => x.CameraId).ToList();
+        var camCodesT = p2.Run(x => x.Cameras.AsNoTracking().Where(c => camIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Code, ct));
+        await Task.WhenAll(lineNamesT, camCodesT);
         var tracksObserved = cameras.Sum(x => x.Tracks);
 
         // Shape.
@@ -134,14 +149,13 @@ public sealed class ActivityAnalyticsService : IActivityAnalytics
             var rows = labels.Where(x => x.Day == d).ToList();
             return new ActivityDayRow(d, rows.Sum(x => x.N), rows.Where(x => x.Uncertain || x.Activity == ActivityLabels.Unknown).Sum(x => x.N), Shares(rows));
         }).ToList();
-        var lineNames = await ctx.LineNamesAsync(labels.Select(x => x.LineId == "" ? null : x.LineId), ct);
+        var lineNames = lineNamesT.Result;
         var byLine = labels.GroupBy(x => x.LineId).Select(g => new ActivityLineRow(g.Key, g.Key == "" ? "No line" : lineNames.GetValueOrDefault(g.Key, g.Key),
             g.Sum(x => x.N), g.Where(x => x.Uncertain || x.Activity == ActivityLabels.Unknown).Sum(x => x.N), Shares(g))).OrderBy(x => x.LineName).ToList();
         var withConfidence = bands.Sum(b => b.N);
         var confidence = ConfidenceBands.All.Select(b => new ConfidenceBand(b.Label, bands.FirstOrDefault(x => x.Band == b.Label)?.N ?? 0,
             AnalyticsMath.Pct(bands.FirstOrDefault(x => x.Band == b.Label)?.N ?? 0, withConfidence))).ToList();
-        var camIds = cameras.Select(x => x.CameraId).ToList();
-        var camCodes = await _db.Cameras.AsNoTracking().Where(x => camIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Code, ct);
+        var camCodes = camCodesT.Result;
         var camRows = cameras.OrderBy(x => camCodes.GetValueOrDefault(x.CameraId)).Select(x => new CameraCoverageRow(x.CameraId, camCodes.GetValueOrDefault(x.CameraId, "?"),
             x.Hours, x.Tracks, x.Predictions, AnalyticsMath.Hours(x.Seconds), x.LastAt)).ToList();
 
@@ -157,8 +171,7 @@ public sealed class ActivityAnalyticsService : IActivityAnalytics
         var warnings = ctx.CommonWarnings().ToList();
         if (total == 0) warnings.Add("No activity predictions: the distribution is empty, not zero activity.");
         if (ctx.Filter.ShiftId is not null || ctx.Filter.MachineId is not null) warnings.Add("Camera observations are not split by shift or machine: those filters don't apply here.");
-        var activeCameras = await _db.Cameras.AsNoTracking().CountAsync(x => x.Status == "Active" && (ctx.Filter.FactoryId == null || x.FactoryId == ctx.Filter.FactoryId)
-            && (ctx.Caller.Scope == RoleScope.Platform || ctx.Caller.FactoryIds.Contains(x.FactoryId)), ct);
+        var activeCameras = activeCamerasT.Result;
         if (activeCameras > camRows.Count) warnings.Add($"{activeCameras - camRows.Count} active camera(s) sent no observation in this period.");
 
         return new ActivityInsightsDto(ctx.Dto(), family.Kind, kpis, Shares(labels), daily, byLine, confidence, camRows,

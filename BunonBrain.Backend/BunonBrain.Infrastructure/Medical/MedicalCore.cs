@@ -21,9 +21,51 @@ public sealed class MedicalCore
     public IMedicalPublisher Publisher { get; }
     public ILogger<MedicalCore> Log { get; }
 
-    public MedicalCore(BunonBrainDbContext db, IMedicalPublisher publisher, ILogger<MedicalCore> log)
+    private readonly ReadLanes? _lanes;
+
+    /// <param name="lanes">Optional: when given, <see cref="StartReads"/> runs a page's independent read-only
+    /// parts side by side, each on its own context. The copies made for those parts (<see cref="On"/>) have
+    /// no lanes, so a part holding a lane never waits for another.</param>
+    public MedicalCore(BunonBrainDbContext db, IMedicalPublisher publisher, ILogger<MedicalCore> log, ReadLanes? lanes = null)
     {
-        Db = db; Publisher = publisher; Log = log;
+        Db = db; Publisher = publisher; Log = log; _lanes = lanes;
+    }
+
+    /// <summary>A copy on another context, without lanes. For read-only parts.</summary>
+    public MedicalCore On(BunonBrainDbContext db) => new(db, Publisher, Log);
+
+    /// <summary>Starts the read-only parts of one answer (see <see cref="Reads"/>).</summary>
+    public Reads StartReads(CancellationToken ct) => new(this, ct);
+
+    /// <summary>
+    /// Runs read-only parts of one answer: the first on the request's context, each later one on a lane of
+    /// its own (with a copy of this core on that lane's context). Without lanes every part runs on the
+    /// request's context, one at a time. The same queries run either way, so the answers are the same.
+    /// A part is given the core to read with; services it needs are built on that core.
+    /// </summary>
+    public sealed class Reads
+    {
+        private readonly MedicalCore _m;
+        private readonly CancellationToken _ct;
+        private readonly SemaphoreSlim _here = new(1, 1);
+        private bool _hereUsed;
+
+        internal Reads(MedicalCore m, CancellationToken ct) { _m = m; _ct = ct; }
+
+        public Task<T> Run<T>(Func<MedicalCore, Task<T>> work)
+        {
+            if (_m._lanes is null || !_hereUsed) { _hereUsed = true; return HereAsync(work); }
+            return _m._lanes.RunAsync(db => work(_m.On(db)), _ct);
+        }
+
+        public Task Run(Func<MedicalCore, Task> work) => Run<bool>(async m => { await work(m); return true; });
+
+        private async Task<T> HereAsync<T>(Func<MedicalCore, Task<T>> work)
+        {
+            await _here.WaitAsync(_ct);
+            try { return await work(_m); }
+            finally { _here.Release(); }
+        }
     }
 
     // ── Clock ──────────────────────────────────────────────────────────────

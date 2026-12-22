@@ -44,8 +44,11 @@ public sealed class BrainMapService : IBrainMapService
     private readonly ExcelAiOptions _excel;
     private readonly DocumentAiClient _ai;
 
-    public BrainMapService(BunonBrainDbContext db, IPyRagClient rag, QcOptions qc, ExcelAiOptions excel, DocumentAiClient ai)
-    { _db = db; _rag = rag; _qc = qc; _excel = excel; _ai = ai; }
+    private readonly ReadLanes? _lanes;
+
+    /// <param name="lanes">Optional (DI gives them): the region counts and each feed source are read side by side.</param>
+    public BrainMapService(BunonBrainDbContext db, IPyRagClient rag, QcOptions qc, ExcelAiOptions excel, DocumentAiClient ai, ReadLanes? lanes = null)
+    { _db = db; _rag = rag; _qc = qc; _excel = excel; _ai = ai; _lanes = lanes; }
 
     private sealed record Def(string Id, string Name, string Lobe, string Organ, string What, string[] Ai, string[] Reads, string[] Produces,
         string Permission, string Href, string Unit, bool Private = false);
@@ -179,7 +182,12 @@ public sealed class BrainMapService : IBrainMapService
         IQueryable<string>? mine = caller.IsLineScoped ? ProductionScope.LineIds(_db, caller, fid) : null;
 
         var defs = Regions();
-        var stats = await StatsAsync(defs.Where(d => caller.Has(d.Permission)).Select(d => d.Id), fid, mine, since, sinceUtc, sinceDay, ct);
+        // The region counts (on the request's context: the first part) and the recent signals, side by side.
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var statsT = r.Run(_ => StatsAsync(defs.Where(d => caller.Has(d.Permission)).Select(d => d.Id), fid, mine, since, sinceUtc, sinceDay, ct));
+        var feedT = FeedAsync(r, caller, fid, sinceUtc, since, ct);
+        await Task.WhenAll(statsT, feedT);
+        var stats = statsT.Result;
         var regions = new List<BrainRegion>();
         foreach (var d in defs)
         {
@@ -205,7 +213,7 @@ public sealed class BrainMapService : IBrainMapService
         var core = new BrainCore("BunonBrain core", Models(), regions.Count, regions.Count(r => r.Status == "live"),
             regions.Where(r => r.Status != "locked" && !r.Private).Sum(r => r.Week ?? 0));
 
-        var feed = await FeedAsync(caller, fid, mine, sinceUtc, since, ct);
+        var feed = feedT.Result;
 
         var roleViews = AccessCatalog.AllRoles.OrderByDescending(r => r.Rank).Select(r =>
         {
@@ -406,48 +414,61 @@ public sealed class BrainMapService : IBrainMapService
 
     // ── Recent signals, only from regions the caller can open ───────────────
 
-    private async Task<IReadOnlyList<BrainSignal>> FeedAsync(AccessContext caller, Guid fid, IQueryable<string>? mine, DateTime sinceUtc, DateTimeOffset since, CancellationToken ct)
+    /// <summary>
+    /// The recent signals: each source is its own part (side by side when lanes are available); the lists
+    /// are joined in the same source order as before, so equal times keep the same order.
+    /// </summary>
+    private async Task<IReadOnlyList<BrainSignal>> FeedAsync(ReadLanes.Parts parts, AccessContext caller, Guid fid, DateTime sinceUtc, DateTimeOffset since, CancellationToken ct)
     {
-        var feed = new List<BrainSignal>();
-        var qc = _db.QcInspections.AsNoTracking().Where(q => q.FactoryId == fid && q.CreatedAt >= sinceUtc);
-        var mon = _db.MonitoringEvents.AsNoTracking().Where(e => e.FactoryId == fid && e.OccurredAt >= since);
-        var exc = _db.ProductionExceptions.AsNoTracking().Where(e => e.FactoryId == fid && e.DetectedAt >= since);
-        if (mine is not null)
-        {
-            qc = qc.Where(q => q.LineId != null && mine.Contains(q.LineId));
-            mon = mon.Where(e => e.LineId != null && mine.Contains(e.LineId));
-            exc = exc.Where(e => e.LineId != null && mine.Contains(e.LineId));
-        }
+        // Line-keyed records follow the caller's lines (null: every line of the company), on each part's context.
+        IQueryable<string>? Mine(BunonBrainDbContext db) => caller.IsLineScoped ? ProductionScope.LineIds(db, caller, fid) : null;
+        var sources = new List<Task<List<BrainSignal>>>();
         if (caller.Has(Permissions.KnowledgeView))
-            feed.AddRange((await _db.Insights.AsNoTracking().Where(i => i.FactoryId == fid && i.CreatedAt >= sinceUtc)
+            sources.Add(parts.Run(async db => (await db.Insights.AsNoTracking().Where(i => i.FactoryId == fid && i.CreatedAt >= sinceUtc)
                     .OrderByDescending(i => i.CreatedAt).Take(FeedPerSource).Select(i => new { i.CreatedAt, i.AgentId, i.AgentLabel, i.Title }).ToListAsync(ct))
-                .Select(i => new BrainSignal(Utc(i.CreatedAt), RegionOfAgent(i.AgentId), $"{i.AgentLabel}: {i.Title}")));
+                .Select(i => new BrainSignal(Utc(i.CreatedAt), RegionOfAgent(i.AgentId), $"{i.AgentLabel}: {i.Title}")).ToList()));
         if (caller.Has(Permissions.QcView))
-            feed.AddRange((await qc
-                    .OrderByDescending(q => q.CreatedAt).Take(FeedPerSource).Select(q => new { q.CreatedAt, q.Reference, q.ProductType, q.Status, q.Outcome }).ToListAsync(ct))
-                .Select(q => new BrainSignal(Utc(q.CreatedAt), "qc-camera",
-                    $"QC camera checked a {q.ProductType} ({q.Reference}): {(q.Outcome is { } o ? o.ToString().ToLowerInvariant() : q.Status.ToString().ToLowerInvariant())}")));
+            sources.Add(parts.Run(async db =>
+            {
+                var qc = db.QcInspections.AsNoTracking().Where(q => q.FactoryId == fid && q.CreatedAt >= sinceUtc);
+                if (Mine(db) is { } mine) qc = qc.Where(q => q.LineId != null && mine.Contains(q.LineId));
+                return (await qc
+                        .OrderByDescending(q => q.CreatedAt).Take(FeedPerSource).Select(q => new { q.CreatedAt, q.Reference, q.ProductType, q.Status, q.Outcome }).ToListAsync(ct))
+                    .Select(q => new BrainSignal(Utc(q.CreatedAt), "qc-camera",
+                        $"QC camera checked a {q.ProductType} ({q.Reference}): {(q.Outcome is { } o ? o.ToString().ToLowerInvariant() : q.Status.ToString().ToLowerInvariant())}")).ToList();
+            }));
         if (caller.Has(Permissions.ExcelAiView))
-            feed.AddRange((await _db.ExcelAiRuns.AsNoTracking().Where(r => r.FactoryId == fid && r.StartedAt >= since)
+            sources.Add(parts.Run(async db => (await db.ExcelAiRuns.AsNoTracking().Where(r => r.FactoryId == fid && r.StartedAt >= since)
                     .OrderByDescending(r => r.StartedAt).Take(FeedPerSource).Select(r => new { r.StartedAt, r.Status }).ToListAsync(ct))
-                .Select(r => new BrainSignal(r.StartedAt, "excel-ai", $"Excel AI analysis {r.Status.ToLowerInvariant()}")));
+                .Select(r => new BrainSignal(r.StartedAt, "excel-ai", $"Excel AI analysis {r.Status.ToLowerInvariant()}")).ToList()));
         if (caller.Has(Permissions.ApprovalsView))
-            feed.AddRange((await _db.Approvals.AsNoTracking().Where(a => a.FactoryId == fid && a.CreatedAt >= sinceUtc)
+            sources.Add(parts.Run(async db => (await db.Approvals.AsNoTracking().Where(a => a.FactoryId == fid && a.CreatedAt >= sinceUtc)
                     .OrderByDescending(a => a.CreatedAt).Take(FeedPerSource).Select(a => new { a.CreatedAt, a.Title, a.Stage }).ToListAsync(ct))
-                .Select(a => new BrainSignal(Utc(a.CreatedAt), "approvals", $"Approval {(a.Stage == Stage.PendingApproval ? "waiting" : a.Stage.ToString().ToLowerInvariant())}: {a.Title}")));
+                .Select(a => new BrainSignal(Utc(a.CreatedAt), "approvals", $"Approval {(a.Stage == Stage.PendingApproval ? "waiting" : a.Stage.ToString().ToLowerInvariant())}: {a.Title}")).ToList()));
         if (caller.Has(Permissions.NotificationsView))
-            feed.AddRange((await _db.FloorAlerts.AsNoTracking().Where(a => a.FactoryId == fid && a.CreatedAt >= sinceUtc)
+            sources.Add(parts.Run(async db => (await db.FloorAlerts.AsNoTracking().Where(a => a.FactoryId == fid && a.CreatedAt >= sinceUtc)
                     .OrderByDescending(a => a.CreatedAt).Take(FeedPerSource).Select(a => new { a.CreatedAt, a.BodyEn }).ToListAsync(ct))
-                .Select(a => new BrainSignal(Utc(a.CreatedAt), "alerts", $"Floor alert: {a.BodyEn}")));
+                .Select(a => new BrainSignal(Utc(a.CreatedAt), "alerts", $"Floor alert: {a.BodyEn}")).ToList()));
         if (caller.Has(Permissions.ProductionView))
-            feed.AddRange((await exc
-                    .OrderByDescending(e => e.DetectedAt).Take(FeedPerSource).Select(e => new { e.DetectedAt, e.Title }).ToListAsync(ct))
-                .Select(e => new BrainSignal(e.DetectedAt, "production-analysis", $"Production exception: {e.Title}")));
+            sources.Add(parts.Run(async db =>
+            {
+                var exc = db.ProductionExceptions.AsNoTracking().Where(e => e.FactoryId == fid && e.DetectedAt >= since);
+                if (Mine(db) is { } mine) exc = exc.Where(e => e.LineId != null && mine.Contains(e.LineId));
+                return (await exc
+                        .OrderByDescending(e => e.DetectedAt).Take(FeedPerSource).Select(e => new { e.DetectedAt, e.Title }).ToListAsync(ct))
+                    .Select(e => new BrainSignal(e.DetectedAt, "production-analysis", $"Production exception: {e.Title}")).ToList();
+            }));
         if (caller.Has(Permissions.MonitoringView))
-            feed.AddRange((await mon
-                    .OrderByDescending(e => e.OccurredAt).Take(FeedPerSource).Select(e => new { e.OccurredAt, e.EventType, e.Severity }).ToListAsync(ct))
-                .Select(e => new BrainSignal(e.OccurredAt, "floor-cameras", $"Floor camera: {e.EventType.Replace('_', ' ').ToLowerInvariant()} ({e.Severity.ToLowerInvariant()})")));
-        return feed.OrderByDescending(s => s.At).Take(FeedSize).ToList();
+            sources.Add(parts.Run(async db =>
+            {
+                var mon = db.MonitoringEvents.AsNoTracking().Where(e => e.FactoryId == fid && e.OccurredAt >= since);
+                if (Mine(db) is { } mine) mon = mon.Where(e => e.LineId != null && mine.Contains(e.LineId));
+                return (await mon
+                        .OrderByDescending(e => e.OccurredAt).Take(FeedPerSource).Select(e => new { e.OccurredAt, e.EventType, e.Severity }).ToListAsync(ct))
+                    .Select(e => new BrainSignal(e.OccurredAt, "floor-cameras", $"Floor camera: {e.EventType.Replace('_', ' ').ToLowerInvariant()} ({e.Severity.ToLowerInvariant()})")).ToList();
+            }));
+        var lists = await Task.WhenAll(sources);
+        return lists.SelectMany(x => x).OrderByDescending(s => s.At).Take(FeedSize).ToList();
     }
 
     private static string RegionOfAgent(string? agentId) => agentId switch

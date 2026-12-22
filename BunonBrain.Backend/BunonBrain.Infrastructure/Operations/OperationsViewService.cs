@@ -30,6 +30,9 @@ public sealed class OperationsViewService : IOperationsViewService
     private readonly ReadLanes? _lanes;
     public OperationsViewService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
+    /// <summary>The same service on a lane's context, without lanes of its own.</summary>
+    private OperationsViewService On(BunonBrainDbContext db) => ReferenceEquals(db, _db) ? this : new OperationsViewService(db);
+
     // ------------------------------------------------------------------
     // Insights
     // ------------------------------------------------------------------
@@ -261,12 +264,43 @@ public sealed class OperationsViewService : IOperationsViewService
         var seeMachines = caller.HasAny(Permissions.MonitoringView, Permissions.DevicesView, Permissions.ProductionView);
         var seeAlerts = caller.HasAny(Permissions.MonitoringView, Permissions.ProductionView);
 
+        // Every independent read first, side by side when lanes are available (each is a network round
+        // trip); the graph is then built in the same order as before. Reads the caller may not see are skipped.
+        var open = new[] { ProductionOrderStatus.Planned, ProductionOrderStatus.InProgress, ProductionOrderStatus.OnHold };
+        const int maxOrders = 60;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var activeStatuses = AlertStatuses.Active;
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var floorsT = r.Run(db => db.ProductionFloors.AsNoTracking().Where(f => f.FactoryId == fid && f.IsActive)
+            .Select(f => new { f.Id, f.Code, f.Name }).ToListAsync(ct));
+        var layoutT = r.Run(db => On(db).LayoutAsync(caller, fid, ct));
+        var machinesT = !seeMachines ? null : r.Run(db => db.Machines.AsNoTracking().Where(m => m.FactoryId == fid && m.IsActive)
+            .OrderBy(m => m.Code).Select(m => new { m.Id, m.Code, m.MachineType, m.WorkstationId }).ToListAsync(ct));
+        var statesT = !seeMachines ? null : r.Run(db => db.MachineStates.AsNoTracking().Where(s => s.FactoryId == fid && s.SourceType == Real)
+            .Select(s => new { s.MachineId, s.State, s.InMaintenance }).ToDictionaryAsync(s => s.MachineId, ct));
+        var ordersT = !seeProduction ? null : r.Run(db => db.ProductionOrders.AsNoTracking().Where(o => o.FactoryId == fid && open.Contains(o.Status))
+            .OrderBy(o => o.DueDate).Take(maxOrders + 1)
+            .Select(o => new { o.Id, o.OrderNumber, o.Buyer, o.Quantity, o.DueDate, o.Status, o.StyleId, o.Priority }).ToListAsync(ct));
+        var targetsT = !seeProduction ? null : r.Run(db => db.ProductionTargets.AsNoTracking()
+            .Where(t => t.FactoryId == fid && !t.IsSuperseded && t.LineId != null && t.EffectiveFrom <= today && (t.EffectiveTo == null || t.EffectiveTo >= today)
+                && t.ApprovalStatus != "REJECTED" && t.ApprovalStatus != "PENDING")
+            .OrderBy(t => t.LineId).Take(80)
+            .Select(t => new { t.Id, t.LineId, t.Quantity, t.Period, t.Level }).ToListAsync(ct));
+        var alertsT = !seeAlerts ? null : r.Run(db => db.MonitoringAlerts.AsNoTracking()
+            .Where(a => a.FactoryId == fid && a.SourceType == Real && activeStatuses.Contains(a.Status))
+            .OrderByDescending(a => a.LastOccurredAt).Take(40)
+            .Select(a => new { a.Id, a.Number, a.Title, a.Severity, a.Status, a.FloorId, a.LineId, a.MachineId }).ToListAsync(ct));
+        var exceptionsT = !(seeAlerts && seeProduction) ? null : r.Run(db => db.ProductionExceptions.AsNoTracking()
+            .Where(e => e.FactoryId == fid && e.SourceType == Real && e.Status != "RESOLVED")
+            .OrderByDescending(e => e.LastDetectedAt).Take(40)
+            .Select(e => new { e.Id, e.Title, e.Severity, e.Status, e.Type, e.LineId, e.OrderId }).ToListAsync(ct));
+        await Task.WhenAll(new Task?[] { floorsT, layoutT, machinesT, statesT, ordersT, targetsT, alertsT, exceptionsT }.OfType<Task>());
+
         // Floors and lines.
-        var floors = await _db.ProductionFloors.AsNoTracking().Where(f => f.FactoryId == fid && f.IsActive)
-            .Select(f => new { f.Id, f.Code, f.Name }).ToListAsync(ct);
+        var floors = floorsT.Result;
         foreach (var f in floors)
             Node($"floor:{f.Id}", "floor", $"{f.Code} · {f.Name}", 0.9, null, new() { ["code"] = f.Code }, $"/app/floors/{f.Id}");
-        var (lines, lineFloor, ws) = await LayoutAsync(caller, fid, ct);
+        var (lines, lineFloor, ws) = layoutT.Result;
         var wsCount = ws.GroupBy(w => w.LineId).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
         foreach (var l in lines)
         {
@@ -280,10 +314,8 @@ public sealed class OperationsViewService : IOperationsViewService
         if (seeMachines)
         {
             var wsLine = ws.ToDictionary(w => w.Id, w => w.LineId);
-            var machines = await _db.Machines.AsNoTracking().Where(m => m.FactoryId == fid && m.IsActive)
-                .OrderBy(m => m.Code).Select(m => new { m.Id, m.Code, m.MachineType, m.WorkstationId }).ToListAsync(ct);
-            var states = await _db.MachineStates.AsNoTracking().Where(s => s.FactoryId == fid && s.SourceType == Real)
-                .Select(s => new { s.MachineId, s.State, s.InMaintenance }).ToDictionaryAsync(s => s.MachineId, ct);
+            var machines = machinesT!.Result;
+            var states = statesT!.Result;
             const int maxMachines = 150;
             if (machines.Count > maxMachines) truncated.Add($"Showing {maxMachines} of {machines.Count} machines.");
             foreach (var m in machines.Take(maxMachines))
@@ -311,19 +343,22 @@ public sealed class OperationsViewService : IOperationsViewService
         // Orders, buyers, styles, targets.
         if (seeProduction)
         {
-            var open = new[] { ProductionOrderStatus.Planned, ProductionOrderStatus.InProgress, ProductionOrderStatus.OnHold };
-            const int maxOrders = 60;
-            var orders = await _db.ProductionOrders.AsNoTracking().Where(o => o.FactoryId == fid && open.Contains(o.Status))
-                .OrderBy(o => o.DueDate).Take(maxOrders + 1)
-                .Select(o => new { o.Id, o.OrderNumber, o.Buyer, o.Quantity, o.DueDate, o.Status, o.StyleId, o.Priority }).ToListAsync(ct);
+            var orders = ordersT!.Result;
             if (orders.Count > maxOrders) { truncated.Add($"Showing the {maxOrders} open orders due soonest."); orders = orders.Take(maxOrders).ToList(); }
+            // The orders' styles and allocations, side by side.
             var styleIds = orders.Select(o => o.StyleId).Distinct().ToList();
-            var styles = await _db.ProductionStyles.AsNoTracking().Where(s => styleIds.Contains(s.Id))
-                .Select(s => new { s.Id, s.Code, s.Name, s.ProductType }).ToListAsync(ct);
+            var orderIds = orders.Select(o => o.Id).ToList();
+            var r2 = ReadLanes.Start(_lanes, _db, ct);
+            var stylesT = r2.Run(db => db.ProductionStyles.AsNoTracking().Where(s => styleIds.Contains(s.Id))
+                .Select(s => new { s.Id, s.Code, s.Name, s.ProductType }).ToListAsync(ct));
+            var allocationsT = r2.Run(db => db.ProductionAllocations.AsNoTracking()
+                .Where(a => a.FactoryId == fid && orderIds.Contains(a.OrderId) && a.Status != "CANCELLED")
+                .Select(a => new { a.OrderId, a.LineId, a.Quantity }).ToListAsync(ct));
+            await Task.WhenAll(stylesT, allocationsT);
+            var styles = stylesT.Result;
             foreach (var s in styles)
                 Node($"style:{s.Id}", "process", $"{s.Code} · {s.Name}", 0.5, null,
                     s.ProductType is null ? new() : new() { ["product"] = s.ProductType }, "/app/planning/styles");
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
             foreach (var o in orders)
             {
                 var late = o.DueDate < today;
@@ -339,17 +374,10 @@ public sealed class OperationsViewService : IOperationsViewService
                     Edge($"buyer:{key}", $"order:{o.Id}", "shipped_to", 0.6);
                 }
             }
-            var orderIds = orders.Select(o => o.Id).ToList();
-            var allocations = await _db.ProductionAllocations.AsNoTracking()
-                .Where(a => a.FactoryId == fid && orderIds.Contains(a.OrderId) && a.Status != "CANCELLED")
-                .Select(a => new { a.OrderId, a.LineId, a.Quantity }).ToListAsync(ct);
+            var allocations = allocationsT.Result;
             foreach (var a in allocations) Edge($"order:{a.OrderId}", $"line:{a.LineId}", "assigned_to", 0.7, strong: true, label: $"{a.Quantity} pcs");
 
-            var targets = await _db.ProductionTargets.AsNoTracking()
-                .Where(t => t.FactoryId == fid && !t.IsSuperseded && t.LineId != null && t.EffectiveFrom <= today && (t.EffectiveTo == null || t.EffectiveTo >= today)
-                    && t.ApprovalStatus != "REJECTED" && t.ApprovalStatus != "PENDING")
-                .OrderBy(t => t.LineId).Take(80)
-                .Select(t => new { t.Id, t.LineId, t.Quantity, t.Period, t.Level }).ToListAsync(ct);
+            var targets = targetsT!.Result;
             foreach (var t in targets.Where(t => lineIds.Contains(t.LineId!)))
             {
                 Node($"target:{t.Id}", "target", $"{t.Quantity} pcs / {t.Period.ToLowerInvariant()}", 0.4, null,
@@ -362,11 +390,7 @@ public sealed class OperationsViewService : IOperationsViewService
         // Risks: active real alerts and open production exceptions.
         if (seeAlerts)
         {
-            var activeStatuses = AlertStatuses.Active;
-            var alerts = await _db.MonitoringAlerts.AsNoTracking()
-                .Where(a => a.FactoryId == fid && a.SourceType == Real && activeStatuses.Contains(a.Status))
-                .OrderByDescending(a => a.LastOccurredAt).Take(40)
-                .Select(a => new { a.Id, a.Number, a.Title, a.Severity, a.Status, a.FloorId, a.LineId, a.MachineId }).ToListAsync(ct);
+            var alerts = alertsT!.Result;
             foreach (var a in alerts)
             {
                 var id = $"alert:{a.Id}";
@@ -378,10 +402,7 @@ public sealed class OperationsViewService : IOperationsViewService
             }
             if (seeProduction)
             {
-                var exceptions = await _db.ProductionExceptions.AsNoTracking()
-                    .Where(e => e.FactoryId == fid && e.SourceType == Real && e.Status != "RESOLVED")
-                    .OrderByDescending(e => e.LastDetectedAt).Take(40)
-                    .Select(e => new { e.Id, e.Title, e.Severity, e.Status, e.Type, e.LineId, e.OrderId }).ToListAsync(ct);
+                var exceptions = exceptionsT!.Result;
                 foreach (var e in exceptions)
                 {
                     var id = $"exception:{e.Id}";

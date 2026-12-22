@@ -42,10 +42,16 @@ public sealed class AssignmentService : IAssignmentService
     private readonly ILogger<AssignmentService> _log;
     private readonly TimeProvider _clock;
 
-    public AssignmentService(BunonBrainDbContext db, ILogger<AssignmentService> log, TimeProvider? clock = null)
+    private readonly ReadLanes? _lanes;
+
+    /// <param name="lanes">Optional (DI gives them): the lookups behind an assignment list run side by side.</param>
+    public AssignmentService(BunonBrainDbContext db, ILogger<AssignmentService> log, TimeProvider? clock = null, ReadLanes? lanes = null)
     {
-        _db = db; _log = log; _clock = clock ?? TimeProvider.System;
+        _db = db; _log = log; _clock = clock ?? TimeProvider.System; _lanes = lanes;
     }
+
+    /// <summary>The same service on another context, for a part run in a lane (no lanes of its own).</summary>
+    private AssignmentService On(BunonBrainDbContext db) => ReferenceEquals(db, _db) ? this : new AssignmentService(db, _log, _clock);
 
     private DateTimeOffset Now => _clock.GetUtcNow();
 
@@ -160,29 +166,52 @@ public sealed class AssignmentService : IAssignmentService
 
     public async Task<AssignmentStatisticsDto> StatisticsAsync(AccessContext caller, Guid? factoryId, string? lineId, CancellationToken ct)
     {
-        var stations = WorkstationService.InScope(_db, caller);
-        if (factoryId is { } f) stations = stations.Where(w => w.FactoryId == f);
-        if (!string.IsNullOrWhiteSpace(lineId)) stations = stations.Where(w => w.LineId == lineId.Trim());
-        var ws = await stations.Select(w => new
+        var line = string.IsNullOrWhiteSpace(lineId) ? null : lineId.Trim();
+        // Five independent reads, side by side when lanes are there (one after another on the request's context otherwise).
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var wsT = reads.Run(x =>
         {
-            w.Id, w.LineId, w.IsActive, w.Capacity,
-            Assigned = _db.Assignments.Count(a => a.WorkstationId == w.Id && a.EndAt == null),
-        }).ToListAsync(ct);
-
-        var assignments = Visible(caller).Where(a => a.EndAt == null);
-        if (factoryId is { } f2) assignments = assignments.Where(a => a.FactoryId == f2);
-        if (!string.IsNullOrWhiteSpace(lineId)) assignments = assignments.Where(a => a.LineId == lineId.Trim());
-        var activeAssignments = await assignments.CountAsync(ct);
+            var stations = WorkstationService.InScope(x, caller);
+            if (factoryId is { } f) stations = stations.Where(w => w.FactoryId == f);
+            if (line is not null) stations = stations.Where(w => w.LineId == line);
+            return stations.Select(w => new
+            {
+                w.Id, w.LineId, w.IsActive, w.Capacity,
+                Assigned = x.Assignments.Count(a => a.WorkstationId == w.Id && a.EndAt == null),
+                LineName = x.ProductionLines.Where(l => l.Id == w.LineId).Select(l => l.Name).FirstOrDefault(),
+            }).ToListAsync(ct);
+        });
+        var activeAssignmentsT = reads.Run(x =>
+        {
+            var assignments = On(x).Visible(caller).Where(a => a.EndAt == null);
+            if (factoryId is { } f2) assignments = assignments.Where(a => a.FactoryId == f2);
+            if (line is not null) assignments = assignments.Where(a => a.LineId == line);
+            return assignments.CountAsync(ct);
+        });
 
         // Active workers in scope; for a line filter: workers whose current line is that line.
-        var workers = WorkersInScope(caller).Where(w => w.Status == WorkerStatuses.Active);
-        if (factoryId is { } f3) workers = workers.Where(w => w.FactoryId == f3);
-        if (!string.IsNullOrWhiteSpace(lineId)) workers = workers.Where(w => w.LineId == lineId.Trim());
-        var activeWorkers = await workers.CountAsync(ct);
-        var unassigned = await workers.CountAsync(w => !_db.Assignments.Any(a => a.WorkerId == w.Id && a.EndAt == null && a.IsPrimary), ct);
+        IQueryable<WorkerProfile> Workers(BunonBrainDbContext x)
+        {
+            var workers = On(x).WorkersInScope(caller).Where(w => w.Status == WorkerStatuses.Active);
+            if (factoryId is { } f3) workers = workers.Where(w => w.FactoryId == f3);
+            if (line is not null) workers = workers.Where(w => w.LineId == line);
+            return workers;
+        }
+        var activeWorkersT = reads.Run(x => Workers(x).CountAsync(ct));
+        var unassignedT = reads.Run(x => Workers(x).CountAsync(w => !x.Assignments.Any(a => a.WorkerId == w.Id && a.EndAt == null && a.IsPrimary), ct));
+        var recentT = reads.Run(x =>
+        {
+            var transfers = On(x).Visible(caller).Where(a => a.PreviousAssignmentId != null);
+            if (factoryId is { } f4) transfers = transfers.Where(a => a.FactoryId == f4);
+            if (line is not null) transfers = transfers.Where(a => a.LineId == line);
+            return transfers.OrderByDescending(a => a.StartAt).ThenByDescending(a => a.CreatedAt).Take(10).ToListAsync(ct);
+        });
+        await Task.WhenAll(wsT, activeAssignmentsT, activeWorkersT, unassignedT, recentT);
+        var ws = wsT.Result;
+        var (activeAssignments, activeWorkers, unassigned, recent) = (activeAssignmentsT.Result, activeWorkersT.Result, unassignedT.Result, recentT.Result);
 
-        var lineIds = ws.Select(w => w.LineId).Distinct().ToList();
-        var lineNames = await _db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+        var lineNames = new Dictionary<string, string>();
+        foreach (var w in ws) if (w.LineName is not null) lineNames.TryAdd(w.LineId, w.LineName);
         var byLine = ws.GroupBy(w => w.LineId).Select(g => new LineOccupancyDto(
                 g.Key, lineNames.GetValueOrDefault(g.Key, g.Key), g.Count(),
                 Occupied: g.Count(w => w.IsActive && w.Assigned > 0),
@@ -193,10 +222,6 @@ public sealed class AssignmentService : IAssignmentService
                 Assigned: g.Sum(w => w.Assigned)))
             .OrderBy(l => l.LineName, StringComparer.OrdinalIgnoreCase).ToList();
 
-        var transfers = Visible(caller).Where(a => a.PreviousAssignmentId != null);
-        if (factoryId is { } f4) transfers = transfers.Where(a => a.FactoryId == f4);
-        if (!string.IsNullOrWhiteSpace(lineId)) transfers = transfers.Where(a => a.LineId == lineId.Trim());
-        var recent = await transfers.OrderByDescending(a => a.StartAt).ThenByDescending(a => a.CreatedAt).Take(10).ToListAsync(ct);
 
         return new AssignmentStatisticsDto(
             TotalWorkstations: ws.Count,
@@ -509,16 +534,21 @@ public sealed class AssignmentService : IAssignmentService
         var lineIds = rows.Select(r => r.LineId).Distinct().ToList();
         var machineIds = rows.Where(r => r.MachineId != null).Select(r => r.MachineId!.Value).Distinct().ToList();
 
-        var workers = await _db.Workers.AsNoTracking().Where(w => workerIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => (w.WorkerCode, w.FullName), ct);
-        var stations = await _db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => new WorkstationRef(w.Id, w.Code, w.Name), ct);
-        var depts = await _db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct);
-        var floors = floorIds.Count == 0 ? new Dictionary<Guid, OrgRef>()
-            : await _db.ProductionFloors.AsNoTracking().Where(d => floorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct);
-        var lines = await _db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => new WorkerLineRef(l.Id, l.Name), ct);
-        var machines = machineIds.Count == 0 ? new Dictionary<Guid, MachineRef>()
-            : await _db.Machines.AsNoTracking().Where(m => machineIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => new MachineRef(m.Id, m.Code, m.MachineType, m.IsActive), ct);
-        var next = await _db.Assignments.AsNoTracking().Where(a => a.PreviousAssignmentId != null && ids.Contains(a.PreviousAssignmentId.Value))
-            .ToDictionaryAsync(a => a.PreviousAssignmentId!.Value, a => a.Id, ct);
+        // Independent lookups, side by side when lanes are available.
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var workersT = r.Run(db => db.Workers.AsNoTracking().Where(w => workerIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => (w.WorkerCode, w.FullName), ct));
+        var stationsT = r.Run(db => db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => new WorkstationRef(w.Id, w.Code, w.Name), ct));
+        var deptsT = r.Run(db => db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct));
+        var floorsT = floorIds.Count == 0 ? Task.FromResult(new Dictionary<Guid, OrgRef>())
+            : r.Run(db => db.ProductionFloors.AsNoTracking().Where(d => floorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct));
+        var linesT = r.Run(db => db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => new WorkerLineRef(l.Id, l.Name), ct));
+        var machinesT = machineIds.Count == 0 ? Task.FromResult(new Dictionary<Guid, MachineRef>())
+            : r.Run(db => db.Machines.AsNoTracking().Where(m => machineIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => new MachineRef(m.Id, m.Code, m.MachineType, m.IsActive), ct));
+        var nextT = r.Run(db => db.Assignments.AsNoTracking().Where(a => a.PreviousAssignmentId != null && ids.Contains(a.PreviousAssignmentId.Value))
+            .ToDictionaryAsync(a => a.PreviousAssignmentId!.Value, a => a.Id, ct));
+        await Task.WhenAll(workersT, stationsT, deptsT, floorsT, linesT, machinesT, nextT);
+        var (workers, stations, depts, floors, lines, machines, next) =
+            (workersT.Result, stationsT.Result, deptsT.Result, floorsT.Result, linesT.Result, machinesT.Result, nextT.Result);
 
         return rows.Select(a =>
         {

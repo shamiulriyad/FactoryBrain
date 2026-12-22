@@ -93,40 +93,45 @@ public static class MonitoringQueries
         public Dictionary<Guid, (string Code, string Name)> Workers = new();
     }
 
-    private static async Task<Names> LoadAsync(BunonBrainDbContext db, IEnumerable<Guid> factoryIds, IEnumerable<Guid?> departmentIds,
+    /// <summary>The name lookups as parts of <paramref name="reads"/>: side by side when lanes are there, one after another otherwise.</summary>
+    private static async Task<Names> LoadAsync(ReadLanes.Parts reads, IEnumerable<Guid> factoryIds, IEnumerable<Guid?> departmentIds,
         IEnumerable<Guid?> floorIds, IEnumerable<string?> lineIds, IEnumerable<Guid?> workstationIds, IEnumerable<Guid?> cameraIds,
         IEnumerable<Guid?> deviceIds, IEnumerable<Guid?> zoneIds, IEnumerable<Guid?> workerIds, CancellationToken ct)
     {
         static List<Guid> G(IEnumerable<Guid?> ids) => ids.Where(i => i is not null).Select(i => i!.Value).Distinct().ToList();
         var n = new Names();
+        var tasks = new List<Task>();
         var f = factoryIds.Distinct().ToList();
-        if (f.Count > 0) n.Factories = await db.Factories.AsNoTracking().Where(x => f.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Code, ct);
+        if (f.Count > 0) tasks.Add(Set(reads.Run(db => db.Factories.AsNoTracking().Where(x => f.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Code, ct)), r => n.Factories = r));
         var d = G(departmentIds);
-        if (d.Count > 0) n.Departments = await db.Departments.AsNoTracking().Where(x => d.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        if (d.Count > 0) tasks.Add(Set(reads.Run(db => db.Departments.AsNoTracking().Where(x => d.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct)), r => n.Departments = r));
         var fl = G(floorIds);
-        if (fl.Count > 0) n.Floors = await db.ProductionFloors.AsNoTracking().Where(x => fl.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        if (fl.Count > 0) tasks.Add(Set(reads.Run(db => db.ProductionFloors.AsNoTracking().Where(x => fl.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct)), r => n.Floors = r));
         var l = lineIds.Where(x => x is not null).Select(x => x!).Distinct().ToList();
-        if (l.Count > 0) n.Lines = await db.ProductionLines.AsNoTracking().Where(x => l.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        if (l.Count > 0) tasks.Add(Set(reads.Run(db => db.ProductionLines.AsNoTracking().Where(x => l.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct)), r => n.Lines = r));
         var w = G(workstationIds);
-        if (w.Count > 0) n.Workstations = await db.Workstations.AsNoTracking().Where(x => w.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Code, ct);
+        if (w.Count > 0) tasks.Add(Set(reads.Run(db => db.Workstations.AsNoTracking().Where(x => w.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Code, ct)), r => n.Workstations = r));
         var c = G(cameraIds);
         if (c.Count > 0)
-            n.Cameras = (await db.Cameras.AsNoTracking().Where(x => c.Contains(x.Id)).Select(x => new { x.Id, x.Code, x.Name }).ToListAsync(ct))
-                .ToDictionary(x => x.Id, x => (x.Code, x.Name));
+            tasks.Add(Set(reads.Run(db => db.Cameras.AsNoTracking().Where(x => c.Contains(x.Id)).Select(x => new { x.Id, x.Code, x.Name }).ToListAsync(ct)),
+                r => n.Cameras = r.ToDictionary(x => x.Id, x => (x.Code, x.Name))));
         var dv = G(deviceIds);
         if (dv.Count > 0)
-            n.Devices = (await db.Devices.AsNoTracking().Where(x => dv.Contains(x.Id)).Select(x => new { x.Id, x.Code, x.Name }).ToListAsync(ct))
-                .ToDictionary(x => x.Id, x => (x.Code, x.Name));
+            tasks.Add(Set(reads.Run(db => db.Devices.AsNoTracking().Where(x => dv.Contains(x.Id)).Select(x => new { x.Id, x.Code, x.Name }).ToListAsync(ct)),
+                r => n.Devices = r.ToDictionary(x => x.Id, x => (x.Code, x.Name))));
         var z = G(zoneIds);
         if (z.Count > 0)
-            n.Zones = (await db.CameraZones.AsNoTracking().Where(x => z.Contains(x.Id)).Select(x => new { x.Id, x.Name, x.ZoneType }).ToListAsync(ct))
-                .ToDictionary(x => x.Id, x => (x.Name, x.ZoneType));
+            tasks.Add(Set(reads.Run(db => db.CameraZones.AsNoTracking().Where(x => z.Contains(x.Id)).Select(x => new { x.Id, x.Name, x.ZoneType }).ToListAsync(ct)),
+                r => n.Zones = r.ToDictionary(x => x.Id, x => (x.Name, x.ZoneType))));
         var wk = G(workerIds);
         if (wk.Count > 0)
-            n.Workers = (await db.Workers.AsNoTracking().Where(x => wk.Contains(x.Id)).Select(x => new { x.Id, x.WorkerCode, x.FullName }).ToListAsync(ct))
-                .ToDictionary(x => x.Id, x => (x.WorkerCode, x.FullName));
+            tasks.Add(Set(reads.Run(db => db.Workers.AsNoTracking().Where(x => wk.Contains(x.Id)).Select(x => new { x.Id, x.WorkerCode, x.FullName }).ToListAsync(ct)),
+                r => n.Workers = r.ToDictionary(x => x.Id, x => (x.WorkerCode, x.FullName))));
+        await Task.WhenAll(tasks);
         return n;
     }
+
+    private static async Task Set<T>(Task<T> read, Action<T> apply) => apply(await read);
 
     /// <summary>Machine codes for the rows that name a machine.</summary>
     private static async Task<Dictionary<Guid, (string Code, string Name)>> MachinesAsync(BunonBrainDbContext db, IEnumerable<Guid?> ids, CancellationToken ct)
@@ -143,18 +148,23 @@ public static class MonitoringQueries
 
     // ─── Events ────────────────────────────────────────────────────────────
 
-    public static async Task<IReadOnlyList<MonitoringEventDto>> EventDtosAsync(BunonBrainDbContext db, IReadOnlyList<MonitoringEvent> rows, CancellationToken ct)
+    public static async Task<IReadOnlyList<MonitoringEventDto>> EventDtosAsync(BunonBrainDbContext db, IReadOnlyList<MonitoringEvent> rows, CancellationToken ct,
+        ReadLanes? lanes = null)
     {
         if (rows.Count == 0) return Array.Empty<MonitoringEventDto>();
-        var n = await LoadAsync(db, rows.Select(r => r.FactoryId), rows.Select(r => r.DepartmentId), rows.Select(r => r.FloorId), rows.Select(r => r.LineId),
+        var reads = ReadLanes.Start(lanes, db, ct);
+        var namesT = LoadAsync(reads, rows.Select(r => r.FactoryId), rows.Select(r => r.DepartmentId), rows.Select(r => r.FloorId), rows.Select(r => r.LineId),
             rows.Select(r => r.WorkstationId), rows.Select(r => r.CameraId), rows.Select(r => r.DeviceId), rows.Select(r => r.ZoneId),
             rows.Select(r => r.WorkerId), ct);
-        var machines = await MachinesAsync(db, rows.Select(r => r.MachineId), ct);
+        var machineIds = rows.Select(r => r.MachineId).ToList();
+        var machinesT = reads.Run(x => MachinesAsync(x, machineIds, ct));
         var ids = rows.Select(r => r.Id).ToList();
-        var reviews = await db.MonitoringEventReviews.AsNoTracking().Where(r => ids.Contains(r.EventId))
+        var reviewsT = reads.Run(x => x.MonitoringEventReviews.AsNoTracking().Where(r => ids.Contains(r.EventId))
             .GroupBy(r => r.EventId)
-            .Select(g => new { g.Key, Count = g.Count(), Latest = g.OrderByDescending(x => x.ReviewedAt).ThenByDescending(x => x.Id).Select(x => x.Decision).First() })
-            .ToDictionaryAsync(x => x.Key, ct);
+            .Select(g => new { g.Key, Count = g.Count(), Latest = g.OrderByDescending(y => y.ReviewedAt).ThenByDescending(y => y.Id).Select(y => y.Decision).First() })
+            .ToDictionaryAsync(y => y.Key, ct));
+        await Task.WhenAll(namesT, machinesT, reviewsT);
+        var (n, machines, reviews) = (namesT.Result, machinesT.Result, reviewsT.Result);
         return rows.Select(e =>
         {
             reviews.TryGetValue(e.Id, out var rv);
@@ -188,13 +198,18 @@ public static class MonitoringQueries
             caller.Has(Permissions.MonitoringAlertsDismiss));
     }
 
-    public static async Task<IReadOnlyList<MonitoringAlertDto>> AlertDtosAsync(BunonBrainDbContext db, AccessContext? caller, IReadOnlyList<MonitoringAlert> rows, CancellationToken ct)
+    public static async Task<IReadOnlyList<MonitoringAlertDto>> AlertDtosAsync(BunonBrainDbContext db, AccessContext? caller, IReadOnlyList<MonitoringAlert> rows, CancellationToken ct,
+        ReadLanes? lanes = null)
     {
         if (rows.Count == 0) return Array.Empty<MonitoringAlertDto>();
-        var n = await LoadAsync(db, rows.Select(r => r.FactoryId), rows.Select(r => r.DepartmentId), rows.Select(r => r.FloorId), rows.Select(r => r.LineId),
+        var reads = ReadLanes.Start(lanes, db, ct);
+        var namesT = LoadAsync(reads, rows.Select(r => r.FactoryId), rows.Select(r => r.DepartmentId), rows.Select(r => r.FloorId), rows.Select(r => r.LineId),
             rows.Select(r => r.WorkstationId), rows.Select(r => r.CameraId), rows.Select(r => r.DeviceId), rows.Select(r => r.ZoneId),
             Array.Empty<Guid?>(), ct);
-        var machines = await MachinesAsync(db, rows.Select(r => r.MachineId), ct);
+        var machineIds = rows.Select(r => r.MachineId).ToList();
+        var machinesT = reads.Run(x => MachinesAsync(x, machineIds, ct));
+        await Task.WhenAll(namesT, machinesT);
+        var (n, machines) = (namesT.Result, machinesT.Result);
         return rows.Select(a => new MonitoringAlertDto(
             a.Id, AlertCode(a.Number), a.AlertType, a.Category, a.Severity, a.Title, a.Description, a.Status, a.SourceType,
             a.SourceType == MonitoringSourceTypes.Simulated, a.FactoryId, n.Factories.GetValueOrDefault(a.FactoryId, "?"),

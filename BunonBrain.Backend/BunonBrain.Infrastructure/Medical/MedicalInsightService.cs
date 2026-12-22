@@ -37,6 +37,38 @@ public sealed class MedicalInsightService : IMedicalInsightService
         _m = core; _care = care; _emergency = emergency; _pharmacy = pharmacy; _checkups = checkups; _ai = ai;
     }
 
+    /// <summary>The medical services a part reads with, on one context.</summary>
+    private sealed record Part(MedicalCore M, MedicalCareService Care, MedicalEmergencyService Emergency, MedicalPharmacyService Pharmacy,
+        MedicalCheckupService Checkups)
+    {
+        public Persistence.BunonBrainDbContext Db => M.Db;
+    }
+
+    /// <summary>This service's own helpers on the request's core; new ones on a lane's core.</summary>
+    private Part PartOn(MedicalCore m)
+    {
+        if (ReferenceEquals(m, _m)) return new Part(_m, _care, _emergency, _pharmacy, _checkups);
+        var care = new MedicalCareService(m);
+        return new Part(m, care, new MedicalEmergencyService(m, care), new MedicalPharmacyService(m, care), new MedicalCheckupService(m));
+    }
+
+    /// <summary>Read-only parts of one answer, side by side when lanes are available (see <see cref="MedicalCore.Reads"/>).</summary>
+    private sealed class Reads
+    {
+        private readonly MedicalInsightService _s;
+        private readonly MedicalCore.Reads _r;
+
+        public Reads(MedicalInsightService s, CancellationToken ct) { _s = s; _r = s._m.StartReads(ct); }
+
+        public Task<T> Run<T>(Func<Part, Task<T>> work) => _r.Run(m => work(_s.PartOn(m)));
+    }
+
+    private Task RunPartsAsync(IReadOnlyList<Func<Part, Task>> parts, CancellationToken ct)
+    {
+        var r = new Reads(this, ct);
+        return Task.WhenAll(parts.Select(part => r.Run(async p => { await part(p); return true; })));
+    }
+
     private static List<MedCount> Counts(IEnumerable<(string Key, int Count)> groups) => MedicalRules.Suppress(groups).Select(x => new MedCount(x.Key, x.Count)).ToList();
 
     // ── Dashboard ──────────────────────────────────────────────────────────
@@ -53,74 +85,91 @@ public sealed class MedicalInsightService : IMedicalInsightService
         var aggregate = clinical || caller.Has(Permissions.MedicalReportsAggregate);
         var appointments = caller.Has(Permissions.MedicalAppointmentsManage) || clinical;
 
-        var visits = Db.MedicalVisits.AsNoTracking().Where(v => v.FactoryId == f && v.Status != "CANCELLED");
-        int visitsToday = 0, visitsMonth = 0, consultToday = 0, pendingAppts = 0, apptsToday = 0, followDue = 0;
+        var emRespond = caller.Has(Permissions.MedicalEmergencyRespond);
+        int visitsToday = 0, visitsMonth = 0, consultToday = 0, pendingAppts = 0, apptsToday = 0, followDue = 0, activeEm = 0, emMonth = 0;
+        int upcomingCheckups = 0, openReferrals = 0, openComplaints = 0, openOcc = 0;
         List<MedDayCount> byDay = new();
         List<MedCount> byOutcome = new(), refByStatus = new();
-        if (aggregate)
-        {
-            visitsToday = await visits.CountAsync(v => v.ArrivedAt >= dayStart, ct);
-            visitsMonth = await visits.CountAsync(v => v.ArrivedAt >= monthStart, ct);
-            consultToday = await visits.CountAsync(v => v.ConsultationStartedAt >= dayStart, ct);
-            var days = await visits.Where(v => v.ArrivedAt >= weekAgo).Select(v => v.ArrivedAt).ToListAsync(ct);
-            byDay = Enumerable.Range(0, 14).Select(i => today.AddDays(i - 13)).Select(d => new MedDayCount(d, days.Count(t => LocalDate(t) == d))).ToList();
-            byOutcome = Counts((await visits.Where(v => v.CompletedAt >= monthStart && v.Outcome != null).GroupBy(v => v.Outcome!).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct))
-                .Select(x => (x.Key, x.N)));
-            refByStatus = Counts((await Db.HospitalReferrals.AsNoTracking().Where(r => r.FactoryId == f && r.CreatedAt >= monthStart).GroupBy(r => r.Status)
-                .Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N)));
-        }
-        var appts = Db.MedicalAppointments.AsNoTracking().Where(a => a.FactoryId == f);
-        if (appointments || aggregate)
-        {
-            pendingAppts = await appts.CountAsync(a => a.Status == "REQUESTED", ct);
-            apptsToday = await appts.CountAsync(a => a.ScheduledAt >= dayStart && a.ScheduledAt < tomorrow && (a.Status == "SCHEDULED" || a.Status == "CHECKED_IN"), ct);
-            followDue = await Db.MedicalFollowUps.AsNoTracking().CountAsync(x => x.FactoryId == f && (x.Status == "PENDING" || x.Status == "SCHEDULED") && x.DueDate <= today, ct);
-        }
-        var em = Db.EmergencyIncidents.AsNoTracking().Where(e => e.FactoryId == f);
-        var activeEm = await em.CountAsync(e => MedicalRules.ActiveEmergencyStatuses.Contains(e.Status), ct);
-        var emMonth = aggregate || caller.Has(Permissions.MedicalEmergencyRespond) ? await em.CountAsync(e => e.ReportedAt >= monthStart && e.Status != "CANCELLED", ct) : 0;
-
         MedStockAlerts? stock = null;
-        int low = 0, expiring = 0;
-        if (caller.Has(Permissions.MedicalPharmacyView))
-        {
-            var r = await _pharmacy.AlertsAsync(caller, f, ct);
-            stock = r.Value;
-            low = stock?.LowStock.Count ?? 0;
-            expiring = stock?.Expiring.Count ?? 0;
-        }
-        var upcomingCheckups = aggregate || caller.Has(Permissions.MedicalCheckupsManage)
-            ? await Db.CheckupCampaigns.AsNoTracking().CountAsync(c => c.FactoryId == f && (c.Status == "PLANNED" || c.Status == "IN_PROGRESS"), ct) : 0;
-        var openReferrals = aggregate || caller.Has(Permissions.MedicalReferralsManage)
-            ? await Db.HospitalReferrals.AsNoTracking().CountAsync(r => r.FactoryId == f && r.Status != "CLOSED" && r.Status != "CANCELLED", ct) : 0;
-        var openComplaints = aggregate || caller.Has(Permissions.MedicalComplaintsManage)
-            ? await Db.HealthcareComplaints.AsNoTracking().CountAsync(c => c.FactoryId == f && c.Status != "RESOLVED" && c.Status != "CLOSED", ct) : 0;
-        var openOcc = aggregate || caller.Has(Permissions.MedicalOccupationalManage)
-            ? await Db.OccupationalIncidents.AsNoTracking().CountAsync(o => o.FactoryId == f && o.Status != "CLOSED", ct) : 0;
-
         IReadOnlyList<MedEmergencyListItem>? emList = null;
-        if (caller.Has(Permissions.MedicalEmergencyRespond))
-            emList = (await _emergency.EmergenciesAsync(caller, f, null, true, 1, 20, CancellationToken.None)).Value?.Items;
         IReadOnlyList<MedAppointmentDto>? todays = null;
         IReadOnlyList<MedFollowUpDto>? due = null;
+        IReadOnlyList<MedCampaignDto>? campaigns = null;
+        IReadOnlyList<MedActivity>? activity = null;
+        MedFallback? fallback = null;
+        var activeStatuses = MedicalRules.ActiveEmergencyStatuses;
+
+        var parts = new List<Func<Part, Task>>
+        {
+            // Every headline count in one query (each a subquery on the factory's row); the ones this caller
+            // may not see are left at 0 below, as before.
+            async p =>
+            {
+                var db = p.Db;
+                var n = await db.Factories.AsNoTracking().Where(x => x.Id == f).Select(x => new
+                {
+                    VisitsToday = db.MedicalVisits.Count(v => v.FactoryId == f && v.Status != "CANCELLED" && v.ArrivedAt >= dayStart),
+                    VisitsMonth = db.MedicalVisits.Count(v => v.FactoryId == f && v.Status != "CANCELLED" && v.ArrivedAt >= monthStart),
+                    ConsultToday = db.MedicalVisits.Count(v => v.FactoryId == f && v.Status != "CANCELLED" && v.ConsultationStartedAt >= dayStart),
+                    PendingAppts = db.MedicalAppointments.Count(a => a.FactoryId == f && a.Status == "REQUESTED"),
+                    ApptsToday = db.MedicalAppointments.Count(a => a.FactoryId == f && a.ScheduledAt >= dayStart && a.ScheduledAt < tomorrow && (a.Status == "SCHEDULED" || a.Status == "CHECKED_IN")),
+                    FollowDue = db.MedicalFollowUps.Count(u => u.FactoryId == f && (u.Status == "PENDING" || u.Status == "SCHEDULED") && u.DueDate <= today),
+                    ActiveEm = db.EmergencyIncidents.Count(e => e.FactoryId == f && activeStatuses.Contains(e.Status)),
+                    EmMonth = db.EmergencyIncidents.Count(e => e.FactoryId == f && e.ReportedAt >= monthStart && e.Status != "CANCELLED"),
+                    Checkups = db.CheckupCampaigns.Count(c => c.FactoryId == f && (c.Status == "PLANNED" || c.Status == "IN_PROGRESS")),
+                    Referrals = db.HospitalReferrals.Count(r => r.FactoryId == f && r.Status != "CLOSED" && r.Status != "CANCELLED"),
+                    Complaints = db.HealthcareComplaints.Count(c => c.FactoryId == f && c.Status != "RESOLVED" && c.Status != "CLOSED"),
+                    Occ = db.OccupationalIncidents.Count(o => o.FactoryId == f && o.Status != "CLOSED"),
+                }).FirstOrDefaultAsync(ct);
+                if (n is null) return;
+                if (aggregate) { visitsToday = n.VisitsToday; visitsMonth = n.VisitsMonth; consultToday = n.ConsultToday; }
+                if (appointments || aggregate) { pendingAppts = n.PendingAppts; apptsToday = n.ApptsToday; followDue = n.FollowDue; }
+                activeEm = n.ActiveEm;
+                if (aggregate || emRespond) emMonth = n.EmMonth;
+                if (aggregate || caller.Has(Permissions.MedicalCheckupsManage)) upcomingCheckups = n.Checkups;
+                if (aggregate || caller.Has(Permissions.MedicalReferralsManage)) openReferrals = n.Referrals;
+                if (aggregate || caller.Has(Permissions.MedicalComplaintsManage)) openComplaints = n.Complaints;
+                if (aggregate || caller.Has(Permissions.MedicalOccupationalManage)) openOcc = n.Occ;
+            },
+            async p => fallback = await p.M.FallbackAsync(f, ct),
+        };
+        if (aggregate)
+        {
+            parts.Add(async p =>
+            {
+                var days = await p.Db.MedicalVisits.AsNoTracking().Where(v => v.FactoryId == f && v.Status != "CANCELLED" && v.ArrivedAt >= weekAgo).Select(v => v.ArrivedAt).ToListAsync(ct);
+                byDay = Enumerable.Range(0, 14).Select(i => today.AddDays(i - 13)).Select(d => new MedDayCount(d, days.Count(t => LocalDate(t) == d))).ToList();
+            });
+            parts.Add(async p => byOutcome = Counts((await p.Db.MedicalVisits.AsNoTracking().Where(v => v.FactoryId == f && v.Status != "CANCELLED" && v.CompletedAt >= monthStart && v.Outcome != null)
+                .GroupBy(v => v.Outcome!).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N))));
+            parts.Add(async p => refByStatus = Counts((await p.Db.HospitalReferrals.AsNoTracking().Where(r => r.FactoryId == f && r.CreatedAt >= monthStart).GroupBy(r => r.Status)
+                .Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N))));
+        }
+        if (caller.Has(Permissions.MedicalPharmacyView))
+            parts.Add(async p => stock = (await p.Pharmacy.AlertsAsync(caller, f, ct)).Value);
+        if (emRespond)
+            parts.Add(async p => emList = (await p.Emergency.EmergenciesAsync(caller, f, null, true, 1, 20, CancellationToken.None)).Value?.Items);
         if (appointments)
         {
-            todays = await _care.AppointmentItemsAsync(appts.Where(a => (a.ScheduledAt >= dayStart && a.ScheduledAt < tomorrow && a.Status != "CANCELLED") || a.Status == "REQUESTED")
-                .OrderBy(a => a.ScheduledAt == null).ThenBy(a => a.ScheduledAt).ThenBy(a => a.CreatedAt).Take(30), ct, withReason: clinical);
-            due = await _care.FollowUpItemsAsync(Db.MedicalFollowUps.AsNoTracking().Where(x => x.FactoryId == f && (x.Status == "PENDING" || x.Status == "SCHEDULED") && x.DueDate <= today.AddDays(3))
-                .OrderBy(x => x.DueDate).Take(20), ct);
+            parts.Add(async p => todays = await p.Care.AppointmentItemsAsync(p.Db.MedicalAppointments.AsNoTracking()
+                .Where(a => a.FactoryId == f && ((a.ScheduledAt >= dayStart && a.ScheduledAt < tomorrow && a.Status != "CANCELLED") || a.Status == "REQUESTED"))
+                .OrderBy(a => a.ScheduledAt == null).ThenBy(a => a.ScheduledAt).ThenBy(a => a.CreatedAt).Take(30), ct, withReason: clinical));
+            parts.Add(async p => due = await p.Care.FollowUpItemsAsync(p.Db.MedicalFollowUps.AsNoTracking()
+                .Where(x => x.FactoryId == f && (x.Status == "PENDING" || x.Status == "SCHEDULED") && x.DueDate <= today.AddDays(3))
+                .OrderBy(x => x.DueDate).Take(20), ct));
         }
-        IReadOnlyList<MedCampaignDto>? campaigns = null;
         if (caller.Has(Permissions.MedicalCheckupsManage))
-            campaigns = (await _checkups.CampaignsAsync(caller, f, null, ct)).Value?.Where(c => c.Status is "PLANNED" or "IN_PROGRESS").Take(5).ToList();
-        IReadOnlyList<MedActivity>? activity = null;
+            parts.Add(async p => campaigns = (await p.Checkups.CampaignsAsync(caller, f, null, ct)).Value?.Where(c => c.Status is "PLANNED" or "IN_PROGRESS").Take(5).ToList());
         if (caller.Has(Permissions.MedicalAuditView))
-            activity = await Db.MedicalAuditLog.AsNoTracking().Where(a => a.FactoryId == f && !a.Action.EndsWith(".viewed") && a.Action != "document.downloaded")
+            parts.Add(async p => activity = await p.Db.MedicalAuditLog.AsNoTracking().Where(a => a.FactoryId == f && !a.Action.EndsWith(".viewed") && a.Action != "document.downloaded")
                 .OrderByDescending(a => a.OccurredAt).Take(15)
-                .Select(a => new MedActivity(a.OccurredAt, a.Action, a.EntityType, a.EntityId, a.Detail, a.ActorEmail, a.ToState)).ToListAsync(ct);
+                .Select(a => new MedActivity(a.OccurredAt, a.Action, a.EntityType, a.EntityId, a.Detail, a.ActorEmail, a.ToState)).ToListAsync(ct));
+        await RunPartsAsync(parts, ct);
+        var low = stock?.LowStock.Count ?? 0;
+        var expiring = stock?.Expiring.Count ?? 0;
 
         return AccessResult<MedDashboard>.Ok(new MedDashboard(f, today, visitsToday, visitsMonth, consultToday, pendingAppts, apptsToday, activeEm, emMonth, followDue, low, expiring,
-            upcomingCheckups, openReferrals, openComplaints, openOcc, byDay, byOutcome, refByStatus, emList, todays, due, stock, campaigns, activity, await _m.FallbackAsync(f, ct)));
+            upcomingCheckups, openReferrals, openComplaints, openOcc, byDay, byOutcome, refByStatus, emList, todays, due, stock, campaigns, activity, fallback!));
     }
 
     // ── Reports ────────────────────────────────────────────────────────────
@@ -142,28 +191,40 @@ public sealed class MedicalInsightService : IMedicalInsightService
         var start = DayStart(from);
         var end = DayStart(to.AddDays(1));
 
-        var visits = await Db.MedicalVisits.AsNoTracking().Where(v => v.FactoryId == f && v.ArrivedAt >= start && v.ArrivedAt < end && v.Status != "CANCELLED")
-            .Select(v => new { v.VisitType, v.Outcome, v.ArrivedAt, Dept = Db.Workers.Where(w => w.Id == v.WorkerId).Select(w => Db.Departments.Where(x => x.Id == w.DepartmentId).Select(x => x.Name).FirstOrDefault()).FirstOrDefault() })
-            .ToListAsync(ct);
+        // Each part is independent: they run side by side when lanes are available.
+        var r = new Reads(this, ct);
+        var visitsT = r.Run(p => p.Db.MedicalVisits.AsNoTracking().Where(v => v.FactoryId == f && v.ArrivedAt >= start && v.ArrivedAt < end && v.Status != "CANCELLED")
+            .Select(v => new { v.VisitType, v.Outcome, v.ArrivedAt, Dept = p.Db.Workers.Where(w => w.Id == v.WorkerId).Select(w => p.Db.Departments.Where(x => x.Id == w.DepartmentId).Select(x => x.Name).FirstOrDefault()).FirstOrDefault() })
+            .ToListAsync(ct));
+        var apptsT = r.Run(p => p.Db.MedicalAppointments.AsNoTracking().Where(a => a.FactoryId == f && a.CreatedAt >= start && a.CreatedAt < end).GroupBy(a => a.Status).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct));
+        var emT = r.Run(p => p.Db.EmergencyIncidents.AsNoTracking().Where(e => e.FactoryId == f && e.ReportedAt >= start && e.ReportedAt < end && e.Status != "CANCELLED")
+            .Select(e => new { e.EmergencyType, e.Severity, e.ReportedAt, e.AcknowledgedAt }).ToListAsync(ct));
+        var medsT = r.Run(p => (from x in p.Db.MedicineDispensations.AsNoTracking().Where(x => x.FactoryId == f && x.DispensedAt >= start && x.DispensedAt < end)
+                                join m in p.Db.Medicines.AsNoTracking() on x.MedicineId equals m.Id
+                                group x by m.GenericName into g
+                                select new { g.Key, Workers = g.Select(y => y.WorkerId).Distinct().Count() }).ToListAsync(ct));
+        var lowStockT = r.Run(async p => (await p.Pharmacy.AlertsAsync(caller, f, ct)).Value);
+        var checkupsT = r.Run(p => p.Db.CheckupRecords.AsNoTracking().Where(x => x.FactoryId == f && x.ScheduledOn >= from && x.ScheduledOn <= to)
+            .Select(x => new { x.Status, x.Result }).ToListAsync(ct));
+        var refsT = r.Run(p => p.Db.HospitalReferrals.AsNoTracking().Where(x => x.FactoryId == f && x.CreatedAt >= start && x.CreatedAt < end).Select(x => new { x.Status, x.Urgency }).ToListAsync(ct));
+        var occT = r.Run(p => p.Db.OccupationalIncidents.AsNoTracking().Where(o => o.FactoryId == f && o.OccurredAt >= start && o.OccurredAt < end)
+            .Select(o => new { o.Kind, Dept = p.Db.Departments.Where(x => x.Id == o.DepartmentId).Select(x => x.Name).FirstOrDefault() }).ToListAsync(ct));
+        var complaintsT = r.Run(p => p.Db.HealthcareComplaints.AsNoTracking().Where(c => c.FactoryId == f && c.CreatedAt >= start && c.CreatedAt < end).GroupBy(c => c.Kind).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct));
+        // Sessions held and their attendance in one query (the sessions as a subquery instead of a fetched id list).
+        var awarenessT = r.Run(p =>
+        {
+            var held = p.Db.AwarenessCampaigns.Where(c => c.FactoryId == f && c.SessionDate >= from && c.SessionDate <= to && c.Status == "HELD");
+            return p.Db.Factories.AsNoTracking().Where(x => x.Id == f)
+                .Select(x => new { Sessions = held.Count(), Attendance = p.Db.AwarenessParticipation.Count(a => held.Any(c => c.Id == a.CampaignId) && a.Attended) })
+                .FirstOrDefaultAsync(ct);
+        });
+        await Task.WhenAll(visitsT, apptsT, emT, medsT, lowStockT, checkupsT, refsT, occT, complaintsT, awarenessT);
+        var visits = visitsT.Result; var appts = apptsT.Result; var em = emT.Result; var meds = medsT.Result; var lowStock = lowStockT.Result;
+        var checkups = checkupsT.Result; var refs = refsT.Result; var occ = occT.Result; var complaints = complaintsT.Result;
         var byDay = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1).Select(i => from.AddDays(i)).Select(day => new MedDayCount(day, visits.Count(v => LocalDate(v.ArrivedAt) == day))).ToList();
-        var appts = await Db.MedicalAppointments.AsNoTracking().Where(a => a.FactoryId == f && a.CreatedAt >= start && a.CreatedAt < end).GroupBy(a => a.Status).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct);
-        var em = await Db.EmergencyIncidents.AsNoTracking().Where(e => e.FactoryId == f && e.ReportedAt >= start && e.ReportedAt < end && e.Status != "CANCELLED")
-            .Select(e => new { e.EmergencyType, e.Severity, e.ReportedAt, e.AcknowledgedAt }).ToListAsync(ct);
         var ack = em.Where(e => e.AcknowledgedAt is not null).Select(e => (e.AcknowledgedAt!.Value - e.ReportedAt).TotalMinutes).ToList();
-        var meds = await (from x in Db.MedicineDispensations.AsNoTracking().Where(x => x.FactoryId == f && x.DispensedAt >= start && x.DispensedAt < end)
-                          join m in Db.Medicines.AsNoTracking() on x.MedicineId equals m.Id
-                          group x by m.GenericName into g
-                          select new { g.Key, Workers = g.Select(y => y.WorkerId).Distinct().Count() }).ToListAsync(ct);
-        var today = Today;
-        var lowStock = (await _pharmacy.AlertsAsync(caller, f, ct)).Value;
-        var checkups = await Db.CheckupRecords.AsNoTracking().Where(r => r.FactoryId == f && r.ScheduledOn >= from && r.ScheduledOn <= to)
-            .Select(r => new { r.Status, r.Result }).ToListAsync(ct);
-        var refs = await Db.HospitalReferrals.AsNoTracking().Where(r => r.FactoryId == f && r.CreatedAt >= start && r.CreatedAt < end).Select(r => new { r.Status, r.Urgency }).ToListAsync(ct);
-        var occ = await Db.OccupationalIncidents.AsNoTracking().Where(o => o.FactoryId == f && o.OccurredAt >= start && o.OccurredAt < end)
-            .Select(o => new { o.Kind, Dept = Db.Departments.Where(x => x.Id == o.DepartmentId).Select(x => x.Name).FirstOrDefault() }).ToListAsync(ct);
-        var complaints = await Db.HealthcareComplaints.AsNoTracking().Where(c => c.FactoryId == f && c.CreatedAt >= start && c.CreatedAt < end).GroupBy(c => c.Kind).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct);
-        var sessions = await Db.AwarenessCampaigns.AsNoTracking().Where(c => c.FactoryId == f && c.SessionDate >= from && c.SessionDate <= to && c.Status == "HELD").Select(c => c.Id).ToListAsync(ct);
-        var attendance = await Db.AwarenessParticipation.AsNoTracking().CountAsync(x => sessions.Contains(x.CampaignId) && x.Attended, ct);
+        var sessions = awarenessT.Result?.Sessions ?? 0;
+        var attendance = awarenessT.Result?.Attendance ?? 0;
 
         return AccessResult<MedReport>.Ok(new MedReport(f, p, from, to, MedicalRules.SuppressBelow,
             visits.Count, Counts(visits.GroupBy(v => v.VisitType).Select(g => (g.Key, g.Count()))), Counts(visits.Where(v => v.Outcome != null).GroupBy(v => v.Outcome!).Select(g => (g.Key, g.Count()))),
@@ -176,7 +237,7 @@ public sealed class MedicalInsightService : IMedicalInsightService
             Counts(checkups.Where(c => c.Result != null).GroupBy(c => c.Result!).Select(g => (g.Key, g.Count()))),
             refs.Count, Counts(refs.GroupBy(r => r.Status).Select(g => (g.Key, g.Count()))), Counts(refs.GroupBy(r => r.Urgency).Select(g => (g.Key, g.Count()))),
             occ.Count, Counts(occ.GroupBy(o => o.Kind).Select(g => (g.Key, g.Count()))), Counts(occ.GroupBy(o => o.Dept ?? "Unassigned").Select(g => (g.Key, g.Count()))),
-            complaints.Sum(c => c.N), Counts(complaints.Select(c => (c.Key, c.N))), sessions.Count, attendance));
+            complaints.Sum(c => c.N), Counts(complaints.Select(c => (c.Key, c.N))), sessions, attendance));
     }
 
     // ── Access log ─────────────────────────────────────────────────────────

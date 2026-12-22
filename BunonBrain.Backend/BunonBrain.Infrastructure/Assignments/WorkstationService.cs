@@ -23,7 +23,10 @@ public sealed class WorkstationService : IWorkstationService
 {
     public const int MaxPageSize = 200;
     private readonly BunonBrainDbContext _db;
-    public WorkstationService(BunonBrainDbContext db) { _db = db; }
+    private readonly ReadLanes? _lanes;
+
+    /// <param name="lanes">Optional (DI gives them): the lookups behind the workstation list run side by side.</param>
+    public WorkstationService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
     // ─── Reach ─────────────────────────────────────────────────────────────
 
@@ -80,7 +83,7 @@ public sealed class WorkstationService : IWorkstationService
         var total = await ws.CountAsync(ct);
         var rows = await ws.OrderBy(w => w.LineId).ThenBy(w => w.Position).ThenBy(w => w.Code)
             .Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<WorkstationDto>(await ToDtosAsync(_db, caller, rows, ct), page, size, total);
+        return new PagedResult<WorkstationDto>(await ToDtosAsync(_db, caller, rows, ct, _lanes), page, size, total);
     }
 
     public async Task<AccessResult<WorkstationDto>> GetAsync(AccessContext caller, Guid id, CancellationToken ct)
@@ -347,7 +350,9 @@ public sealed class WorkstationService : IWorkstationService
 
     // ─── Read model ────────────────────────────────────────────────────────
 
-    internal static async Task<IReadOnlyList<WorkstationDto>> ToDtosAsync(BunonBrainDbContext db, AccessContext caller, IReadOnlyList<Workstation> rows, CancellationToken ct)
+    /// <param name="lanes">Only from a DI-built service (never from inside a lane): the lookups then run side by side.</param>
+    internal static async Task<IReadOnlyList<WorkstationDto>> ToDtosAsync(BunonBrainDbContext db, AccessContext caller, IReadOnlyList<Workstation> rows, CancellationToken ct,
+        ReadLanes? lanes = null)
     {
         if (rows.Count == 0) return Array.Empty<WorkstationDto>();
         var ids = rows.Select(r => r.Id).ToList();
@@ -356,22 +361,31 @@ public sealed class WorkstationService : IWorkstationService
         var lineIds = rows.Select(r => r.LineId).Distinct().ToList();
         var factoryIds = rows.Select(r => r.FactoryId).Distinct().ToList();
 
-        var depts = await db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct);
-        var floors = floorIds.Count == 0 ? new Dictionary<Guid, OrgRef>()
-            : await db.ProductionFloors.AsNoTracking().Where(d => floorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct);
-        var lines = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => new WorkerLineRef(l.Id, l.Name), ct);
-        var factories = await db.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct);
-        var machines = (await db.Machines.AsNoTracking().Where(m => m.WorkstationId != null && ids.Contains(m.WorkstationId.Value))
-                .OrderBy(m => m.Code).ToListAsync(ct))
+        // Independent lookups, side by side when lanes are given. The machine each active assignment uses
+        // comes in the assignments' own query.
+        var r = ReadLanes.Start(lanes, db, ct);
+        var deptsT = r.Run(x => x.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct));
+        var floorsT = floorIds.Count == 0 ? Task.FromResult(new Dictionary<Guid, OrgRef>())
+            : r.Run(x => x.ProductionFloors.AsNoTracking().Where(d => floorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new OrgRef(d.Id, d.Code, d.Name), ct));
+        var linesT = r.Run(x => x.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => new WorkerLineRef(l.Id, l.Name), ct));
+        var factoriesT = r.Run(x => x.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct));
+        var machinesT = r.Run(x => x.Machines.AsNoTracking().Where(m => m.WorkstationId != null && ids.Contains(m.WorkstationId.Value))
+                .OrderBy(m => m.Code).ToListAsync(ct));
+        var activeT = r.Run(x => (from a in x.Assignments.AsNoTracking()
+                                  join w in x.Workers.AsNoTracking() on a.WorkerId equals w.Id
+                                  where a.EndAt == null && ids.Contains(a.WorkstationId)
+                                  orderby a.StartAt
+                                  select new
+                                  {
+                                      a.Id, a.WorkstationId, a.WorkerId, w.WorkerCode, w.FullName, a.StartAt, a.MachineId,
+                                      Used = x.Machines.Where(m => m.Id == a.MachineId).Select(m => new { m.Id, m.Code, m.MachineType, m.IsActive }).FirstOrDefault(),
+                                  }).ToListAsync(ct));
+        await Task.WhenAll(deptsT, floorsT, linesT, factoriesT, machinesT, activeT);
+        var (depts, floors, lines, factories, active) = (deptsT.Result, floorsT.Result, linesT.Result, factoriesT.Result, activeT.Result);
+        var machines = machinesT.Result
             .GroupBy(m => m.WorkstationId!.Value).ToDictionary(g => g.Key, g => g.Select(m => new MachineRef(m.Id, m.Code, m.MachineType, m.IsActive)).ToList());
-        var active = await (from a in db.Assignments.AsNoTracking()
-                            join w in db.Workers.AsNoTracking() on a.WorkerId equals w.Id
-                            where a.EndAt == null && ids.Contains(a.WorkstationId)
-                            orderby a.StartAt
-                            select new { a.Id, a.WorkstationId, a.WorkerId, w.WorkerCode, w.FullName, a.StartAt, a.MachineId }).ToListAsync(ct);
-        var machineIds = active.Where(a => a.MachineId != null).Select(a => a.MachineId!.Value).Distinct().ToList();
-        var usedMachines = machineIds.Count == 0 ? new Dictionary<Guid, MachineRef>()
-            : await db.Machines.AsNoTracking().Where(m => machineIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => new MachineRef(m.Id, m.Code, m.MachineType, m.IsActive), ct);
+        var usedMachines = new Dictionary<Guid, MachineRef>();
+        foreach (var a in active) if (a.Used is { } u) usedMachines[u.Id] = new MachineRef(u.Id, u.Code, u.MachineType, u.IsActive);
         var byStation = active.GroupBy(a => a.WorkstationId).ToDictionary(g => g.Key, g => g.ToList());
         var showWorkers = caller.Has(Permissions.WorkersView);
 

@@ -30,7 +30,10 @@ public sealed class PlanningSetupService : IPlanningSetupService
 
     private readonly BunonBrainDbContext _db;
 
-    public PlanningSetupService(BunonBrainDbContext db) { _db = db; }
+    private readonly ReadLanes? _lanes;
+
+    /// <param name="lanes">Optional (DI gives them): the planning context's independent reads run side by side.</param>
+    public PlanningSetupService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
     // ── Context ─────────────────────────────────────────────────────────────
 
@@ -62,12 +65,22 @@ public sealed class PlanningSetupService : IPlanningSetupService
     internal static async Task<IReadOnlyDictionary<string, LinePlacement>> PlacementsAsync(BunonBrainDbContext db, IReadOnlyCollection<string> lineIds, CancellationToken ct)
     {
         if (lineIds.Count == 0) return new Dictionary<string, LinePlacement>();
+        // One query: the workstation groups with their floor and department names.
         var rows = await db.Workstations.AsNoTracking().Where(w => lineIds.Contains(w.LineId) && w.IsActive)
-            .GroupBy(w => new { w.LineId, w.FloorId, w.DepartmentId }).Select(g => new { g.Key.LineId, g.Key.FloorId, g.Key.DepartmentId, N = g.Count() }).ToListAsync(ct);
-        var floorIds = rows.Where(r => r.FloorId != null).Select(r => r.FloorId!.Value).Distinct().ToList();
-        var deptIds = rows.Select(r => r.DepartmentId).Distinct().ToList();
-        var floors = await db.ProductionFloors.AsNoTracking().Where(f => floorIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Name, ct);
-        var depts = await db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+            .GroupBy(w => new { w.LineId, w.FloorId, w.DepartmentId }).Select(g => new { g.Key.LineId, g.Key.FloorId, g.Key.DepartmentId, N = g.Count() })
+            .Select(r => new
+            {
+                r.LineId, r.FloorId, r.DepartmentId, r.N,
+                FloorName = db.ProductionFloors.Where(f => f.Id == r.FloorId).Select(f => f.Name).FirstOrDefault(),
+                DeptName = db.Departments.Where(d => d.Id == r.DepartmentId).Select(d => d.Name).FirstOrDefault(),
+            }).ToListAsync(ct);
+        var floors = new Dictionary<Guid, string>();
+        var depts = new Dictionary<Guid, string>();
+        foreach (var r in rows)
+        {
+            if (r.FloorId is { } f && r.FloorName is not null) floors[f] = r.FloorName;
+            if (r.DeptName is not null) depts[r.DepartmentId] = r.DeptName;
+        }
         return rows.GroupBy(r => r.LineId).ToDictionary(g => g.Key, g =>
         {
             var floor = g.Where(x => x.FloorId != null).OrderByDescending(x => x.N).FirstOrDefault();
@@ -81,17 +94,39 @@ public sealed class PlanningSetupService : IPlanningSetupService
         var fr = await ResolveFactoryAsync(_db, caller, factoryId, ct);
         if (fr.Outcome != AccessOutcome.Ok) return new AccessResult<PlanningContextDto>(fr.Outcome, null, fr.Code, fr.Message);
         var factory = fr.Value!;
-        var clock = await FactoryClock.LoadAsync(_db, factory.Id, ct);
-        var linesQ = _db.ProductionLines.AsNoTracking().Where(l => l.FactoryId == factory.Id);
-        if (caller.IsLineScoped) { var ls = caller.LineIds.ToList(); linesQ = linesQ.Where(l => ls.Contains(l.Id)); }
-        var lines = await linesQ.OrderBy(l => l.Name).ToListAsync(ct);
-        var ids = lines.Select(l => l.Id).ToList();
-        var placements = await PlacementsAsync(_db, ids, ct);
-        var settings = await _db.LineCapacitySettings.AsNoTracking().Where(s => ids.Contains(s.LineId)).ToDictionaryAsync(s => s.LineId, ct);
-        var points = await _db.LineOutputPoints.AsNoTracking().Where(p => p.IsActive && ids.Contains(p.LineId)).GroupBy(p => p.LineId).Select(g => new { g.Key, N = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.N, ct);
-        var floors = await _db.ProductionFloors.AsNoTracking().Where(f => f.FactoryId == factory.Id && f.IsActive).OrderBy(f => f.Code).Select(f => new PlanningFloorDto(f.Id, f.Code, f.Name)).ToListAsync(ct);
-        var depts = await _db.Departments.AsNoTracking().Where(d => d.FactoryId == factory.Id && d.IsActive).OrderBy(d => d.Code).Select(d => new PlanningDepartmentDto(d.Id, d.Code, d.Name)).ToListAsync(ct);
+        // Independent reads, side by side when lanes are available. The lines' settings and output points
+        // take the lines as a subquery; only the placements wait for the line ids.
+        var ls = caller.IsLineScoped ? caller.LineIds.ToList() : null;
+        IQueryable<ProductionLine> LinesQ(BunonBrainDbContext db)
+        {
+            var q = db.ProductionLines.AsNoTracking().Where(l => l.FactoryId == factory.Id);
+            return ls is null ? q : q.Where(l => ls.Contains(l.Id));
+        }
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var clockT = r.Run(db => FactoryClock.LoadAsync(db, factory.Id, ct));
+        var linesT = r.Run(db => LinesQ(db).OrderBy(l => l.Name).ToListAsync(ct));
+        var settingsT = r.Run(db =>
+        {
+            var linesQ = LinesQ(db);
+            return db.LineCapacitySettings.AsNoTracking().Where(s => linesQ.Any(l => l.Id == s.LineId)).ToDictionaryAsync(s => s.LineId, ct);
+        });
+        var pointsT = r.Run(db =>
+        {
+            var linesQ = LinesQ(db);
+            return db.LineOutputPoints.AsNoTracking().Where(p => p.IsActive && linesQ.Any(l => l.Id == p.LineId)).GroupBy(p => p.LineId).Select(g => new { g.Key, N = g.Count() })
+                .ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        });
+        var floorsT = r.Run(db => db.ProductionFloors.AsNoTracking().Where(f => f.FactoryId == factory.Id && f.IsActive).OrderBy(f => f.Code).Select(f => new PlanningFloorDto(f.Id, f.Code, f.Name)).ToListAsync(ct));
+        var deptsT = r.Run(db => db.Departments.AsNoTracking().Where(d => d.FactoryId == factory.Id && d.IsActive).OrderBy(d => d.Code).Select(d => new PlanningDepartmentDto(d.Id, d.Code, d.Name)).ToListAsync(ct));
+        // The placements need the line ids: wait for them before taking a part (never while holding one).
+        async Task<IReadOnlyDictionary<string, LinePlacement>> PlacementsAfterLinesAsync()
+        {
+            var ids = (await linesT).Select(l => l.Id).ToList();
+            return await r.Run(db => PlacementsAsync(db, ids, ct));
+        }
+        var placementsT = PlacementsAfterLinesAsync();
+        await Task.WhenAll(clockT, linesT, settingsT, pointsT, floorsT, deptsT, placementsT);
+        var (clock, lines, settings, points, floors, depts, placements) = (clockT.Result, linesT.Result, settingsT.Result, pointsT.Result, floorsT.Result, deptsT.Result, placementsT.Result);
 
         var lineDtos = lines.Select(l =>
         {

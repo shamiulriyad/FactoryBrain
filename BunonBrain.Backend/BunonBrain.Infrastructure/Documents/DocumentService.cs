@@ -41,11 +41,13 @@ public sealed class DocumentService : IDocumentService
     private readonly DocumentAiClient _ai;
     private readonly DocumentOptions _options;
     private readonly ILogger<DocumentService> _log;
+    private readonly ReadLanes? _lanes;
 
     public DocumentService(BunonBrainDbContext db, DocumentGenerators generators, DocumentEnricher enricher, DocumentNotifier notifier, DocumentFileStore files,
-        DocumentExtractor extractor, DocumentAiClient ai, DocumentOptions options, ILogger<DocumentService> log)
+        DocumentExtractor extractor, DocumentAiClient ai, DocumentOptions options, ILogger<DocumentService> log, ReadLanes? lanes = null)
     {
         _db = db; _generators = generators; _enricher = enricher; _notifier = notifier; _files = files; _extractor = extractor; _ai = ai; _options = options; _log = log;
+        _lanes = lanes;
     }
 
     private static AccessResult<T> NotFound<T>() => AccessResult<T>.NotFound("document_not_found", "Document not found.");
@@ -1033,7 +1035,7 @@ public sealed class DocumentService : IDocumentService
     {
         var factory = await FactoryAsync(caller, factoryId, ct);
         if (factory is null) return AccessResult<DocMonitorDto>.NotFound("factory_not_found", "No factory in your scope.");
-        var r = await DocumentMonitor.BuildAsync(_db, factory.Id, DateTimeOffset.UtcNow, ct);
+        var r = await DocumentMonitor.BuildAsync(_db, factory.Id, DateTimeOffset.UtcNow, ct, _lanes);
         return AccessResult<DocMonitorDto>.Ok(r);
     }
 
@@ -1318,17 +1320,24 @@ public sealed class DocumentService : IDocumentService
 /// <summary>The status board: drafts, pending, overdue, rejected, missing expected documents. Shared by the API and the automation worker.</summary>
 internal static class DocumentMonitor
 {
-    public static async Task<DocMonitorDto> BuildAsync(BunonBrainDbContext db, Guid factoryId, DateTimeOffset now, CancellationToken ct)
+    public static async Task<DocMonitorDto> BuildAsync(BunonBrainDbContext db, Guid factoryId, DateTimeOffset now, CancellationToken ct, ReadLanes? lanes = null)
     {
-        var clock = await FactoryClock.LoadAsync(db, factoryId, ct);
+        // The four reads are independent: side by side when lanes are there, one after another otherwise.
+        var weekAgo = now.AddDays(-7);
+        var reads = ReadLanes.Start(lanes, db, ct);
+        var clockT = reads.Run(x => FactoryClock.LoadAsync(x, factoryId, ct));
+        var settingsT = reads.Run(x => x.DocumentTypeSettings.AsNoTracking().Where(s => s.FactoryId == factoryId).ToDictionaryAsync(s => s.TypeCode, ct));
+        var liveT = reads.Run(x => x.FactoryDocuments.AsNoTracking().Where(d => d.FactoryId == factoryId && d.Status != DocumentStatuses.Archived && d.Status != DocumentStatuses.Approved)
+            .Select(d => new { d.Id, d.Reference, d.TypeCode, d.Category, d.Status, d.PeriodFrom, d.PeriodTo, d.LineId, d.SubmittedAt, d.UpdatedAt, d.CreatedByUserId, d.MissingCount, d.ErrorCount })
+            .ToListAsync(ct));
+        var approvedWeekT = reads.Run(x => x.FactoryDocuments.AsNoTracking().CountAsync(d => d.FactoryId == factoryId && d.Status == DocumentStatuses.Approved && d.DecidedAt >= weekAgo, ct));
+        await Task.WhenAll(clockT, settingsT, liveT, approvedWeekT);
+        var clock = clockT.Result;
         var today = clock.Today(now);
         var yesterday = today.AddDays(-1);
-        var settings = await db.DocumentTypeSettings.AsNoTracking().Where(s => s.FactoryId == factoryId).ToDictionaryAsync(s => s.TypeCode, ct);
-        var live = await db.FactoryDocuments.AsNoTracking().Where(d => d.FactoryId == factoryId && d.Status != DocumentStatuses.Archived && d.Status != DocumentStatuses.Approved)
-            .Select(d => new { d.Id, d.Reference, d.TypeCode, d.Category, d.Status, d.PeriodFrom, d.PeriodTo, d.LineId, d.SubmittedAt, d.UpdatedAt, d.CreatedByUserId, d.MissingCount, d.ErrorCount })
-            .ToListAsync(ct);
-        var weekAgo = now.AddDays(-7);
-        var approvedWeek = await db.FactoryDocuments.AsNoTracking().CountAsync(d => d.FactoryId == factoryId && d.Status == DocumentStatuses.Approved && d.DecidedAt >= weekAgo, ct);
+        var settings = settingsT.Result;
+        var live = liveT.Result;
+        var approvedWeek = approvedWeekT.Result;
         var items = new List<DocMonitorItem>();
         string Name(string code) => DocumentCatalog.Get(code)?.Name ?? code;
         string? Period(DateOnly? f, DateOnly? t) => f is null ? null : t is null || t == f ? f.Value.ToString("yyyy-MM-dd") : $"{f:yyyy-MM-dd} to {t:yyyy-MM-dd}";

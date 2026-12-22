@@ -77,7 +77,9 @@ public sealed class OverviewAnalyticsService : IOverviewAnalytics
                     Array.Empty<DataSourceStatus>(), Array.Empty<string>());
             var groups = new List<KpiGroup>();
             var coverage = new List<DataSourceStatus>();
-            var w = await new WorkforceAnalyticsService(db, _options).BuildAsync(c, ct, summary: true);
+            // The workforce section is first, so it runs on the request's own context and holds no lane: it
+            // may use lanes for its own parts. A section on a lane builds it without lanes (never waits for more).
+            var w = await new WorkforceAnalyticsService(db, _options, ReferenceEquals(db, _db) ? _lanes : null).BuildAsync(c, ct, summary: true);
             var kpis = w.Kpis.Where(k => k.MetricId is "workers.registered" or "workers.scheduled" or "attendance.present" or "attendance.rate" or "attendance.absent"
                 or "attendance.late" or "assignment.coverage").ToList();
             if (c.Can(AnalyticsSections.Attendance))

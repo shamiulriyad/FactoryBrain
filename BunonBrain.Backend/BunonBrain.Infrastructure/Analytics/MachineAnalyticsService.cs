@@ -22,8 +22,9 @@ public sealed class MachineAnalyticsService : IMachineAnalytics
     public const int MaxMachines = 1000;
 
     private readonly BunonBrainDbContext _db;
+    private readonly ReadLanes? _lanes;
 
-    public MachineAnalyticsService(BunonBrainDbContext db) { _db = db; }
+    public MachineAnalyticsService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
     public async Task<AccessResult<MachineAnalyticsDto>> MachinesAsync(AccessContext caller, AnalyticsFilter filter, CancellationToken ct)
     {
@@ -36,31 +37,41 @@ public sealed class MachineAnalyticsService : IMachineAnalytics
 
     public sealed record MachineTime(Guid MachineId, MachineAvailability Total, int Errors, IReadOnlyDictionary<DateOnly, (MachineAvailability Time, int Errors)> Days);
 
-    /// <summary>Per-machine time by state over the period and per day (shared with the overview and insights).</summary>
-    internal async Task<(List<BunonBrain.Domain.Entities.Machine> Machines, HashSet<Guid> Monitored, Dictionary<Guid, MachineTime> Times)> TimesAsync(AnalyticsContext ctx,
-        bool perDay, CancellationToken ct)
+    private sealed record TimesRaw(List<Guid> Bound, List<(Guid MachineId, DateTimeOffset OccurredAt, string ToState)> InRange,
+        List<(Guid MachineId, string ToState)> Before);
+
+    /// <summary>The three state reads for the machines, as parts of <paramref name="p"/> (side by side when lanes are there).</summary>
+    private static async Task<TimesRaw> LoadTimesAsync(ReadLanes.Parts p, AnalyticsContext ctx, List<Guid> ids, CancellationToken ct)
     {
-        var machines = await ctx.Machines().OrderBy(m => m.Code).Take(MaxMachines).ToListAsync(ct);
-        var ids = machines.Select(m => m.Id).ToList();
-        var bound = await _db.Devices.AsNoTracking().Where(d => d.MachineId != null && ids.Contains(d.MachineId.Value) && d.Status != "Disabled" && d.IsSimulated == ctx.Simulated)
-            .Select(d => d.MachineId!.Value).Distinct().ToListAsync(ct);
-        var monitored = bound.ToHashSet();
+        var simulated = ctx.Simulated;
+        var source = ctx.Source;
         var (from, to) = (ctx.Period.FromUtc, ctx.Period.ToUtc);
-        var inRange = await _db.MachineStateTransitions.AsNoTracking()
-            .Where(t => ids.Contains(t.MachineId) && t.SourceType == ctx.Source && t.OccurredAt > from && t.OccurredAt < to)
-            .Select(t => new { t.MachineId, t.OccurredAt, t.ToState }).ToListAsync(ct);
-        var before = await _db.MachineStateTransitions.AsNoTracking()
-            .Where(t => ids.Contains(t.MachineId) && t.SourceType == ctx.Source && t.OccurredAt <= from)
+        var boundT = p.Run(x => x.Devices.AsNoTracking().Where(d => d.MachineId != null && ids.Contains(d.MachineId.Value) && d.Status != "Disabled" && d.IsSimulated == simulated)
+            .Select(d => d.MachineId!.Value).Distinct().ToListAsync(ct));
+        var inRangeT = p.Run(async x => (await x.MachineStateTransitions.AsNoTracking()
+            .Where(t => ids.Contains(t.MachineId) && t.SourceType == source && t.OccurredAt > from && t.OccurredAt < to)
+            .Select(t => new { t.MachineId, t.OccurredAt, t.ToState }).ToListAsync(ct)).Select(t => (t.MachineId, t.OccurredAt, t.ToState)).ToList());
+        var beforeT = p.Run(async x => (await x.MachineStateTransitions.AsNoTracking()
+            .Where(t => ids.Contains(t.MachineId) && t.SourceType == source && t.OccurredAt <= from)
             .GroupBy(t => t.MachineId)
-            .Select(g => g.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id).Select(x => new { x.MachineId, x.ToState }).First())
-            .ToListAsync(ct);
+            .Select(g => g.OrderByDescending(y => y.OccurredAt).ThenByDescending(y => y.Id).Select(y => new { y.MachineId, y.ToState }).First())
+            .ToListAsync(ct)).Select(b => (b.MachineId, b.ToState)).ToList());
+        await Task.WhenAll(boundT, inRangeT, beforeT);
+        return new TimesRaw(boundT.Result, inRangeT.Result, beforeT.Result);
+    }
+
+    private static (HashSet<Guid> Monitored, Dictionary<Guid, MachineTime> Times) Times(AnalyticsContext ctx, bool perDay, TimesRaw raw)
+    {
+        var (inRange, before) = (raw.InRange, raw.Before);
+        var monitored = raw.Bound.ToHashSet();
+        var (from, to) = (ctx.Period.FromUtc, ctx.Period.ToUtc);
         foreach (var m in inRange.Select(x => x.MachineId).Concat(before.Select(x => x.MachineId))) monitored.Add(m);
 
         var times = new Dictionary<Guid, MachineTime>();
         foreach (var id in monitored)
         {
             var list = inRange.Where(t => t.MachineId == id).OrderBy(t => t.OccurredAt).Select(t => (t.OccurredAt, t.ToState)).ToList();
-            var start = before.FirstOrDefault(b => b.MachineId == id)?.ToState;
+            var start = before.Where(b => b.MachineId == id).Select(b => b.ToState).FirstOrDefault();
             var total = MachineAvailability.From(IotMetrics.Durations(start, list, from, to));
             var errors = list.Count(t => t.ToState == MachineStates.Error);
             var days = new Dictionary<DateOnly, (MachineAvailability, int)>();
@@ -74,19 +85,41 @@ public sealed class MachineAnalyticsService : IMachineAnalytics
                 }
             times[id] = new MachineTime(id, total, errors, days);
         }
+        return (monitored, times);
+    }
+
+    /// <summary>Per-machine time by state over the period and per day (shared with the overview and insights).</summary>
+    internal async Task<(List<BunonBrain.Domain.Entities.Machine> Machines, HashSet<Guid> Monitored, Dictionary<Guid, MachineTime> Times)> TimesAsync(AnalyticsContext ctx,
+        bool perDay, CancellationToken ct)
+    {
+        var machines = await ctx.Machines().OrderBy(m => m.Code).Take(MaxMachines).ToListAsync(ct);
+        var raw = await LoadTimesAsync(ReadLanes.Start(_lanes, _db, ct), ctx, machines.Select(m => m.Id).ToList(), ct);
+        var (monitored, times) = Times(ctx, perDay, raw);
         return (machines, monitored, times);
     }
 
     internal async Task<MachineAnalyticsDto> BuildAsync(AnalyticsContext ctx, CancellationToken ct)
     {
-        var (machines, monitored, times) = await TimesAsync(ctx, true, ct);
+        var machines = await ctx.Machines().OrderBy(m => m.Code).Take(MaxMachines).ToListAsync(ct);
+        var ids = machines.Select(m => m.Id).ToList();
         var wsIds = machines.Where(m => m.WorkstationId != null).Select(m => m.WorkstationId!.Value).Distinct().ToList();
-        var workstations = await _db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, ct);
-        var lineNames = await ctx.LineNamesAsync(workstations.Values.Select(w => w.LineId), ct);
-        var pieces = ctx.Can(AnalyticsSections.Production)
-            ? await ctx.Counts().Where(e => e.MachineId != null && e.Pieces > 0).GroupBy(e => e.MachineId!.Value)
-                .Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToDictionaryAsync(x => x.Key, x => x.N, ct)
-            : new Dictionary<Guid, long>();
+        // One round: the state reads, workstations with their line names, pieces and the states now (counted below for monitored machines).
+        var p = ReadLanes.Start(_lanes, _db, ct);
+        var rawT = LoadTimesAsync(p, ctx, ids, ct);
+        var workstationsT = p.Run(x => x.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, ct));
+        var lineNamesT = p.Run(x => x.ProductionLines.AsNoTracking().Where(l => x.Workstations.Any(w => wsIds.Contains(w.Id) && w.LineId == l.Id))
+            .ToDictionaryAsync(l => l.Id, l => l.Name, ct));
+        var piecesT = ctx.Can(AnalyticsSections.Production)
+            ? p.Run(x => ctx.On(x).Counts().Where(e => e.MachineId != null && e.Pieces > 0).GroupBy(e => e.MachineId!.Value)
+                .Select(g => new { g.Key, N = g.Sum(y => (long)y.Pieces) }).ToDictionaryAsync(y => y.Key, y => y.N, ct))
+            : Task.FromResult(new Dictionary<Guid, long>());
+        var statesT = p.Run(async x => (await x.MachineStates.AsNoTracking().Where(st => ids.Contains(st.MachineId))
+            .Select(st => new { st.MachineId, st.State }).ToListAsync(ct)).Select(st => (st.MachineId, st.State)).ToList());
+        await Task.WhenAll(rawT, workstationsT, lineNamesT, piecesT, statesT);
+        var (monitored, times) = Times(ctx, true, rawT.Result);
+        var workstations = workstationsT.Result;
+        var lineNames = lineNamesT.Result;
+        var pieces = piecesT.Result;
 
         var rows = machines.Select(m =>
         {
@@ -119,8 +152,7 @@ public sealed class MachineAnalyticsService : IMachineAnalytics
         }).ToList();
 
         var total = MachineAvailability.Sum(times.Values.Select(t => t.Total));
-        var nowStates = await _db.MachineStates.AsNoTracking().Where(s => monitored.Contains(s.MachineId)).GroupBy(s => s.State)
-            .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        var nowStates = statesT.Result.Where(st => monitored.Contains(st.MachineId)).GroupBy(st => st.State).ToDictionary(g => g.Key, g => g.Count());
         var kpis = new List<Kpi>
         {
             Kpi.Count("machine.states_now", monitored.Count, $"{nowStates.GetValueOrDefault(MachineStates.Running)} running · {nowStates.GetValueOrDefault(MachineStates.Idle)} idle · " +

@@ -38,7 +38,12 @@ public sealed class ExcelAiMetricsService : IExcelAiMetricsService
     private readonly ExcelAiRunQueue _queue;
     private readonly ExcelAiModelBreaker _breaker;
 
-    public ExcelAiMetricsService(BunonBrainDbContext db, ExcelAiRunQueue queue, ExcelAiModelBreaker breaker) { _db = db; _queue = queue; _breaker = breaker; }
+    private readonly ReadLanes? _lanes;
+
+    public ExcelAiMetricsService(BunonBrainDbContext db, ExcelAiRunQueue queue, ExcelAiModelBreaker breaker, ReadLanes? lanes = null)
+    {
+        _db = db; _queue = queue; _breaker = breaker; _lanes = lanes;
+    }
 
     public async Task<AccessResult<ExcelAiFeedbackDto>> FeedbackAsync(AccessContext caller, Guid runId, ExcelAiFeedbackWrite body, CancellationToken ct)
     {
@@ -81,27 +86,36 @@ public sealed class ExcelAiMetricsService : IExcelAiMetricsService
         var to = DateTimeOffset.UtcNow;
         var from = to.AddDays(-span);
 
-        var runs = await _db.ExcelAiRuns.AsNoTracking().Where(r => r.FactoryId == fid && r.StartedAt >= from)
-            .Select(r => new { r.Id, r.Status, r.ErrorCode, r.StartedAt, r.EndedAt, r.StepCount, r.InputTokens, r.OutputTokens }).ToListAsync(ct);
-        var ids = runs.Select(r => r.Id).ToList();
-        var tools = await _db.ExcelAiRunSteps.AsNoTracking().Where(s => ids.Contains(s.RunId) && s.Type == "TOOL")
-            .GroupBy(s => s.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+        // Six independent reads, side by side when lanes are there (the tool steps follow the same runs by a subquery).
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var runsT = reads.Run(x => x.ExcelAiRuns.AsNoTracking().Where(r => r.FactoryId == fid && r.StartedAt >= from)
+            .Select(r => new { r.Id, r.Status, r.ErrorCode, r.StartedAt, r.EndedAt, r.StepCount, r.InputTokens, r.OutputTokens }).ToListAsync(ct));
+        var toolsT = reads.Run(x => x.ExcelAiRunSteps.AsNoTracking()
+            .Where(s => x.ExcelAiRuns.Any(r => r.Id == s.RunId && r.FactoryId == fid && r.StartedAt >= from) && s.Type == "TOOL")
+            .GroupBy(s => s.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct));
+        var uploadsT = reads.Run(x => x.ExcelAiDatasets.AsNoTracking().Where(d => d.FactoryId == fid && d.Origin == "EXTERNAL" && d.CreatedAt >= from)
+            .Select(d => new { d.Status, d.RejectCode }).ToListAsync(ct));
+        var feedbackT = reads.Run(x => x.ExcelAiDecisions.AsNoTracking().Where(d => d.FactoryId == fid && d.CreatedAt >= from && d.Rating != null && d.UserResponse == null)
+            .Select(d => d.Rating!.Value).ToListAsync(ct));
+        var proposalsT = reads.Run(x => x.ExcelAiActions.AsNoTracking().Where(a => a.FactoryId == fid && a.Type == "APPLY_DRAFT" && a.CreatedAt >= from)
+            .GroupBy(a => a.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct));
+        var exportsT = reads.Run(x => x.ExcelAiActions.AsNoTracking().CountAsync(a => a.FactoryId == fid && a.Type == "EXPORT" && a.CreatedAt >= from, ct));
+        await Task.WhenAll(runsT, toolsT, uploadsT, feedbackT, proposalsT, exportsT);
+        var runs = runsT.Result;
+        var tools = toolsT.Result;
         var ended = runs.Where(r => r.Status == "SUCCEEDED" && r.EndedAt is not null).Select(r => (r.EndedAt!.Value - r.StartedAt).TotalMilliseconds).OrderBy(x => x).ToList();
         var failed = runs.Where(r => r.Status == "FAILED").ToList();
         var modelFailed = failed.Count(r => r.ErrorCode is { } c && ModelFailures.Contains(c));
 
-        var uploads = await _db.ExcelAiDatasets.AsNoTracking().Where(d => d.FactoryId == fid && d.Origin == "EXTERNAL" && d.CreatedAt >= from)
-            .Select(d => new { d.Status, d.RejectCode }).ToListAsync(ct);
+        var uploads = uploadsT.Result;
         var rejected = uploads.Where(u => u.Status == "REJECTED").ToList();
         var parseFailed = rejected.Count(u => u.RejectCode is { } c && ParseFailures.Contains(c));
 
-        var feedback = await _db.ExcelAiDecisions.AsNoTracking().Where(d => d.FactoryId == fid && d.CreatedAt >= from && d.Rating != null && d.UserResponse == null)
-            .Select(d => d.Rating!.Value).ToListAsync(ct);
-        var proposals = await _db.ExcelAiActions.AsNoTracking().Where(a => a.FactoryId == fid && a.Type == "APPLY_DRAFT" && a.CreatedAt >= from)
-            .GroupBy(a => a.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+        var feedback = feedbackT.Result;
+        var proposals = proposalsT.Result;
         int P(string s) => proposals.FirstOrDefault(p => p.Key == s)?.Count ?? 0;
         int T(string s) => tools.FirstOrDefault(t => t.Key == s)?.Count ?? 0;
-        var exports = await _db.ExcelAiActions.AsNoTracking().CountAsync(a => a.FactoryId == fid && a.Type == "EXPORT" && a.CreatedAt >= from, ct);
+        var exports = exportsT.Result;
 
         var alerts = new List<ExcelAiAlertDto>();
         void Rate(string code, int part, int whole, double threshold)

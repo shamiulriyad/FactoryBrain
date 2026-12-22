@@ -27,46 +27,56 @@ public sealed class OvertimeService : IOvertimeService
     private readonly BunonBrainDbContext _db;
     private readonly AttendanceSupport _support;
     private readonly TimeProvider _clock;
+    private readonly ReadLanes? _lanes;
 
-    public OvertimeService(BunonBrainDbContext db, TimeProvider? clock = null)
+    public OvertimeService(BunonBrainDbContext db, TimeProvider? clock = null, ReadLanes? lanes = null)
     {
-        _db = db; _support = new AttendanceSupport(db); _clock = clock ?? TimeProvider.System;
+        _db = db; _support = new AttendanceSupport(db); _clock = clock ?? TimeProvider.System; _lanes = lanes;
     }
 
     private DateTimeOffset Now => _clock.GetUtcNow();
     private static AccessResult<OvertimeDto> NotFound() => AccessResult<OvertimeDto>.NotFound("overtime_not_found", "Overtime request not found.");
 
-    private IQueryable<OvertimeRequest> Visible(AccessContext caller) =>
+    private IQueryable<OvertimeRequest> Visible(AccessContext caller) => Visible(_db, caller);
+
+    private static IQueryable<OvertimeRequest> Visible(BunonBrainDbContext db, AccessContext caller) =>
         caller.HasAny(Permissions.OvertimeView, Permissions.OvertimeApprove)
-            ? AttendanceSupport.Scoped(_db.OvertimeRequests.AsNoTracking(), caller,
+            ? AttendanceSupport.Scoped(db.OvertimeRequests.AsNoTracking(), caller,
                 (q, f) => q.Where(o => f.Contains(o.FactoryId)),
                 (q, f, l) => q.Where(o => f.Contains(o.FactoryId) && o.LineId != null && l.Contains(o.LineId)))
-            : _db.OvertimeRequests.AsNoTracking().Where(_ => false);
+            : db.OvertimeRequests.AsNoTracking().Where(_ => false);
 
     public async Task<PagedResult<OvertimeDto>> ListAsync(AccessContext caller, OvertimeListQuery q, CancellationToken ct)
     {
         var page = Math.Max(1, q.Page);
         var size = Math.Clamp(q.PageSize, 1, 200);
-        var rows = Visible(caller);
-        if (q.FactoryId is { } f) rows = rows.Where(o => o.FactoryId == f);
-        if (!string.IsNullOrWhiteSpace(q.LineId)) rows = rows.Where(o => o.LineId == q.LineId.Trim());
-        if (q.WorkerId is { } w) rows = rows.Where(o => o.WorkerId == w);
-        if (!string.IsNullOrWhiteSpace(q.Status))
+        // The count and the page side by side on their own contexts (one after another on the request's context without lanes).
+        IQueryable<OvertimeRequest> Filtered(BunonBrainDbContext x)
         {
-            var statuses = q.Status.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(OvertimeStatuses.Parse).Where(s => s is not null).ToList();
-            rows = statuses.Count == 0 ? rows.Where(_ => false) : rows.Where(o => statuses.Contains(o.Status));
+            var rows = Visible(x, caller);
+            if (q.FactoryId is { } f) rows = rows.Where(o => o.FactoryId == f);
+            if (!string.IsNullOrWhiteSpace(q.LineId)) rows = rows.Where(o => o.LineId == q.LineId.Trim());
+            if (q.WorkerId is { } w) rows = rows.Where(o => o.WorkerId == w);
+            if (!string.IsNullOrWhiteSpace(q.Status))
+            {
+                var statuses = q.Status.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(OvertimeStatuses.Parse).Where(s => s is not null).ToList();
+                rows = statuses.Count == 0 ? rows.Where(_ => false) : rows.Where(o => statuses.Contains(o.Status));
+            }
+            if (q.From is { } from) rows = rows.Where(o => o.WorkDate >= from);
+            if (q.To is { } to) rows = rows.Where(o => o.WorkDate <= to);
+            if (!string.IsNullOrWhiteSpace(q.Search))
+            {
+                var pattern = "%" + OrganizationService.Like(q.Search.Trim()) + "%";
+                rows = rows.Where(o => x.Workers.Any(x => x.Id == o.WorkerId && (EF.Functions.ILike(x.WorkerCode, pattern, "\\") || EF.Functions.ILike(x.FullName, pattern, "\\"))));
+            }
+            return rows;
         }
-        if (q.From is { } from) rows = rows.Where(o => o.WorkDate >= from);
-        if (q.To is { } to) rows = rows.Where(o => o.WorkDate <= to);
-        if (!string.IsNullOrWhiteSpace(q.Search))
-        {
-            var pattern = "%" + OrganizationService.Like(q.Search.Trim()) + "%";
-            rows = rows.Where(o => _db.Workers.Any(x => x.Id == o.WorkerId && (EF.Functions.ILike(x.WorkerCode, pattern, "\\") || EF.Functions.ILike(x.FullName, pattern, "\\"))));
-        }
-        var total = await rows.CountAsync(ct);
-        var list = await rows.OrderByDescending(o => o.Status == OvertimeStatuses.PendingApproval).ThenByDescending(o => o.PlannedStart)
-            .Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<OvertimeDto>(await DtosAsync(caller, list, ct), page, size, total);
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var totalT = reads.Run(x => Filtered(x).CountAsync(ct));
+        var listT = reads.Run(x => Filtered(x).OrderByDescending(o => o.Status == OvertimeStatuses.PendingApproval).ThenByDescending(o => o.PlannedStart)
+            .Skip((page - 1) * size).Take(size).ToListAsync(ct));
+        await Task.WhenAll(totalT, listT);
+        return new PagedResult<OvertimeDto>(await DtosAsync(caller, listT.Result, ct), page, size, totalT.Result);
     }
 
     public async Task<AccessResult<OvertimeDto>> GetAsync(AccessContext caller, Guid id, CancellationToken ct)
@@ -256,30 +266,39 @@ public sealed class OvertimeService : IOvertimeService
     internal async Task<IReadOnlyList<OvertimeDto>> DtosAsync(AccessContext caller, IReadOnlyList<OvertimeRequest> rows, CancellationToken ct)
     {
         if (rows.Count == 0) return Array.Empty<OvertimeDto>();
-        var names = await _support.WorkerNamesAsync(rows.Select(r => r.WorkerId), ct);
         var ids = rows.Select(r => r.Id).ToList();
-        var history = (await _db.OvertimeApprovals.AsNoTracking().Where(h => ids.Contains(h.RequestId)).OrderBy(h => h.Id).ToListAsync(ct))
-            .GroupBy(h => h.RequestId).ToDictionary(g => g.Key, g => g.ToList());
         var workerIds = rows.Select(r => r.WorkerId).Distinct().ToList();
         var dates = rows.Select(r => r.WorkDate).Distinct().ToList();
-        var beyond = await _db.AttendanceSessions.AsNoTracking().Where(s => workerIds.Contains(s.WorkerId) && dates.Contains(s.WorkDate))
-            .GroupBy(s => new { s.WorkerId, s.WorkDate }).Select(g => new { g.Key.WorkerId, g.Key.WorkDate, Minutes = g.Sum(s => s.BeyondShiftMinutes) })
-            .ToListAsync(ct);
+        var factoryIds = rows.Select(r => r.FactoryId).Distinct().ToList();
         // Overtime minutes per worker and day for every week on this page, in one query
         // (it used to be one query per row for the daily / weekly limit warnings).
         var weekStarts = rows.Select(r => WeekStart(r.WorkDate)).ToList();
         var (windowStart, windowEnd) = (weekStarts.Min(), weekStarts.Max().AddDays(7));
-        var dayMinutes = (await _db.OvertimeRequests.AsNoTracking()
-                .Where(x => workerIds.Contains(x.WorkerId) && CountedForLimits.Contains(x.Status) && x.WorkDate >= windowStart && x.WorkDate < windowEnd)
-                .GroupBy(x => new { x.WorkerId, x.WorkDate })
-                .Select(g => new { g.Key.WorkerId, g.Key.WorkDate, Minutes = g.Sum(x => x.ApprovedMinutes ?? x.RequestedMinutes) })
-                .ToListAsync(ct))
-            .ToLookup(x => x.WorkerId, x => (x.WorkDate, x.Minutes));
+        // The five lookups are independent: side by side when lanes are there, one after another otherwise.
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var namesT = reads.Run(x => new AttendanceSupport(x).WorkerNamesAsync(workerIds, ct));
+        var historyT = reads.Run(x => x.OvertimeApprovals.AsNoTracking().Where(h => ids.Contains(h.RequestId)).OrderBy(h => h.Id).ToListAsync(ct));
+        var beyondT = reads.Run(x => x.AttendanceSessions.AsNoTracking().Where(s => workerIds.Contains(s.WorkerId) && dates.Contains(s.WorkDate))
+            .GroupBy(s => new { s.WorkerId, s.WorkDate }).Select(g => new { g.Key.WorkerId, g.Key.WorkDate, Minutes = g.Sum(s => s.BeyondShiftMinutes) })
+            .ToListAsync(ct));
+        var dayMinutesT = reads.Run(x => x.OvertimeRequests.AsNoTracking()
+                .Where(r => workerIds.Contains(r.WorkerId) && CountedForLimits.Contains(r.Status) && r.WorkDate >= windowStart && r.WorkDate < windowEnd)
+                .GroupBy(r => new { r.WorkerId, r.WorkDate })
+                .Select(g => new { g.Key.WorkerId, g.Key.WorkDate, Minutes = g.Sum(r => r.ApprovedMinutes ?? r.RequestedMinutes) })
+                .ToListAsync(ct));
+        // One policy per factory on the page (a factory without one gets the defaults, as before).
+        var policiesT = reads.Run(x => x.AttendancePolicies.AsNoTracking().Where(pol => factoryIds.Contains(pol.FactoryId)).ToListAsync(ct));
+        await Task.WhenAll(namesT, historyT, beyondT, dayMinutesT, policiesT);
+        var names = namesT.Result;
+        var history = historyT.Result.GroupBy(h => h.RequestId).ToDictionary(g => g.Key, g => g.ToList());
+        var beyond = beyondT.Result;
+        var dayMinutes = dayMinutesT.Result.ToLookup(x => x.WorkerId, x => (x.WorkDate, x.Minutes));
         var policies = new Dictionary<Guid, AttendancePolicy>();
+        foreach (var pol in policiesT.Result) policies.TryAdd(pol.FactoryId, pol);
         var result = new List<OvertimeDto>();
         foreach (var o in rows)
         {
-            if (!policies.TryGetValue(o.FactoryId, out var policy)) policies[o.FactoryId] = policy = await _support.PolicyAsync(o.FactoryId, ct);
+            if (!policies.TryGetValue(o.FactoryId, out var policy)) policies[o.FactoryId] = policy = new AttendancePolicy { FactoryId = o.FactoryId };
             var (code, name) = names.GetValueOrDefault(o.WorkerId, ("?", "Unknown worker"));
             var warnings = Warnings(o, policy, dayMinutes[o.WorkerId]);
             var suggestion = o.Status == OvertimeStatuses.Completed && o.ApprovedMinutes is { } a && o.ActualMinutes is { } act

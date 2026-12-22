@@ -28,10 +28,12 @@ public sealed class MerchOrderService : IMerchOrderService
     private readonly BunonBrainDbContext _db;
     private readonly ProductionOptions _plant;
     private readonly MerchReadModel _read;
+    private readonly ReadLanes? _lanes;
 
-    public MerchOrderService(BunonBrainDbContext db, ProductionOptions plant, MerchOptions options, IDocumentExtractionProvider provider)
+    /// <param name="lanes">Optional (DI gives them): the overview's independent reads run side by side.</param>
+    public MerchOrderService(BunonBrainDbContext db, ProductionOptions plant, MerchOptions options, IDocumentExtractionProvider provider, ReadLanes? lanes = null)
     {
-        _db = db; _plant = plant;
+        _db = db; _plant = plant; _lanes = lanes;
         _read = new MerchReadModel(db, plant, options, provider);
     }
 
@@ -42,25 +44,71 @@ public sealed class MerchOrderService : IMerchOrderService
         if (MerchSupport.OutOfScope(caller, factoryId)) return MerchResult<MerchOverviewDto>.NotFound("factory_not_found");
         var today = _read.Today;
         var horizon = today.AddDays(DeadlineHorizonDays);
-        var scope = MerchSupport.Visible(_db, caller, factoryId);
-        var active = scope.Where(o => o.Status == MerchOrderStatus.Active);
-        var activeCount = await active.CountAsync(ct);
-        var currentVersions = _db.MerchDocumentVersions.AsNoTracking().Where(v => v.IsCurrent && scope.Any(o => o.Id == v.OrderId));
-        var awaiting = await currentVersions.CountAsync(v => v.Status == MerchVersionStatus.NeedsReview, ct);
-        var failed = await currentVersions.CountAsync(v => v.Status == MerchVersionStatus.Failed, ct);
-        var conflicts = await _db.MerchConflicts.AsNoTracking().CountAsync(c => c.Status == MerchConflictStatus.Open && scope.Any(o => o.Id == c.OrderId), ct);
-        var overdue = await _db.MerchMilestones.AsNoTracking()
-            .CountAsync(m => m.Status == MerchMilestoneStatus.Pending && m.DueDate < today && active.Any(o => o.Id == m.OrderId), ct);
+        IQueryable<MerchOrder> Scope(BunonBrainDbContext db) => MerchSupport.Visible(db, caller, factoryId);
+        IQueryable<MerchOrder> Active(BunonBrainDbContext db) => Scope(db).Where(o => o.Status == MerchOrderStatus.Active);
 
-        var required = await active.Select(o => new { o.Id, o.RequiredDocumentTypes }).ToListAsync(ct);
-        var present = (await _db.MerchDocuments.AsNoTracking().Where(d => active.Any(o => o.Id == d.OrderId)).Select(d => new { d.OrderId, d.Type }).ToListAsync(ct))
-            .Select(d => (d.OrderId, MerchWire.DocumentType(d.Type))).ToHashSet();
-        var missing = required.Sum(o => o.RequiredDocumentTypes.Distinct().Count(t => !present.Contains((o.Id, t))));
+        // Independent reads, side by side when lanes are available (each a network round trip). The active
+        // orders are read once: their count, their required documents and their deadline fields.
+        var r = ReadLanes.Start(_lanes, _db, ct);
+        var activeT = r.Run(db => Active(db).Select(o => new { o.Id, o.Reference, o.Buyer, o.BuyerOrderNumber, o.DeliveryDate, o.RequiredDocumentTypes }).ToListAsync(ct));
+        var versionsT = r.Run(db =>
+        {
+            var scope = Scope(db);
+            return db.MerchDocumentVersions.AsNoTracking()
+                .Where(v => v.IsCurrent && scope.Any(o => o.Id == v.OrderId) && (v.Status == MerchVersionStatus.NeedsReview || v.Status == MerchVersionStatus.Failed))
+                .GroupBy(v => v.Status).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        });
+        var conflictsT = r.Run(db =>
+        {
+            var scope = Scope(db);
+            return db.MerchConflicts.AsNoTracking().CountAsync(c => c.Status == MerchConflictStatus.Open && scope.Any(o => o.Id == c.OrderId), ct);
+        });
+        var overdueT = r.Run(db =>
+        {
+            var active = Active(db);
+            return db.MerchMilestones.AsNoTracking()
+                .CountAsync(m => m.Status == MerchMilestoneStatus.Pending && m.DueDate < today && active.Any(o => o.Id == m.OrderId), ct);
+        });
+        var presentT = r.Run(db =>
+        {
+            var active = Active(db);
+            return db.MerchDocuments.AsNoTracking().Where(d => active.Any(o => o.Id == d.OrderId)).Select(d => new { d.OrderId, d.Type }).ToListAsync(ct);
+        });
+        var milestonesT = r.Run(db =>
+        {
+            var active = Active(db);
+            return db.MerchMilestones.AsNoTracking()
+                .Where(m => m.Status == MerchMilestoneStatus.Pending && m.DueDate <= horizon && active.Any(o => o.Id == m.OrderId))
+                .OrderBy(m => m.DueDate).Take(50).ToListAsync(ct);
+        });
+        var reviewDocsT = r.Run(db =>
+        {
+            var scope = Scope(db);
+            return db.MerchDocuments.AsNoTracking()
+                .Where(d => scope.Any(o => o.Id == d.OrderId)
+                    && db.MerchDocumentVersions.Any(v => v.Id == d.CurrentVersionId && (v.Status == MerchVersionStatus.NeedsReview || v.Status == MerchVersionStatus.Failed)))
+                .OrderBy(d => d.UpdatedAt).Take(10).ToListAsync(ct);
+        });
+        // The open conflicts with their order's reference in the same query.
+        var openConflictsT = r.Run(db =>
+        {
+            var scope = Scope(db);
+            return db.MerchConflicts.AsNoTracking().Where(c => c.Status == MerchConflictStatus.Open && scope.Any(o => o.Id == c.OrderId))
+                .OrderByDescending(c => c.DetectedAt).Take(10)
+                .Select(c => new { C = c, Ref = db.MerchOrders.Where(o => o.Id == c.OrderId).Select(o => o.Reference).FirstOrDefault() }).ToListAsync(ct);
+        });
+        await Task.WhenAll(activeT, versionsT, conflictsT, overdueT, presentT, milestonesT, reviewDocsT, openConflictsT);
 
-        var orders = await active.Select(o => new { o.Id, o.Reference, o.Buyer, o.BuyerOrderNumber, o.DeliveryDate }).ToDictionaryAsync(o => o.Id, ct);
-        var milestones = await _db.MerchMilestones.AsNoTracking()
-            .Where(m => m.Status == MerchMilestoneStatus.Pending && m.DueDate <= horizon && active.Any(o => o.Id == m.OrderId))
-            .OrderBy(m => m.DueDate).Take(50).ToListAsync(ct);
+        var activeRows = activeT.Result;
+        var activeCount = activeRows.Count;
+        var awaiting = versionsT.Result.GetValueOrDefault(MerchVersionStatus.NeedsReview);
+        var failed = versionsT.Result.GetValueOrDefault(MerchVersionStatus.Failed);
+        var conflicts = conflictsT.Result;
+        var overdue = overdueT.Result;
+        var present = presentT.Result.Select(d => (d.OrderId, MerchWire.DocumentType(d.Type))).ToHashSet();
+        var missing = activeRows.Sum(o => o.RequiredDocumentTypes.Distinct().Count(t => !present.Contains((o.Id, t))));
+        var orders = activeRows.ToDictionary(o => o.Id);
+        var milestones = milestonesT.Result;
         var deadlines = milestones.Select(m =>
             {
                 var o = orders[m.OrderId];
@@ -73,16 +121,8 @@ public sealed class MerchOrderService : IMerchOrderService
             .OrderBy(d => d.DueDate, StringComparer.Ordinal).ThenBy(d => d.OrderReference, StringComparer.Ordinal)
             .Take(25).ToList();
 
-        var reviewDocs = await _db.MerchDocuments.AsNoTracking()
-            .Where(d => scope.Any(o => o.Id == d.OrderId)
-                && _db.MerchDocumentVersions.Any(v => v.Id == d.CurrentVersionId && (v.Status == MerchVersionStatus.NeedsReview || v.Status == MerchVersionStatus.Failed)))
-            .OrderBy(d => d.UpdatedAt).Take(10).ToListAsync(ct);
-        var openConflicts = await _db.MerchConflicts.AsNoTracking().Where(c => c.Status == MerchConflictStatus.Open && scope.Any(o => o.Id == c.OrderId))
-            .OrderByDescending(c => c.DetectedAt).Take(10).ToListAsync(ct);
-        var refs = await ReferencesAsync(openConflicts.Select(c => c.OrderId), ct);
-
         return MerchResult<MerchOverviewDto>.Ok(new MerchOverviewDto(activeCount, awaiting, conflicts, overdue, failed, missing, deadlines,
-            await _read.DocumentItemsAsync(reviewDocs, ct), openConflicts.Select(c => MerchReadModel.ToDto(c, refs.GetValueOrDefault(c.OrderId, "?"))).ToList(),
+            await _read.DocumentItemsAsync(reviewDocsT.Result, ct), openConflictsT.Result.Select(x => MerchReadModel.ToDto(x.C, x.Ref ?? "?")).ToList(),
             _read.Extraction(), MerchWire.Date(today), DeadlineHorizonDays));
     }
 

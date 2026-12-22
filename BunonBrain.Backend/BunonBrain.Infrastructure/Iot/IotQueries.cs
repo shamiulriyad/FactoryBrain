@@ -134,21 +134,47 @@ public static class IotQueries
         if (machines.Count == 0) return Array.Empty<MachineDto>();
         var now = DateTimeOffset.UtcNow;
         var ids = machines.Select(m => m.Id).ToList();
+        // Three queries instead of nine: workstations with their line, department and floor names;
+        // each machine's state, profile and factory code; the machines' devices with their IoT settings.
         var wsIds = machines.Where(m => m.WorkstationId != null).Select(m => m.WorkstationId!.Value).Distinct().ToList();
-        var workstations = await db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, ct);
-        var lineIds = workstations.Values.Select(w => w.LineId).Distinct().ToList();
-        var lines = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
-        var deptIds = workstations.Values.Select(w => w.DepartmentId).Distinct().ToList();
-        var departments = await db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
-        var floorIds = workstations.Values.Where(w => w.FloorId != null).Select(w => w.FloorId!.Value).Distinct().ToList();
-        var floors = await db.ProductionFloors.AsNoTracking().Where(f => floorIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Name, ct);
-        var factoryIds = machines.Select(m => m.FactoryId).Distinct().ToList();
-        var factories = await db.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct);
-        var states = await db.MachineStates.AsNoTracking().Where(s => ids.Contains(s.MachineId)).ToDictionaryAsync(s => s.MachineId, ct);
-        var profiles = await db.MachineMonitoringProfiles.AsNoTracking().Where(p => ids.Contains(p.MachineId)).ToDictionaryAsync(p => p.MachineId, ct);
-        var devices = await db.Devices.AsNoTracking().Where(d => d.MachineId != null && ids.Contains(d.MachineId.Value)).ToListAsync(ct);
-        var devIds = devices.Select(d => d.Id).ToList();
-        var configs = await db.DeviceIotConfigurations.AsNoTracking().Where(c => devIds.Contains(c.DeviceId)).ToDictionaryAsync(c => c.DeviceId, ct);
+        var wsRows = await db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id))
+            .Select(w => new
+            {
+                W = w,
+                Line = db.ProductionLines.Where(l => l.Id == w.LineId).Select(l => l.Name).FirstOrDefault(),
+                Dept = db.Departments.Where(d => d.Id == w.DepartmentId).Select(d => d.Name).FirstOrDefault(),
+                Floor = db.ProductionFloors.Where(x => x.Id == w.FloorId).Select(x => x.Name).FirstOrDefault(),
+            }).ToListAsync(ct);
+        var workstations = wsRows.ToDictionary(x => x.W.Id, x => x.W);
+        var lines = new Dictionary<string, string>();
+        var departments = new Dictionary<Guid, string>();
+        var floors = new Dictionary<Guid, string>();
+        foreach (var x in wsRows)
+        {
+            if (x.Line is not null) lines[x.W.LineId] = x.Line;
+            if (x.Dept is not null) departments[x.W.DepartmentId] = x.Dept;
+            if (x.Floor is not null && x.W.FloorId is { } fl) floors[fl] = x.Floor;
+        }
+        var perMachine = await db.Machines.AsNoTracking().Where(m => ids.Contains(m.Id))
+            .Select(m => new
+            {
+                m.Id,
+                m.FactoryId,
+                Factory = db.Factories.Where(f => f.Id == m.FactoryId).Select(f => f.Code).FirstOrDefault(),
+                State = db.MachineStates.FirstOrDefault(s => s.MachineId == m.Id),
+                Profile = db.MachineMonitoringProfiles.FirstOrDefault(p => p.MachineId == m.Id),
+            }).ToListAsync(ct);
+        var states = perMachine.Where(x => x.State is not null).ToDictionary(x => x.Id, x => x.State!);
+        var profiles = perMachine.Where(x => x.Profile is not null).ToDictionary(x => x.Id, x => x.Profile!);
+        var factories = new Dictionary<Guid, string>();
+        foreach (var x in perMachine) if (x.Factory is not null) factories[x.FactoryId] = x.Factory;
+        var devRows = await (from d in db.Devices.AsNoTracking()
+                             where d.MachineId != null && ids.Contains(d.MachineId.Value)
+                             join c in db.DeviceIotConfigurations.AsNoTracking() on d.Id equals c.DeviceId into cj
+                             from c in cj.DefaultIfEmpty()
+                             select new { D = d, C = c }).ToListAsync(ct);
+        var devices = devRows.Select(x => x.D).ToList();
+        var configs = devRows.Where(x => x.C != null).ToDictionary(x => x.D.Id, x => x.C!);
 
         return machines.Select(m =>
         {
@@ -181,28 +207,51 @@ public static class IotQueries
     }
 
     public static async Task<IReadOnlyList<DeviceIotDto>> DeviceDtosAsync(BunonBrainDbContext db, IReadOnlyList<Device> devices, string? topicPrefix,
-        CancellationToken ct)
+        CancellationToken ct, ReadLanes? lanes = null)
     {
         if (devices.Count == 0) return Array.Empty<DeviceIotDto>();
         var now = DateTimeOffset.UtcNow;
         var ids = devices.Select(d => d.Id).ToList();
-        var configs = await db.DeviceIotConfigurations.AsNoTracking().Where(c => ids.Contains(c.DeviceId)).ToDictionaryAsync(c => c.DeviceId, ct);
-        var gatewayIds = configs.Values.Where(c => c.GatewayDeviceId != null).Select(c => c.GatewayDeviceId!.Value).Distinct().ToList();
-        var gateways = await db.Devices.AsNoTracking().Where(d => gatewayIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => (d.Code, d.Name), ct);
         var machineIds = devices.Where(d => d.MachineId != null).Select(d => d.MachineId!.Value).Distinct().ToList();
-        var machines = await db.Machines.AsNoTracking().Where(m => machineIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct);
-        var wsIds = devices.Where(d => d.WorkstationId != null).Select(d => d.WorkstationId!.Value)
-            .Concat(machines.Values.Where(m => m.WorkstationId != null).Select(m => m.WorkstationId!.Value)).Distinct().ToList();
-        var workstations = await db.Workstations.AsNoTracking().Where(w => wsIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, ct);
-        var lineIds = devices.Where(d => d.LineId != null).Select(d => d.LineId!).Concat(workstations.Values.Select(w => w.LineId)).Distinct().ToList();
-        var lines = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+        var deviceWsIds = devices.Where(d => d.WorkstationId != null).Select(d => d.WorkstationId!.Value).Distinct().ToList();
+        var deviceLineIds = devices.Where(d => d.LineId != null).Select(d => d.LineId!).Distinct().ToList();
         var factoryIds = devices.Select(d => d.FactoryId).Distinct().ToList();
-        var factories = await db.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct);
         var since = now.AddHours(-1);
-        var telemetry = await db.MachineTelemetry.AsNoTracking().Where(t => ids.Contains(t.DeviceId) && t.ReceivedAt >= since)
-            .GroupBy(t => t.DeviceId).Select(g => new { g.Key, N = g.LongCount() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
-        var counts = await db.ProductionCounterEvents.AsNoTracking().Where(t => ids.Contains(t.DeviceId) && t.ReceivedAt >= since)
-            .GroupBy(t => t.DeviceId).Select(g => new { g.Key, N = g.LongCount() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+
+        // The same rows as before, read side by side: gateways come with their
+        // configuration, and workstations and lines follow the machines in SQL.
+        IQueryable<Workstation> WsQ(BunonBrainDbContext x) => x.Workstations.AsNoTracking()
+            .Where(w => deviceWsIds.Contains(w.Id) || x.Machines.Any(m => machineIds.Contains(m.Id) && m.WorkstationId == w.Id));
+        var p = ReadLanes.Start(lanes, db, ct);
+        var configsT = p.Run(x => x.DeviceIotConfigurations.AsNoTracking().Where(c => ids.Contains(c.DeviceId))
+            .Select(c => new { C = c, Gw = x.Devices.Where(g => g.Id == c.GatewayDeviceId).Select(g => new { g.Code, g.Name }).FirstOrDefault() })
+            .ToListAsync(ct));
+        var machinesT = p.Run(x => x.Machines.AsNoTracking().Where(m => machineIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct));
+        var workstationsT = p.Run(x => { var wsQ = WsQ(x); return wsQ.ToDictionaryAsync(w => w.Id, ct); });
+        var linesT = p.Run(x =>
+        {
+            var wsQ = WsQ(x);
+            return x.ProductionLines.AsNoTracking().Where(l => deviceLineIds.Contains(l.Id) || wsQ.Any(w => w.LineId == l.Id))
+                .ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+        });
+        var factoriesT = p.Run(x => x.Factories.AsNoTracking().Where(f => factoryIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Code, ct));
+        var telemetryT = p.Run(x => x.MachineTelemetry.AsNoTracking().Where(t => ids.Contains(t.DeviceId) && t.ReceivedAt >= since)
+            .GroupBy(t => t.DeviceId).Select(g => new { g.Key, N = g.LongCount() }).ToDictionaryAsync(r => r.Key, r => r.N, ct));
+        var countsT = p.Run(x => x.ProductionCounterEvents.AsNoTracking().Where(t => ids.Contains(t.DeviceId) && t.ReceivedAt >= since)
+            .GroupBy(t => t.DeviceId).Select(g => new { g.Key, N = g.LongCount() }).ToDictionaryAsync(r => r.Key, r => r.N, ct));
+        await Task.WhenAll(configsT, machinesT, workstationsT, linesT, factoriesT, telemetryT, countsT);
+
+        var configRows = configsT.Result;
+        var configs = configRows.ToDictionary(r => r.C.DeviceId, r => r.C);
+        var gateways = new Dictionary<Guid, (string Code, string Name)>();
+        foreach (var r in configRows)
+            if (r.C.GatewayDeviceId is { } gid && r.Gw is not null) gateways[gid] = (r.Gw.Code, r.Gw.Name);
+        var machines = machinesT.Result;
+        var workstations = workstationsT.Result;
+        var lines = linesT.Result;
+        var factories = factoriesT.Result;
+        var telemetry = telemetryT.Result;
+        var counts = countsT.Result;
 
         return devices.Select(d =>
         {

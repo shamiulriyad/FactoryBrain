@@ -28,9 +28,12 @@ public sealed class MonitoringEventService : IMonitoringEventService
     private readonly ITrackObservationProcessor _tracks;
     private readonly ILogger<MonitoringEventService> _log;
 
-    public MonitoringEventService(BunonBrainDbContext db, IMonitoringPublisher publisher, ITrackObservationProcessor tracks, ILogger<MonitoringEventService> log)
+    private readonly ReadLanes? _lanes;
+
+    public MonitoringEventService(BunonBrainDbContext db, IMonitoringPublisher publisher, ITrackObservationProcessor tracks, ILogger<MonitoringEventService> log,
+        ReadLanes? lanes = null)
     {
-        _db = db; _publisher = publisher; _tracks = tracks; _log = log;
+        _db = db; _publisher = publisher; _tracks = tracks; _log = log; _lanes = lanes;
     }
 
     private static AccessResult<MonitoringIngestResult> Invalid(string code, string message) => AccessResult<MonitoringIngestResult>.Invalid(code, message);
@@ -405,11 +408,14 @@ public sealed class MonitoringEventService : IMonitoringEventService
     {
         var page = Math.Max(1, q.Page);
         var size = Math.Clamp(q.PageSize, 1, MonitoringRules.MaxPageSize);
-        var events = Filter(MonitoringQueries.EventsInScope(_db, caller), q);
-        var total = await events.CountAsync(ct);
-        var rows = await events.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).ThenBy(e => e.Id)
-            .Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<MonitoringEventDto>(await MonitoringQueries.EventDtosAsync(_db, rows, ct), page, size, total);
+        // The count and the page side by side on their own contexts (one after another on the request's context without lanes).
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var totalT = reads.Run(x => Filter(MonitoringQueries.EventsInScope(x, caller), q).CountAsync(ct));
+        var rowsT = reads.Run(x => Filter(MonitoringQueries.EventsInScope(x, caller), q)
+            .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.ReceivedAt).ThenBy(e => e.Id)
+            .Skip((page - 1) * size).Take(size).ToListAsync(ct));
+        await Task.WhenAll(totalT, rowsT);
+        return new PagedResult<MonitoringEventDto>(await MonitoringQueries.EventDtosAsync(_db, rowsT.Result, ct, _lanes), page, size, totalT.Result);
     }
 
     internal IQueryable<MonitoringEvent> Filter(IQueryable<MonitoringEvent> events, MonitoringEventQuery q)

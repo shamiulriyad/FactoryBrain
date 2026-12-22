@@ -45,6 +45,20 @@ public sealed class IotQueryService : IIotQueryService
 
     public IotBridgeStatusDto Bridge() => _bridge.Snapshot();
 
+    /// <summary>
+    /// Runs independent read-only sections: with lanes side by side (the first on the request's context,
+    /// each other on a lane of its own), without lanes one after another. Each section writes only its own
+    /// variables; the same queries run either way, so the answers are the same.
+    /// </summary>
+    private async Task RunSectionsAsync(IReadOnlyList<Func<IotQueryService, Task>> sections, CancellationToken ct)
+    {
+        if (_lanes is null || sections.Count < 2)
+            foreach (var section in sections) await section(this);
+        else
+            await Task.WhenAll(sections.Select((section, i) => i == 0 ? section(this)
+                : _lanes.RunAsync(async db => { await section(On(db)); return true; }, ct)));
+    }
+
     // ─── Machines ──────────────────────────────────────────────────────────
 
     private IQueryable<Machine> Machines(AccessContext caller, IotFilter f)
@@ -133,12 +147,7 @@ public sealed class IotQueryService : IIotQueryService
                 var day = DateOnly.FromDateTime(cal.Local(now));
                 today = await svc.ProductionAsync(caller, f with { Source = source, From = cal.DayStartUtc(day), To = now, ShiftId = null }, ct);
             });
-        if (_lanes is null)
-            foreach (var section in sections) await section(this);
-        else
-            // The first section uses the request's own context; the others get a lane each.
-            await Task.WhenAll(sections.Select((section, i) => i == 0 ? section(this)
-                : _lanes.RunAsync(async db => { await section(On(db)); return true; }, ct)));
+        await RunSectionsAsync(sections, ct);
 
         var monitored = machines.Where(m => m.Monitored).ToList();
         int N(string s) => monitored.Count(m => m.State == s);
@@ -302,36 +311,60 @@ public sealed class IotQueryService : IIotQueryService
         if (to - from > TimeSpan.FromDays(MaxRangeDays)) from = to.AddDays(-MaxRangeDays);
         var source = IotQueries.SourceOf(f.Source);
 
-        var events = Counts(caller, f).Where(e => e.OccurredAt >= from && e.OccurredAt < to && e.Pieces > 0);
-        var byLine = await events.GroupBy(e => e.LineId).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byWs = await events.Where(e => e.WorkstationId != null).GroupBy(e => e.WorkstationId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byMachine = await events.Where(e => e.MachineId != null).GroupBy(e => e.MachineId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byShift = await events.GroupBy(e => e.ShiftCode).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
-        var byDay = await events.GroupBy(e => e.ProductionDate).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct);
+        // First round, all independent: the counts by line, workstation, machine, shift and day, the
+        // hourly points, the corrections and the machines in the filter. With lanes side by side.
+        IQueryable<ProductionCounterEvent> Events(IotQueryService svc) => svc.Counts(caller, f).Where(e => e.OccurredAt >= from && e.OccurredAt < to && e.Pieces > 0);
+        var withHourly = to - from <= TimeSpan.FromDays(MaxHourlyDays);
+        var fromDay = DateOnly.FromDateTime(cal.Local(from));
+        var toDay = DateOnly.FromDateTime(cal.Local(to));
+        List<(string Key, long N)> byLine = new();
+        List<(Guid Key, long N)> byWs = new(), byMachine = new();
+        List<(string? Key, long N)> byShift = new();
+        List<(DateOnly Key, long N)> byDay = new();
+        List<(DateTimeOffset OccurredAt, int Pieces)> points = new();
+        List<ProductionCorrection> corr = new();
+        List<Machine> machineRows = new();
+        var round1 = new List<Func<IotQueryService, Task>>
+        {
+            async svc => byLine = (await Events(svc).GroupBy(e => e.LineId).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+                .Select(x => (x.Key, x.N)).ToList(),
+            async svc => byWs = (await Events(svc).Where(e => e.WorkstationId != null).GroupBy(e => e.WorkstationId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+                .Select(x => (x.Key, x.N)).ToList(),
+            async svc => byMachine = (await Events(svc).Where(e => e.MachineId != null).GroupBy(e => e.MachineId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+                .Select(x => (x.Key, x.N)).ToList(),
+            async svc => byShift = (await Events(svc).GroupBy(e => e.ShiftCode).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+                .Select(x => (x.Key, x.N)).ToList(),
+            async svc => byDay = (await Events(svc).GroupBy(e => e.ProductionDate).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToListAsync(ct))
+                .Select(x => (x.Key, x.N)).ToList(),
+            async svc =>
+            {
+                // Corrections: by production date (and hour, when given) inside the range.
+                var corrections = IotQueries.CorrectionsInScope(svc._db, caller).Where(c => c.SourceType == source && c.ProductionDate >= fromDay && c.ProductionDate <= toDay);
+                if (f.FactoryId is { } fid) corrections = corrections.Where(c => c.FactoryId == fid);
+                if (!string.IsNullOrWhiteSpace(f.LineId)) { var l = f.LineId.Trim(); corrections = corrections.Where(c => c.LineId == l); }
+                if (f.WorkstationId is { } wsf) corrections = corrections.Where(c => c.WorkstationId == wsf);
+                if (f.MachineId is { } mf) corrections = corrections.Where(c => c.MachineId == mf);
+                if (f.ShiftId is { } sf) corrections = corrections.Where(c => c.ShiftId == sf);
+                if (f.DeviceId is not null) corrections = corrections.Where(_ => false); // corrections aren't per device
+                corr = await corrections.ToListAsync(ct);
+            },
+            // Machine running time and downtime are for the machines in the filter.
+            async svc => machineRows = await svc.Machines(caller, f with { Source = source, State = null, Search = null }).OrderBy(m => m.Code).Take(500).ToListAsync(ct),
+        };
+        // Hourly buckets only for short ranges (the rows are read and bucketed here).
+        if (withHourly)
+            round1.Add(async svc => points = (await Events(svc).Select(e => new { e.OccurredAt, e.Pieces }).ToListAsync(ct)).Select(x => (x.OccurredAt, x.Pieces)).ToList());
+        await RunSectionsAsync(round1, ct);
         var counted = byLine.Sum(x => x.N);
 
-        // Hourly buckets only for short ranges (the rows are read and bucketed here).
         var hourly = new List<BucketCount>();
-        if (to - from <= TimeSpan.FromDays(MaxHourlyDays))
+        if (withHourly)
         {
-            var points = await events.Select(e => new { e.OccurredAt, e.Pieces }).ToListAsync(ct);
             var buckets = new SortedDictionary<DateTimeOffset, long>();
             for (var h = Hour(from); h < to; h = h.AddHours(1)) buckets[h] = 0;
             foreach (var p in points) { var h = Hour(p.OccurredAt); buckets[h] = buckets.GetValueOrDefault(h) + p.Pieces; }
             hourly = buckets.Select(b => new BucketCount(b.Key, cal.Local(b.Key).ToString("HH:00", CultureInfo.InvariantCulture), b.Value)).ToList();
         }
-
-        // Corrections: by production date (and hour, when given) inside the range.
-        var fromDay = DateOnly.FromDateTime(cal.Local(from));
-        var toDay = DateOnly.FromDateTime(cal.Local(to));
-        var corrections = IotQueries.CorrectionsInScope(_db, caller).Where(c => c.SourceType == source && c.ProductionDate >= fromDay && c.ProductionDate <= toDay);
-        if (f.FactoryId is { } fid) corrections = corrections.Where(c => c.FactoryId == fid);
-        if (!string.IsNullOrWhiteSpace(f.LineId)) { var l = f.LineId.Trim(); corrections = corrections.Where(c => c.LineId == l); }
-        if (f.WorkstationId is { } wsf) corrections = corrections.Where(c => c.WorkstationId == wsf);
-        if (f.MachineId is { } mf) corrections = corrections.Where(c => c.MachineId == mf);
-        if (f.ShiftId is { } sf) corrections = corrections.Where(c => c.ShiftId == sf);
-        if (f.DeviceId is not null) corrections = corrections.Where(_ => false); // corrections aren't per device
-        var corr = await corrections.ToListAsync(ct);
         var correctionPieces = corr.Sum(c => (long)c.PiecesDelta);
 
         Dictionary<TK, long> Merge<TK>(IEnumerable<(TK Key, long N)> a, IEnumerable<(TK Key, long N)> b) where TK : notnull
@@ -353,19 +386,29 @@ public sealed class IotQueryService : IIotQueryService
         }
 
         var seconds = (Min(to, now) - from).TotalSeconds;
-        var names = await NamesAsync(lines.Keys, wss.Keys.Select(x => (Guid?)x), machinesCount.Keys.Select(x => (Guid?)x), ct);
-        var shiftNames = await _db.Shifts.AsNoTracking().Where(s => shifts.Keys.Contains(s.Code)).Select(s => new { s.Code, s.Name }).ToListAsync(ct);
-
-        // Machine running time and downtime for the machines in the filter.
-        var machineRows = await Machines(caller, f with { Source = source, State = null, Search = null }).OrderBy(m => m.Code).Take(500).ToListAsync(ct);
-        var metrics = await MachineMetricsAsync(machineRows, from, Min(to, now), source, true, ct, machinesCount);
+        // Second round, also independent: names, shift names and the machines' running time.
+        NameSet names = new();
+        Dictionary<string, string> shiftNames = new();
+        IReadOnlyList<MachineMetricsDto> metrics = Array.Empty<MachineMetricsDto>();
+        var shiftCodes = shifts.Keys.ToList();
+        await RunSectionsAsync(new List<Func<IotQueryService, Task>>
+        {
+            async svc => names = await svc.NamesAsync(lines.Keys, wss.Keys.Select(x => (Guid?)x), machinesCount.Keys.Select(x => (Guid?)x), ct),
+            async svc =>
+            {
+                // The first shift of each code, as FirstOrDefault picked before.
+                foreach (var s in await svc._db.Shifts.AsNoTracking().Where(s => shiftCodes.Contains(s.Code)).Select(s => new { s.Code, s.Name }).ToListAsync(ct))
+                    shiftNames.TryAdd(s.Code, s.Name);
+            },
+            async svc => metrics = await svc.MachineMetricsAsync(machineRows, from, Min(to, now), source, true, ct, machinesCount),
+        }, ct);
 
         var total = counted + correctionPieces;
         return new ProductionReportDto(from, to, source, cal.TimeZone.Id, total, counted, correctionPieces, IotMetrics.RatePerHour(total, seconds),
             lines.OrderByDescending(x => x.Value).Select(x => new GroupCount(x.Key, names.Line(x.Key)?.Name ?? x.Key, x.Value, IotMetrics.RatePerHour(x.Value, seconds))).ToList(),
             wss.OrderByDescending(x => x.Value).Select(x => new GroupCount(x.Key.ToString(), names.Ws(x.Key)?.Code ?? "?", x.Value, IotMetrics.RatePerHour(x.Value, seconds))).ToList(),
             machinesCount.OrderByDescending(x => x.Value).Select(x => new GroupCount(x.Key.ToString(), names.Machine(x.Key)?.Code ?? "?", x.Value, IotMetrics.RatePerHour(x.Value, seconds))).ToList(),
-            shifts.OrderBy(x => x.Key).Select(x => new GroupCount(x.Key, x.Key == "" ? "Outside shifts" : shiftNames.FirstOrDefault(s => s.Code == x.Key)?.Name ?? x.Key,
+            shifts.OrderBy(x => x.Key).Select(x => new GroupCount(x.Key, x.Key == "" ? "Outside shifts" : shiftNames.GetValueOrDefault(x.Key) ?? x.Key,
                 x.Value, null)).ToList(),
             hourly,
             days.OrderBy(x => x.Key).Select(x => new BucketCount(cal.DayStartUtc(x.Key), x.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), x.Value)).ToList(),
@@ -421,7 +464,7 @@ public sealed class IotQueryService : IIotQueryService
             q = q.Where(d => EF.Functions.ILike(d.Code, p, "\\") || EF.Functions.ILike(d.Name, p, "\\"));
         }
         var rows = await q.OrderBy(d => d.Code).Take(500).ToListAsync(ct);
-        return await IotQueries.DeviceDtosAsync(_db, rows, _options.Mqtt.TopicPrefix, ct);
+        return await IotQueries.DeviceDtosAsync(_db, rows, _options.Mqtt.TopicPrefix, ct, _lanes);
     }
 
     public async Task<AccessResult<DeviceIotDto>> DeviceAsync(AccessContext caller, Guid deviceId, CancellationToken ct)

@@ -360,33 +360,34 @@ public sealed class TargetService : ITargetService
                 Date(r.NewEffectiveFrom), r.Reason, r.At, r.ByEmail)).ToList());
     }
 
+    private sealed record TargetNames(Guid Id, string? Department, string? Floor, string? Line, string? Shift, string? Workstation, string? Machine, string? Order);
+
     internal async Task<IReadOnlyList<TargetDto>> DtosAsync(IReadOnlyList<ProductionTarget> rows, CancellationToken ct)
     {
-        var deptIds = rows.Where(r => r.DepartmentId != null).Select(r => r.DepartmentId!.Value).Distinct().ToList();
-        var floorIds = rows.Where(r => r.FloorId != null).Select(r => r.FloorId!.Value).Distinct().ToList();
-        var lineIds = rows.Where(r => r.LineId != null).Select(r => r.LineId!).Distinct().ToList();
-        var shiftIds = rows.Where(r => r.ShiftId != null).Select(r => r.ShiftId!.Value).Distinct().ToList();
-        var wsIds = rows.Where(r => r.WorkstationId != null).Select(r => r.WorkstationId!.Value).Distinct().ToList();
-        var mIds = rows.Where(r => r.MachineId != null).Select(r => r.MachineId!.Value).Distinct().ToList();
-        var oIds = rows.Where(r => r.OrderId != null).Select(r => r.OrderId!.Value).Distinct().ToList();
-        var depts = await _db.Departments.AsNoTracking().Where(x => deptIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-        var floors = await _db.ProductionFloors.AsNoTracking().Where(x => floorIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-        var lines = await _db.ProductionLines.AsNoTracking().Where(x => lineIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-        var shifts = await _db.Shifts.AsNoTracking().Where(x => shiftIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-        var wss = await _db.Workstations.AsNoTracking().Where(x => wsIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Code, ct);
-        var ms = await _db.Machines.AsNoTracking().Where(x => mIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Code, ct);
-        var os = await _db.ProductionOrders.AsNoTracking().Where(x => oIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.OrderNumber, ct);
+        // Each target's names in one query (the rows are stored targets), instead of one query per kind of name.
+        var ids = rows.Select(r => r.Id).ToList();
+        var names = ids.Count == 0 ? new Dictionary<Guid, TargetNames>() : await _db.ProductionTargets.AsNoTracking().Where(t => ids.Contains(t.Id))
+            .Select(t => new TargetNames(t.Id,
+                _db.Departments.Where(x => x.Id == t.DepartmentId).Select(x => x.Name).FirstOrDefault(),
+                _db.ProductionFloors.Where(x => x.Id == t.FloorId).Select(x => x.Name).FirstOrDefault(),
+                _db.ProductionLines.Where(x => x.Id == t.LineId).Select(x => x.Name).FirstOrDefault(),
+                _db.Shifts.Where(x => x.Id == t.ShiftId).Select(x => x.Name).FirstOrDefault(),
+                _db.Workstations.Where(x => x.Id == t.WorkstationId).Select(x => x.Code).FirstOrDefault(),
+                _db.Machines.Where(x => x.Id == t.MachineId).Select(x => x.Code).FirstOrDefault(),
+                _db.ProductionOrders.Where(x => x.Id == t.OrderId).Select(x => x.OrderNumber).FirstOrDefault()))
+            .ToDictionaryAsync(x => x.Id, ct);
         var todayByFactory = new Dictionary<Guid, DateOnly>();
         foreach (var f in rows.Select(r => r.FactoryId).Distinct()) todayByFactory[f] = (await FactoryClock.LoadAsync(_db, f, ct)).Today(DateTimeOffset.UtcNow);
         return rows.Select(t =>
         {
             var today = todayByFactory[t.FactoryId];
+            var n = names.GetValueOrDefault(t.Id);
             var inForce = TargetApprovals.InForce(t.ApprovalStatus) && t.EffectiveFrom <= today && (t.EffectiveTo is null || t.EffectiveTo >= today);
             return new TargetDto(t.Id, t.TargetKey, t.Revision, t.SupersedesId, t.Level, t.Period, t.FactoryId,
-                t.DepartmentId, t.DepartmentId is { } d ? depts.GetValueOrDefault(d) : null, t.FloorId, t.FloorId is { } f ? floors.GetValueOrDefault(f) : null,
-                t.LineId, t.LineId is { } l ? lines.GetValueOrDefault(l) : null, t.ShiftId, t.ShiftId is { } s ? shifts.GetValueOrDefault(s) : null,
-                t.WorkstationId, t.WorkstationId is { } w ? wss.GetValueOrDefault(w) : null, t.MachineId, t.MachineId is { } m ? ms.GetValueOrDefault(m) : null,
-                t.OrderId, t.OrderId is { } o ? os.GetValueOrDefault(o) : null, t.AllocationId, t.Quantity, Date(t.EffectiveFrom), t.EffectiveTo is { } to ? Date(to) : null,
+                t.DepartmentId, t.DepartmentId is null ? null : n?.Department, t.FloorId, t.FloorId is null ? null : n?.Floor,
+                t.LineId, t.LineId is null ? null : n?.Line, t.ShiftId, t.ShiftId is null ? null : n?.Shift,
+                t.WorkstationId, t.WorkstationId is null ? null : n?.Workstation, t.MachineId, t.MachineId is null ? null : n?.Machine,
+                t.OrderId, t.OrderId is null ? null : n?.Order, t.AllocationId, t.Quantity, Date(t.EffectiveFrom), t.EffectiveTo is { } to ? Date(to) : null,
                 t.ApprovalStatus, t.IsSuperseded, inForce, t.Notes, t.ChangeReason, t.CreatedAt, t.CreatedByEmail, t.DecidedAt, t.DecidedByEmail, t.DecisionNote, t.Version, null);
         }).ToList();
     }

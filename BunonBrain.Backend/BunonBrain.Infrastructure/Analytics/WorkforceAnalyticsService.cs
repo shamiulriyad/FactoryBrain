@@ -24,8 +24,29 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
 
     private readonly BunonBrainDbContext _db;
     private readonly ProductionOptions _options;
+    private readonly ReadLanes? _lanes;
 
-    public WorkforceAnalyticsService(BunonBrainDbContext db, ProductionOptions options) { _db = db; _options = options; }
+    /// <param name="lanes">
+    /// Only for the top-level workforce request (as DI builds it). The factory overview and the
+    /// insights build this service themselves, without lanes, from inside their own lanes: a part
+    /// that holds a lane must never wait for more lanes.
+    /// </param>
+    public WorkforceAnalyticsService(BunonBrainDbContext db, ProductionOptions options, ReadLanes? lanes = null) { _db = db; _options = options; _lanes = lanes; }
+
+    private sealed record WorkerRow(Guid Id, Guid? DepartmentId, string? LineId, Guid FactoryId);
+
+    private sealed record SessionRow(Guid WorkerId, DateOnly WorkDate, Guid? ShiftId, string? LineId, bool CheckedIn, bool IsLate, bool IsEarlyDeparture,
+        int AttendanceMinutes, int BreakMinutes, int OverBreakMinutes, int BeyondShiftMinutes, bool NeedsReview);
+
+    /// <summary>Runs independent read parts: side by side in lanes when this instance has them, else one after another.</summary>
+    private async Task RunPartsAsync(AnalyticsContext ctx, IReadOnlyList<Func<BunonBrainDbContext, AnalyticsContext, Task>> parts, CancellationToken ct)
+    {
+        if (_lanes is null)
+            foreach (var part in parts) await part(_db, ctx);
+        else
+            // The first part uses the request's own context; the others get a lane each.
+            await Task.WhenAll(parts.Select((part, i) => i == 0 ? part(_db, ctx) : _lanes.RunAsync(async db => { await part(db, ctx.On(db)); return true; }, ct)));
+    }
 
     public async Task<AccessResult<WorkforceAnalyticsDto>> WorkforceAsync(AccessContext caller, AnalyticsFilter filter, CancellationToken ct)
     {
@@ -54,11 +75,71 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
         var canAssign = ctx.Can(AnalyticsSections.Assignments);
         var kpis = new List<Kpi>();
 
-        var workersQ = ctx.Workers();
-        var workers = canAttendance || canAssign
-            ? await workersQ.Select(w => new { w.Id, w.DepartmentId, w.LineId, w.FactoryId }).ToListAsync(ct)
-            : new();
-        var workerIds = workers.Select(w => w.Id).ToList();
+        // ── Read everything the figures need. The parts don't depend on each other: with lanes they
+        //    run side by side, each on its own connection; without, one after another. ──
+        var canActivity = ctx.Can(AnalyticsSections.Activity);
+        List<WorkerRow> workers = new();
+        AttendanceCalendar calendar = AttendanceCalendar.Empty;
+        List<ShiftAssignmentFact> assignments = new();
+        List<SessionRow> rows = new();
+        var ot = new List<OvertimeFact>();
+        var assignedIds = new HashSet<Guid>();
+        Dictionary<string, (int Active, int Empty)> wsByLine = new();
+        int wsActive = 0, wsEmpty = 0;
+        IReadOnlyDictionary<string, PlanTargets.LineTarget> targets = new Dictionary<string, PlanTargets.LineTarget>();
+        int verified = 0, tracks = 0, uncertain = 0;
+
+        var parts = new List<Func<BunonBrainDbContext, AnalyticsContext, Task>>();
+        if (canAttendance || canAssign)
+            parts.Add(async (db, c) =>
+            {
+                workers = await c.Workers().Select(w => new WorkerRow(w.Id, w.DepartmentId, w.LineId, w.FactoryId)).ToListAsync(ct);
+                // Factory holidays and approved leave of the workers' factories.
+                if (canAttendance)
+                    calendar = await AttendanceCalendarLoader.LoadAsync(db, workers.Select(w => w.FactoryId).Distinct().ToList(), c.Period.From, c.Period.To, ct);
+            });
+        if (canAttendance)
+        {
+            parts.Add(async (db, c) => assignments = await (from a in c.ShiftAssignments(c.Workers())
+                                                            join sh in db.Shifts.AsNoTracking() on a.ShiftId equals sh.Id
+                                                            select new ShiftAssignmentFact(a.WorkerId, a.ShiftId, a.EffectiveFrom, a.EffectiveTo, sh.StartLocal, sh.LateGraceMinutes, sh.WorkingDays))
+                .ToListAsync(ct));
+            parts.Add(async (db, c) => rows = await c.Sessions().Take(MaxSessions + 1).Select(x => new SessionRow(
+                x.WorkerId, x.WorkDate, x.ShiftId, x.LineId, x.CheckInAt != null, x.IsLate, x.IsEarlyDeparture, x.AttendanceMinutes, x.BreakMinutes,
+                x.OverBreakMinutes, x.BeyondShiftMinutes, x.NeedsReview)).ToListAsync(ct));
+        }
+        if (canOvertime)
+            parts.Add(async (db, c) => ot = await c.Overtime().Select(o => new OvertimeFact(o.WorkerId, o.LineId, o.WorkDate, o.Status, o.RequestedMinutes, o.ApprovedMinutes, o.ActualMinutes)).ToListAsync(ct));
+        if (canAssign)
+        {
+            // The workers in scope as a subquery (the same filter as the worker list).
+            parts.Add(async (db, c) =>
+            {
+                var inScope = c.Workers().Select(w => w.Id);
+                assignedIds = (await db.Assignments.AsNoTracking().Where(a => a.EndAt == null && inScope.Contains(a.WorkerId)).Select(a => a.WorkerId).Distinct().ToListAsync(ct)).ToHashSet();
+            });
+            if (!summary)
+                parts.Add(async (db, c) =>
+                {
+                    var lines = await new ProductionAnalyticsService(db, _options).ScopeLinesAsync(c, ct);
+                    var ws = await db.Workstations.AsNoTracking().Where(w => w.IsActive && lines.Contains(w.LineId))
+                        .Select(w => new { w.LineId, Assigned = db.Assignments.Any(a => a.WorkstationId == w.Id && a.EndAt == null) }).ToListAsync(ct);
+                    wsByLine = ws.GroupBy(w => w.LineId).ToDictionary(g => g.Key, g => (g.Count(), g.Count(x => !x.Assigned)));
+                    (wsActive, wsEmpty) = (ws.Count, ws.Count(w => !w.Assigned));
+                });
+        }
+        if (canAttendance && !summary)
+            parts.Add(async (db, c) => targets = await new PlanTargets(db, _options).ForLinesAsync(await new ProductionAnalyticsService(db, _options).ScopeLinesAsync(c, ct), c.Period, c.Now, ct));
+        if (canActivity && !summary)
+            parts.Add(async (db, c) =>
+            {
+                verified = await c.Associations().Where(a => a.Status == "VERIFIED" && a.WorkerId != null).Select(a => a.WorkerId).Distinct().CountAsync(ct);
+                var vision = c.Events().Where(e => e.TrackId != null && e.CameraId != null && MonitoringEventTypes.Vision.Contains(e.EventType));
+                tracks = await vision.Select(e => new { e.CameraId, e.TrackId }).Distinct().CountAsync(ct);
+                var uncertainTypes = new[] { MonitoringEventTypes.ActivityUncertain, MonitoringEventTypes.GarmentActivityUncertain, MonitoringEventTypes.UncertainDetection };
+                uncertain = await vision.Where(e => uncertainTypes.Contains(e.EventType)).Select(e => new { e.CameraId, e.TrackId }).Distinct().CountAsync(ct);
+            });
+        await RunPartsAsync(ctx, parts, ct);
 
         // ── Attendance ──
         IReadOnlyList<AttendanceDayStats> days = Array.Empty<AttendanceDayStats>();
@@ -68,20 +149,10 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
         List<(Guid WorkerId, DateOnly Date, Guid? ShiftId, string? LineId)> sessionKeys = new();
         if (canAttendance)
         {
-            var assignments = await (from a in ctx.ShiftAssignments(workersQ)
-                                     join s in _db.Shifts.AsNoTracking() on a.ShiftId equals s.Id
-                                     select new ShiftAssignmentFact(a.WorkerId, a.ShiftId, a.EffectiveFrom, a.EffectiveTo, s.StartLocal, s.LateGraceMinutes, s.WorkingDays))
-                .ToListAsync(ct);
             schedule = AttendanceAggregation.Schedule(ctx.Period.Dates(), assignments, ctx.Zone).ToList();
             // Factory holidays and approved leave are not expected days: never absence, not in the rate.
             var factoryOf = workers.ToDictionary(w => w.Id, w => w.FactoryId);
-            var calendar = await AttendanceCalendarLoader.LoadAsync(_db, workers.Select(w => w.FactoryId).Distinct().ToList(), ctx.Period.From, ctx.Period.To, ct);
             (schedule, excusedDays) = calendar.Apply(schedule, x => x.WorkerId, x => x.Date, w => factoryOf.TryGetValue(w, out var f) ? f : null);
-            var rows = await ctx.Sessions().Take(MaxSessions + 1).Select(s => new
-            {
-                s.WorkerId, s.WorkDate, s.ShiftId, s.LineId, CheckedIn = s.CheckInAt != null, s.IsLate, s.IsEarlyDeparture, s.AttendanceMinutes, s.BreakMinutes,
-                s.OverBreakMinutes, s.BeyondShiftMinutes, s.NeedsReview,
-            }).ToListAsync(ct);
             if (rows.Count > MaxSessions) { rows = rows.Take(MaxSessions).ToList(); warnings.Add($"More than {MaxSessions} sessions: shorten the range for exact figures."); }
             sessions = rows.Select(r => new SessionFact(r.WorkerId, r.WorkDate, r.CheckedIn, r.IsLate, r.IsEarlyDeparture, r.AttendanceMinutes, r.BreakMinutes,
                 r.OverBreakMinutes, r.BeyondShiftMinutes, r.NeedsReview)).ToList();
@@ -109,9 +180,6 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
                 kpis.Add(Kpi.Hidden(id, "attendance.view"));
 
         // ── Overtime ──
-        var ot = canOvertime
-            ? await ctx.Overtime().Select(o => new OvertimeFact(o.WorkerId, o.LineId, o.WorkDate, o.Status, o.RequestedMinutes, o.ApprovedMinutes, o.ActualMinutes)).ToListAsync(ct)
-            : new List<OvertimeFact>();
         var otSummary = OvertimeSummary.Of(ot);
         if (canOvertime)
         {
@@ -127,21 +195,12 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
         }).ToList();
 
         // ── Assignments ──
-        var assignedIds = new HashSet<Guid>();
-        Dictionary<string, (int Active, int Empty)> wsByLine = new();
         if (canAssign)
         {
-            assignedIds = (await _db.Assignments.AsNoTracking().Where(a => a.EndAt == null && workerIds.Contains(a.WorkerId)).Select(a => a.WorkerId).Distinct().ToListAsync(ct)).ToHashSet();
             kpis.Add(Kpi.Ratio("assignment.coverage", assignedIds.Count, workers.Count));
             kpis.Add(Kpi.Count("assignment.unassigned", workers.Count - assignedIds.Count));
             if (!summary)
-            {
-                var lines = await new ProductionAnalyticsService(_db, _options).ScopeLinesAsync(ctx, ct);
-                var ws = await _db.Workstations.AsNoTracking().Where(w => w.IsActive && lines.Contains(w.LineId))
-                    .Select(w => new { w.LineId, Assigned = _db.Assignments.Any(a => a.WorkstationId == w.Id && a.EndAt == null) }).ToListAsync(ct);
-                wsByLine = ws.GroupBy(w => w.LineId).ToDictionary(g => g.Key, g => (g.Count(), g.Count(x => !x.Assigned)));
-                kpis.Add(Kpi.Count("assignment.empty_workstations", ws.Count(w => !w.Assigned), $"of {ws.Count} active workstations"));
-            }
+                kpis.Add(Kpi.Count("assignment.empty_workstations", wsEmpty, $"of {wsActive} active workstations"));
         }
         else kpis.Add(Kpi.Hidden("assignment.coverage", "workers.view"));
 
@@ -151,9 +210,6 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
         var workerDept = workers.ToDictionary(w => w.Id, w => w.DepartmentId);
         var workerLine = workers.ToDictionary(w => w.Id, w => w.LineId);
         var today = ctx.Period.To;
-        var targets = canAttendance && !summary
-            ? await new PlanTargets(_db, _options).ForLinesAsync(await new ProductionAnalyticsService(_db, _options).ScopeLinesAsync(ctx, ct), ctx.Period, ctx.Now, ct)
-            : new Dictionary<string, PlanTargets.LineTarget>();
 
         WorkforceGroupRow Row(string key, string label, Func<Guid, bool> inGroup, Func<int, (Guid WorkerId, DateOnly Date, Guid? ShiftId, string? LineId), bool> sessionInGroup,
             string? lineId = null)
@@ -179,7 +235,18 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
         if (canAttendance && !summary)
         {
             var shiftIds = schedule.Select(s => s.ShiftId).Concat(sessionKeys.Where(k => k.ShiftId != null).Select(k => k.ShiftId!.Value)).Distinct().ToList();
-            var shiftNames = await _db.Shifts.AsNoTracking().Where(s => shiftIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+            var deptIds = workers.Where(w => w.DepartmentId != null).Select(w => w.DepartmentId!.Value).Distinct().ToList();
+            var lineIds = workers.Where(w => w.LineId != null).Select(w => w.LineId!).Concat(sessionKeys.Where(k => k.LineId != null).Select(k => k.LineId!)).Distinct().ToList();
+            // The shift, department and line names, side by side.
+            var shiftNames = new Dictionary<Guid, string>();
+            var deptNames = new Dictionary<Guid, string>();
+            var lineNames = new Dictionary<string, string>();
+            await RunPartsAsync(ctx, new List<Func<BunonBrainDbContext, AnalyticsContext, Task>>
+            {
+                async (db, c) => shiftNames = await db.Shifts.AsNoTracking().Where(s => shiftIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct),
+                async (db, c) => deptNames = await db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct),
+                async (db, c) => lineNames = await c.LineNamesAsync(lineIds, ct),
+            }, ct);
             foreach (var sid in shiftIds)
             {
                 var scheduledInShift = schedule.Where(s => s.ShiftId == sid).Select(s => s.WorkerId).ToHashSet();
@@ -188,12 +255,8 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
                     Workers = scheduledInShift.Count,
                 });
             }
-            var deptIds = workers.Where(w => w.DepartmentId != null).Select(w => w.DepartmentId!.Value).Distinct().ToList();
-            var deptNames = await _db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
             foreach (var d in deptIds)
                 byDept.Add(Row(d.ToString(), deptNames.GetValueOrDefault(d, "?"), id => workerDept.GetValueOrDefault(id) == d, (_, k) => workerDept.GetValueOrDefault(k.WorkerId) == d));
-            var lineIds = workers.Where(w => w.LineId != null).Select(w => w.LineId!).Concat(sessionKeys.Where(k => k.LineId != null).Select(k => k.LineId!)).Distinct().ToList();
-            var lineNames = await ctx.LineNamesAsync(lineIds, ct);
             foreach (var l in lineIds)
             {
                 var row = Row(l, lineNames.GetValueOrDefault(l, l), id => workerLine.GetValueOrDefault(id) == l, (_, k) => k.LineId == l, l);
@@ -218,13 +281,8 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
         }
         if (canAssign)
             concepts.Add(new("assigned", "Workers assigned to a workstation now", assignedIds.Count, MetricKinds.Derived, "A placement, not proof of presence or work."));
-        if (ctx.Can(AnalyticsSections.Activity) && !summary)
+        if (canActivity && !summary)
         {
-            var verified = await ctx.Associations().Where(a => a.Status == "VERIFIED" && a.WorkerId != null).Select(a => a.WorkerId).Distinct().CountAsync(ct);
-            var vision = ctx.Events().Where(e => e.TrackId != null && e.CameraId != null && MonitoringEventTypes.Vision.Contains(e.EventType));
-            var tracks = await vision.Select(e => new { e.CameraId, e.TrackId }).Distinct().CountAsync(ct);
-            var uncertainTypes = new[] { MonitoringEventTypes.ActivityUncertain, MonitoringEventTypes.GarmentActivityUncertain, MonitoringEventTypes.UncertainDetection };
-            var uncertain = await vision.Where(e => uncertainTypes.Contains(e.EventType)).Select(e => new { e.CameraId, e.TrackId }).Distinct().CountAsync(ct);
             concepts.Add(new("verified_identity", "Workers with verified camera identity", verified, MetricKinds.Derived,
                 "VERIFIED identity associations only (RFID card + reader location + assignment + camera zone)."));
             concepts.Add(new("cv_tracks", "Camera tracks detected", tracks, MetricKinds.AiEstimate,

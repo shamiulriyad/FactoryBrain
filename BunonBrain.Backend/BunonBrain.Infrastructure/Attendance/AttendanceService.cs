@@ -31,10 +31,12 @@ public sealed partial class AttendanceService : IAttendanceService
     private readonly AttendanceSupport _support;
     private readonly TimeProvider _clock;
     private readonly ILogger<AttendanceService> _log;
+    private readonly ReadLanes? _lanes;
 
-    public AttendanceService(BunonBrainDbContext db, ILogger<AttendanceService> log, TimeProvider? clock = null)
+    /// <param name="lanes">Optional (DI gives them): the statistics' independent reads run side by side.</param>
+    public AttendanceService(BunonBrainDbContext db, ILogger<AttendanceService> log, TimeProvider? clock = null, ReadLanes? lanes = null)
     {
-        _db = db; _log = log; _support = new AttendanceSupport(db); _clock = clock ?? TimeProvider.System;
+        _db = db; _log = log; _support = new AttendanceSupport(db); _clock = clock ?? TimeProvider.System; _lanes = lanes;
     }
 
     private DateTimeOffset Now => _clock.GetUtcNow();

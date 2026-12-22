@@ -7,6 +7,7 @@ using BunonBrain.Application.Dtos.Attendance;
 using BunonBrain.Application.Workers;
 using BunonBrain.Domain.Entities;
 using BunonBrain.Infrastructure.Access;
+using BunonBrain.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace BunonBrain.Infrastructure.Attendance;
@@ -229,30 +230,70 @@ public sealed partial class AttendanceService
             return q;
         }
 
-        var sessions = Filter(allowed ? _support.Sessions(caller) : _db.AttendanceSessions.Where(_ => false), (q, f) => q.Where(s => s.FactoryId == f), (q, l) => q.Where(s => s.LineId == l));
-        var today = sessions.Where(s => s.WorkDate == day);
+        // Every query is a network round trip: the independent reads below run side by side when lanes are
+        // available (each on its own context), else one after another. Same queries, so the same answers.
+        IQueryable<AttendanceSession> Sessions(BunonBrainDbContext db) =>
+            Filter(allowed ? new AttendanceSupport(db).Sessions(caller) : db.AttendanceSessions.Where(_ => false), (q, f) => q.Where(s => s.FactoryId == f), (q, l) => q.Where(s => s.LineId == l));
+        IQueryable<AttendanceSession> Today(BunonBrainDbContext db) => Sessions(db).Where(s => s.WorkDate == day);
+        IQueryable<WorkerProfile> Workers(BunonBrainDbContext db) =>
+            Filter(allowed ? new AttendanceSupport(db).Workers(caller) : db.Workers.Where(_ => false), (q, f) => q.Where(w => w.FactoryId == f), (q, l) => q.Where(w => w.LineId == l))
+                .Where(w => w.Status == WorkerStatuses.Active);
+        IQueryable<OvertimeRequest> Ot(BunonBrainDbContext db) => Filter(allowed || caller.Has(Permissions.OvertimeView)
+                ? AttendanceSupport.Scoped(db.OvertimeRequests.AsNoTracking(), caller, (q, f) => q.Where(o => f.Contains(o.FactoryId)),
+                    (q, f, l) => q.Where(o => f.Contains(o.FactoryId) && o.LineId != null && l.Contains(o.LineId)))
+                : db.OvertimeRequests.Where(_ => false),
+            (q, f) => q.Where(o => o.FactoryId == f), (q, l) => q.Where(o => o.LineId == l));
+        var (dayStart, dayEnd) = (AttendanceCalculator.ToUtc(day, TimeOnly.MinValue, tz), AttendanceCalculator.ToUtc(day.AddDays(1), TimeOnly.MinValue, tz));
+
+        var r = ReadLanes.Start(_lanes, _db, ct);
         // Today's sessions once (one row per session, three flags): present, late, needs-review and
         // "has a session" all come from these rows instead of four queries.
-        var todayRows = await today.Select(s => new { s.WorkerId, CheckedIn = s.CheckInAt != null, s.IsLate, s.NeedsReview }).ToListAsync(ct);
+        var todayRowsT = r.Run(db => Today(db).Select(s => new { s.WorkerId, CheckedIn = s.CheckInAt != null, s.IsLate, s.NeedsReview }).ToListAsync(ct));
+        var checkedInT = r.Run(db => Sessions(db).CountAsync(s => s.Status == SessionStatuses.Open, ct));
+        var onBreakRowsT = r.Run(db =>
+        {
+            var openIds = Sessions(db).Where(s => s.Status == SessionStatuses.Open).Select(s => s.Id);
+            return db.BreakSessions.AsNoTracking().Where(b => b.Status == BreakStatuses.Active && openIds.Contains(b.AttendanceSessionId)).ToListAsync(ct);
+        });
+        // Scheduled: active workers in scope whose shift works on this day; absent: scheduled, shift already started (+ grace), no session.
+        var assignedT = r.Run(db => (from a in db.ShiftAssignments.AsNoTracking()
+                                     join w in Workers(db) on a.WorkerId equals w.Id
+                                     join s in db.Shifts.AsNoTracking() on a.ShiftId equals s.Id
+                                     where a.EffectiveFrom <= day && (a.EffectiveTo == null || a.EffectiveTo >= day)
+                                     select new { a.WorkerId, s.StartLocal, s.EndLocal, s.LateGraceMinutes, s.WorkingDays, a.FactoryId }).ToListAsync(ct));
+        var pendingOtT = r.Run(db => Ot(db).CountAsync(o => o.Status == OvertimeStatuses.PendingApproval, ct));
+        var completedOtT = r.Run(db => Ot(db).CountAsync(o => o.Status == OvertimeStatuses.Completed && o.WorkDate == day, ct));
+        var pendingCorrectionsT = r.Run(db =>
+        {
+            var workerIds = Workers(db).Select(w => w.Id);
+            return db.AttendanceCorrections.CountAsync(c => c.Status == CorrectionStatuses.Pending && workerIds.Contains(c.WorkerId), ct);
+        });
+        var bySourceT = r.Run(db =>
+        {
+            var sessionIds = Today(db).Select(s => s.Id);
+            return db.AttendanceEvents.AsNoTracking()
+                .Where(e => e.OccurredAt >= dayStart && e.OccurredAt < dayEnd && e.SessionId != null && sessionIds.Contains(e.SessionId.Value))
+                .GroupBy(e => e.Source).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        });
+        await Task.WhenAll(todayRowsT, checkedInT, onBreakRowsT, assignedT, pendingOtT, completedOtT, pendingCorrectionsT, bySourceT);
+        var todayRows = todayRowsT.Result;
         var present = todayRows.Where(s => s.CheckedIn).Select(s => s.WorkerId).Distinct().Count();
         var late = todayRows.Where(s => s.IsLate).Select(s => s.WorkerId).Distinct().Count();
         var missing = todayRows.Count(s => s.NeedsReview);
-        var checkedIn = await sessions.CountAsync(s => s.Status == SessionStatuses.Open, ct);
-        var openIds = sessions.Where(s => s.Status == SessionStatuses.Open).Select(s => s.Id);
-        var onBreakRows = await _db.BreakSessions.AsNoTracking().Where(b => b.Status == BreakStatuses.Active && openIds.Contains(b.AttendanceSessionId)).ToListAsync(ct);
+        var checkedIn = checkedInT.Result;
+        var onBreakRows = onBreakRowsT.Result;
         var overdue = onBreakRows.Where(b => now > b.StartAt.AddMinutes(b.AllowedMinutes)).ToList();
-
-        // Scheduled: active workers in scope whose shift works on this day; absent: scheduled, shift already started (+ grace), no session.
-        var workers = Filter(allowed ? _support.Workers(caller) : _db.Workers.Where(_ => false), (q, f) => q.Where(w => w.FactoryId == f), (q, l) => q.Where(w => w.LineId == l))
-            .Where(w => w.Status == WorkerStatuses.Active);
-        var assigned = await (from a in _db.ShiftAssignments.AsNoTracking()
-                              join w in workers on a.WorkerId equals w.Id
-                              join s in _db.Shifts.AsNoTracking() on a.ShiftId equals s.Id
-                              where a.EffectiveFrom <= day && (a.EffectiveTo == null || a.EffectiveTo >= day)
-                              select new { a.WorkerId, s.StartLocal, s.EndLocal, s.LateGraceMinutes, s.WorkingDays, a.FactoryId }).ToListAsync(ct);
+        var assigned = assignedT.Result;
+        var (pendingOt, completedOt, pendingCorrections, bySource) = (pendingOtT.Result, completedOtT.Result, pendingCorrectionsT.Result, bySourceT.Result);
         var rostered = assigned.Where(a => AttendanceRules.WorksOn(a.WorkingDays, day.DayOfWeek)).ToList();
-        // Holidays and approved leave: not expected, never absent.
-        var calendar = await AttendanceCalendarLoader.LoadAsync(_db, rostered.Select(a => a.FactoryId).Distinct().ToList(), day, day, ct);
+
+        // Second round: holidays and approved leave (not expected, never absent), and the overdue breaks' details.
+        var r2 = ReadLanes.Start(_lanes, _db, ct);
+        var rosteredFactories = rostered.Select(a => a.FactoryId).Distinct().ToList();
+        var calendarT = r2.Run(db => AttendanceCalendarLoader.LoadAsync(db, rosteredFactories, day, day, ct));
+        var breaksT = r2.Run(db => new AttendanceSupport(db).BreakDtosAsync(overdue, now, ct));
+        await Task.WhenAll(calendarT, breaksT);
+        var calendar = calendarT.Result;
         var factoryOf = rostered.GroupBy(a => a.WorkerId).ToDictionary(g => g.Key, g => g.First().FactoryId);
         var (scheduled, excused) = calendar.Apply(rostered, a => a.WorkerId, _ => day, w => factoryOf.GetValueOrDefault(w));
         var withSession = todayRows.Select(s => s.WorkerId).ToHashSet();
@@ -261,25 +302,9 @@ public sealed partial class AttendanceService
         var onLeave = excused.Where(e => e.Kind == ExcusalKinds.Leave && !withSession.Contains(e.WorkerId)).Select(e => e.WorkerId).Distinct().Count();
         var holidayName = factoryId is { } hf ? calendar.HolidayOn(hf, day)?.Name : calendar.Holidays.Count == 1 ? calendar.Holidays.First().Name : null;
 
-        var ot = Filter(allowed || caller.Has(Permissions.OvertimeView)
-                ? AttendanceSupport.Scoped(_db.OvertimeRequests.AsNoTracking(), caller, (q, f) => q.Where(o => f.Contains(o.FactoryId)),
-                    (q, f, l) => q.Where(o => f.Contains(o.FactoryId) && o.LineId != null && l.Contains(o.LineId)))
-                : _db.OvertimeRequests.Where(_ => false),
-            (q, f) => q.Where(o => o.FactoryId == f), (q, l) => q.Where(o => o.LineId == l));
-        var pendingOt = await ot.CountAsync(o => o.Status == OvertimeStatuses.PendingApproval, ct);
-        var completedOt = await ot.CountAsync(o => o.Status == OvertimeStatuses.Completed && o.WorkDate == day, ct);
-        var workerIds = workers.Select(w => w.Id);
-        var pendingCorrections = await _db.AttendanceCorrections.CountAsync(c => c.Status == CorrectionStatuses.Pending && workerIds.Contains(c.WorkerId), ct);
-
-        var (dayStart, dayEnd) = (AttendanceCalculator.ToUtc(day, TimeOnly.MinValue, tz), AttendanceCalculator.ToUtc(day.AddDays(1), TimeOnly.MinValue, tz));
-        var sessionIds = today.Select(s => s.Id);
-        var bySource = await _db.AttendanceEvents.AsNoTracking()
-            .Where(e => e.OccurredAt >= dayStart && e.OccurredAt < dayEnd && e.SessionId != null && sessionIds.Contains(e.SessionId.Value))
-            .GroupBy(e => e.Source).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
-
         return new AttendanceStatisticsDto(day, factoryId, scheduled.Count, present, absent, late, checkedIn, missing, onBreakRows.Count, overdue.Count,
             pendingOt, completedOt, pendingCorrections, bySource.GetValueOrDefault(AttendanceSources.Simulator), bySource.GetValueOrDefault(AttendanceSources.Device),
-            bySource.GetValueOrDefault(AttendanceSources.Manual), await _support.BreakDtosAsync(overdue, now, ct), onLeave, holidayName);
+            bySource.GetValueOrDefault(AttendanceSources.Manual), breaksT.Result, onLeave, holidayName);
     }
 
     // ─── Reports ───────────────────────────────────────────────────────────

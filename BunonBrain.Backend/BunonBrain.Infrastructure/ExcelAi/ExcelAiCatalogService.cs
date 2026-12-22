@@ -31,8 +31,11 @@ public sealed class ExcelAiCatalogService : IExcelAiCatalogService
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly BunonBrainDbContext _db;
+    private readonly ReadLanes? _lanes;
 
-    public ExcelAiCatalogService(BunonBrainDbContext db) { _db = db; }
+    /// <param name="lanes">Optional: when given, the catalog asks each source for its last update side by side,
+    /// each on its own context (the same queries, so the same answers).</param>
+    public ExcelAiCatalogService(BunonBrainDbContext db, ReadLanes? lanes = null) { _db = db; _lanes = lanes; }
 
     // ── Catalog ─────────────────────────────────────────────────────────────
 
@@ -43,12 +46,23 @@ public sealed class ExcelAiCatalogService : IExcelAiCatalogService
         var factory = open.Factory!;
         var clock = await FactoryClock.LoadAsync(_db, factory.Id, ct);
         var now = DateTimeOffset.UtcNow;
-        var sources = new List<ExcelAiSourceDto>();
-        foreach (var s in DataCatalog.For(caller.Permissions, open.Permissions!))
+        var list = DataCatalog.For(caller.Permissions, open.Permissions!).ToList();
+        var today = clock.Today(now);
+        Task<DateTimeOffset?> Fresh(BunonBrainDbContext db, CatalogSource s) =>
+            SourceReaders.All[s.Id].FreshnessAsync(new SourceReadContext(db, caller, factory, today, today, clock, now, IotSourceTypes.Real), ct);
+        var fresh = new DateTimeOffset?[list.Count];
+        if (_lanes is null || list.Count < 2)
         {
-            var ctx = Context(caller, factory, clock, now, clock.Today(now), clock.Today(now), IotSourceTypes.Real);
-            sources.Add(ToDto(s, await SourceReaders.All[s.Id].FreshnessAsync(ctx, ct)));
+            for (var i = 0; i < list.Count; i++) fresh[i] = await Fresh(_db, list[i]);
         }
+        else
+        {
+            // The first source on the request's context, each other on a lane of its own.
+            var tasks = list.Select((s, i) => i == 0 ? Fresh(_db, s) : _lanes.RunAsync(db => Fresh(db, s), ct)).ToList();
+            await Task.WhenAll(tasks);
+            for (var i = 0; i < list.Count; i++) fresh[i] = tasks[i].Result;
+        }
+        var sources = list.Select((s, i) => ToDto(s, fresh[i])).ToList();
         return AccessResult<ExcelAiCatalogDto>.Ok(new ExcelAiCatalogDto(factory.Id, factory.Name, clock.ZoneId, clock.Today(now), sources, now));
     }
 

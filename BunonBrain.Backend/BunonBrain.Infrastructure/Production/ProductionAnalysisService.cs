@@ -30,9 +30,26 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
     private readonly ProductionReadModel _read;
     private readonly ILogger<ProductionAnalysisService> _log;
 
-    public ProductionAnalysisService(BunonBrainDbContext db, ProductionOptions options, ILogger<ProductionAnalysisService> log)
+    private readonly ReadLanes? _lanes;
+
+    /// <param name="lanes">For a top-level request only (as DI builds it); a lane's copy has none, so a lane never waits for lanes.</param>
+    public ProductionAnalysisService(BunonBrainDbContext db, ProductionOptions options, ILogger<ProductionAnalysisService> log, ReadLanes? lanes = null)
     {
-        _db = db; _options = options; _log = log; _read = new ProductionReadModel(db, options);
+        _db = db; _options = options; _log = log; _read = new ProductionReadModel(db, options); _lanes = lanes;
+    }
+
+    /// <summary>The caller's lines (in the factory, when one is chosen), as a query on this instance's context.</summary>
+    private IQueryable<string> Scope(AccessContext caller, Guid? factoryId) => ProductionScope.LineIds(_db, caller, factoryId);
+
+    /// <summary>Runs independent read parts: side by side in lanes when this instance has them, else one after another.</summary>
+    private async Task RunPartsAsync(IReadOnlyList<Func<ProductionAnalysisService, Task>> parts, CancellationToken ct)
+    {
+        if (_lanes is null)
+            foreach (var part in parts) await part(this);
+        else
+            // The first part uses the request's own context; the others get a lane each, on a copy of this service.
+            await Task.WhenAll(parts.Select((part, i) => i == 0 ? part(this)
+                : _lanes.RunAsync(async db => { await part(new ProductionAnalysisService(db, _options, _log)); return true; }, ct)));
     }
 
     // ── Summary ─────────────────────────────────────────────────────────────
@@ -57,10 +74,35 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         else if (to.DayNumber - from.DayNumber + 1 > MaxSummaryDays) errors.Add("to", $"The range is limited to {MaxSummaryDays} days.");
         if (errors.Count > 0) return ProductionResult<ProductionSummary>.Invalid(errors);
 
-        // The comparison cutoff comes from all of a line's records; the shift filter applies after it.
-        var allEvents = await EventsAsync(scope, from, to, q.LineId, q.OrderId, ct);
+        // Every read below depends only on the scope, the filters and the dates: with lanes they run side
+        // by side, each on its own connection (every query is a network round trip); without, in order.
+        // Each part on a copy of this service reads through that copy's context (scope included).
+        var now0 = now;
+        List<EventRow> allEvents = new();
+        List<ProductionPlan> plans = new();
+        Dictionary<string, ProductionLine> lines = new();
+        var lineCount = 0;
+        Dictionary<string, string> shiftNames = new();
+        IReadOnlyList<LineWipDto> wip = Array.Empty<LineWipDto>();
+        IReadOnlyList<DelayedOrderDto> risks = Array.Empty<DelayedOrderDto>();
+        IReadOnlyList<LineBottleneckDto> bottlenecks = Array.Empty<LineBottleneckDto>();
+        await RunPartsAsync(new List<Func<ProductionAnalysisService, Task>>
+        {
+            // The comparison cutoff comes from all of a line's records; the shift filter applies after it.
+            async svc => allEvents = await svc.EventsAsync(svc.Scope(caller, q.FactoryId), from, to, q.LineId, q.OrderId, ct),
+            async svc => plans = await svc.PlansAsync(svc.Scope(caller, q.FactoryId), from, to, q.LineId, q.OrderId, ct),
+            async svc =>
+            {
+                var sc = svc.Scope(caller, q.FactoryId);
+                lines = await svc._db.ProductionLines.AsNoTracking().Where(l => sc.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
+                lineCount = await svc.LineCountAsync(sc, q.LineId, ct);
+                shiftNames = (await svc._db.ProductionShifts.AsNoTracking().ToListAsync(ct)).ToDictionary(x => x.Code, x => x.Name);
+            },
+            async svc => wip = await svc.WipAsync(svc.Scope(caller, q.FactoryId), q.LineId, q.OrderId, ct),
+            async svc => risks = await svc.RisksAsync(svc.Scope(caller, q.FactoryId), q.LineId, q.OrderId, now0, ct),
+            async svc => bottlenecks = await svc.BottlenecksAsync(svc.Scope(caller, q.FactoryId), q.LineId, q.OrderId, now0, ct),
+        }, ct);
         var events = ForShift(allEvents, q.Shift);
-        var plans = await PlansAsync(scope, from, to, q.LineId, q.OrderId, ct);
         var orderIds = events.Select(e => e.OrderId).Concat(plans.Select(p => p.OrderId)).Distinct().ToList();
         var orders = await _db.ProductionOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, ct);
         var smv = await _read.StyleSmvAsync(orders.Values.Select(o => o.StyleId), ct);
@@ -70,8 +112,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         var planned = Planned(plans, cal, from, to, q.Shift, cutoffs, Smv);
         var comparedThrough = cutoffs.Count == 0 ? Min(now, cal.ToUtc(to.AddDays(1), TimeOnly.MinValue)) : cutoffs.Values.Max();
 
-        var lines = await _db.ProductionLines.AsNoTracking().Where(l => scope.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
-        var totals = await TotalsAsync(scope, events, planned, plans, cal, from, to, q.LineId, Smv, ct);
+        var totals = Totals(events, planned, plans, cal, from, to, lineCount, Smv);
 
         SummaryRow Row(string key, string label, IEnumerable<EventRow> ev, double plannedPieces)
         {
@@ -88,7 +129,6 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         var byOrder = events.Select(e => e.OrderId).Concat(planned.Select(p => p.OrderId)).Distinct()
             .Select(o => Row(o.ToString(), orders.TryGetValue(o, out var order) ? order.OrderNumber : o.ToString(), events.Where(e => e.OrderId == o), planned.Where(p => p.OrderId == o).Sum(p => p.Pieces)))
             .OrderBy(r => r.Label, StringComparer.Ordinal).ToList();
-        var shiftNames = (await _db.ProductionShifts.AsNoTracking().ToListAsync(ct)).ToDictionary(s => s.Code, s => s.Name);
         var byShift = events.Select(e => e.ShiftCode ?? "overtime").Concat(planned.Select(p => p.Shift)).Distinct().OrderBy(x => x, StringComparer.Ordinal)
             .Select(s => Row(s, s == "overtime" ? "Overtime / outside shifts" : shiftNames.GetValueOrDefault(s, s), events.Where(e => (e.ShiftCode ?? "overtime") == s), planned.Where(p => p.Shift == s).Sum(p => p.Pieces))).ToList();
         var daily = new List<DailyPoint>();
@@ -101,9 +141,6 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
                 ProductionMetrics.Round1(ev.Sum(e => e.Downtime ?? 0))));
         }
 
-        var wip = await WipAsync(scope, q.LineId, q.OrderId, ct);
-        var risks = await RisksAsync(scope, q.LineId, q.OrderId, now, ct);
-        var bottlenecks = await BottlenecksAsync(scope, q.LineId, q.OrderId, now, ct);
         var quality = Quality(events, plans, cal, Smv, cutoffs, now);
         var sources = events.GroupBy(e => ProductionWire.Source(e.Source)).ToDictionary(g => g.Key, g => g.Count());
 
@@ -178,8 +215,17 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         EfficiencyCalculator.Calculate(events.Select(e => new EfficiencyInput(e.Quantity, smv(e.OrderId), e.Operators, e.Start, e.End, e.Downtime)),
             cal.BreakMinutesWithin);
 
+    /// <summary>Active lines in scope (the chosen line counts once if it is active and in scope): the line-loading denominator.</summary>
+    private async Task<int> LineCountAsync(IQueryable<string> lines, string? lineId, CancellationToken ct) =>
+        lineId is not null ? (await _db.ProductionLines.AnyAsync(l => l.Id == lineId && l.IsActive && lines.Contains(l.Id), ct) ? 1 : 0)
+            : await _db.ProductionLines.CountAsync(l => l.IsActive && lines.Contains(l.Id), ct);
+
     private async Task<SummaryTotals> TotalsAsync(IQueryable<string> lines, IReadOnlyList<EventRow> events, IReadOnlyList<PlannedPiece> planned, IReadOnlyList<ProductionPlan> plans,
-        ProductionCalendar cal, DateOnly from, DateOnly to, string? lineId, Func<Guid, double?> smv, CancellationToken ct)
+        ProductionCalendar cal, DateOnly from, DateOnly to, string? lineId, Func<Guid, double?> smv, CancellationToken ct) =>
+        Totals(events, planned, plans, cal, from, to, await LineCountAsync(lines, lineId, ct), smv);
+
+    private static SummaryTotals Totals(IReadOnlyList<EventRow> events, IReadOnlyList<PlannedPiece> planned, IReadOnlyList<ProductionPlan> plans,
+        ProductionCalendar cal, DateOnly from, DateOnly to, int lineCount, Func<Guid, double?> smv)
     {
         var actual = events.Sum(e => e.Quantity);
         var plannedPieces = (int)Math.Floor(planned.Sum(p => p.Pieces) + 1e-9);
@@ -187,8 +233,6 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         // Line loading: scheduled plan minutes vs the shift calendar of the active lines in scope.
         var scheduled = plans.Sum(p => cal.Windows(p.StartDate, p.EndDate, p.ShiftCodes, p.OvertimeMinutesPerDay)
             .Where(w => w.ProductionDate >= from && w.ProductionDate <= to).Sum(w => w.Minutes));
-        var lineCount = lineId is not null ? (await _db.ProductionLines.AnyAsync(l => l.Id == lineId && l.IsActive && lines.Contains(l.Id), ct) ? 1 : 0)
-            : await _db.ProductionLines.CountAsync(l => l.IsActive && lines.Contains(l.Id), ct);
         var calendarMinutes = cal.Windows(from, to).Sum(w => w.Minutes) * lineCount;
         var unplanned = events.Where(e => !plans.Any(p => p.LineId == e.LineId && p.OrderId == e.OrderId && p.StartDate <= e.ProductionDate && p.EndDate >= e.ProductionDate)).ToList();
         return new SummaryTotals(actual, plannedPieces, ProductionMetrics.Variance(actual, plannedPieces), ProductionMetrics.AchievementPct(actual, plannedPieces),

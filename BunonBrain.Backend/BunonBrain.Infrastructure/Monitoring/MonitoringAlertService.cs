@@ -22,7 +22,9 @@ public sealed class MonitoringAlertService : IMonitoringAlertService
     private readonly BunonBrainDbContext _db;
     private readonly IMonitoringPublisher _publisher;
 
-    public MonitoringAlertService(BunonBrainDbContext db, IMonitoringPublisher publisher) { _db = db; _publisher = publisher; }
+    private readonly ReadLanes? _lanes;
+
+    public MonitoringAlertService(BunonBrainDbContext db, IMonitoringPublisher publisher, ReadLanes? lanes = null) { _db = db; _publisher = publisher; _lanes = lanes; }
 
     private static AccessResult<MonitoringAlertDetailDto> NotFound() => AccessResult<MonitoringAlertDetailDto>.NotFound("alert_not_found", "Alert not found.");
     private static AccessResult<MonitoringAlertDetailDto> Invalid(string code, string message) => AccessResult<MonitoringAlertDetailDto>.Invalid(code, message);
@@ -33,19 +35,25 @@ public sealed class MonitoringAlertService : IMonitoringAlertService
     {
         var page = Math.Max(1, q.Page);
         var size = Math.Clamp(q.PageSize, 1, MonitoringRules.MaxPageSize);
-        var alerts = Filter(MonitoringQueries.AlertsInScope(_db, caller), q);
-        var total = await alerts.CountAsync(ct);
-        alerts = q.Sort?.Trim().ToLowerInvariant() switch
+        IQueryable<MonitoringAlert> Sorted(BunonBrainDbContext x)
         {
-            "oldest" => alerts.OrderBy(a => a.CreatedAt).ThenBy(a => a.Number),
-            "updated" => alerts.OrderByDescending(a => a.UpdatedAt).ThenByDescending(a => a.Number),
-            // CRITICAL first; Postgres orders the CASE before the date.
-            "severity" => alerts.OrderByDescending(a => a.Severity == AlertSeverities.Critical ? 4 : a.Severity == AlertSeverities.High ? 3 : a.Severity == AlertSeverities.Medium ? 2 : 1)
-                .ThenByDescending(a => a.LastOccurredAt),
-            _ => alerts.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Number),
-        };
-        var rows = await alerts.Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<MonitoringAlertDto>(await MonitoringQueries.AlertDtosAsync(_db, caller, rows, ct), page, size, total);
+            var alerts = Filter(MonitoringQueries.AlertsInScope(x, caller), q);
+            return q.Sort?.Trim().ToLowerInvariant() switch
+            {
+                "oldest" => alerts.OrderBy(a => a.CreatedAt).ThenBy(a => a.Number),
+                "updated" => alerts.OrderByDescending(a => a.UpdatedAt).ThenByDescending(a => a.Number),
+                // CRITICAL first; Postgres orders the CASE before the date.
+                "severity" => alerts.OrderByDescending(a => a.Severity == AlertSeverities.Critical ? 4 : a.Severity == AlertSeverities.High ? 3 : a.Severity == AlertSeverities.Medium ? 2 : 1)
+                    .ThenByDescending(a => a.LastOccurredAt),
+                _ => alerts.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Number),
+            };
+        }
+        // The count and the page side by side on their own contexts (one after another on the request's context without lanes).
+        var reads = ReadLanes.Start(_lanes, _db, ct);
+        var totalT = reads.Run(x => Filter(MonitoringQueries.AlertsInScope(x, caller), q).CountAsync(ct));
+        var rowsT = reads.Run(x => Sorted(x).Skip((page - 1) * size).Take(size).ToListAsync(ct));
+        await Task.WhenAll(totalT, rowsT);
+        return new PagedResult<MonitoringAlertDto>(await MonitoringQueries.AlertDtosAsync(_db, caller, rowsT.Result, ct, _lanes), page, size, totalT.Result);
     }
 
     internal static IQueryable<MonitoringAlert> Filter(IQueryable<MonitoringAlert> alerts, MonitoringAlertQuery q)

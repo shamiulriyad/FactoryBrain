@@ -9,7 +9,7 @@ export const FAQS: Faq[] = [
   {
     category: "Product",
     q: "What is BunonBrain?",
-    a: "BunonBrain is an operations and documentation system for ready-made garment factories in Bangladesh. It brings production planning, line and machine monitoring, quality inspection, merchandising, 71 factory documents (from daily reports to LCs, supplier bills and licenses), the factory email inbox, approvals, workforce records and the factory medical centre into one application, with access controlled by role, factory and production line.",
+    a: "BunonBrain is the brain of a garment factory: one connected system that sees the floor through cameras, machine sensors and card readers, remembers every document, thinks with eight AI agents and tells the right person what to do, while people approve every decision that matters. It brings production planning, line and machine monitoring, quality inspection, merchandising, 71 factory documents (from daily reports to LCs, supplier bills and licenses), the factory email inbox, approvals, workforce records and the factory medical centre into one application, with access controlled by role, factory and production line.",
   },
   {
     category: "Product",

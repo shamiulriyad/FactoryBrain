@@ -20,8 +20,8 @@ export function SiteFooter() {
             <Logo height={36} tone="onDark" label="BunonBrain" />
             <p className="mt-4 font-plexmono text-[0.72rem] uppercase tracking-[0.14em] text-brand-marigold-on-dark">{SITE.tagline}</p>
             <p className="mt-4 text-[0.95rem] leading-relaxed text-white/70">
-              The operations layer for Bangladesh&apos;s ready-made garment factories: production, quality, merchandising and
-              workforce in one role-based system.
+              The brain of a garment factory: it sees the floor, remembers every document, thinks with AI agents and tells the
+              right person what to do, while people make the decisions.
             </p>
             <Link
               href="/demo"
@@ -31,7 +31,7 @@ export function SiteFooter() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 lg:grid-cols-6">
             {FOOTER.map((g) => (
               <nav key={g.title} aria-label={g.title}>
                 <h3 className="font-plexmono text-[0.7rem] uppercase tracking-[0.14em] text-white/50">{g.title}</h3>

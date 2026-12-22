@@ -22,7 +22,37 @@ export interface NavMenu {
 }
 
 export const NAV: NavMenu[] = [
-  { label: "Home", href: "/" },
+  {
+    label: "Platform",
+    groups: [
+      {
+        title: "Understand it",
+        links: [
+          { label: "The Factory Brain", href: "/platform", description: "Five layers, eighteen connected parts, one core." },
+          { label: "How it works", href: "/how-it-works", description: "From the first login to the whole factory." },
+          { label: "Impact", href: "/impact", description: "What changes in each department, and how we measure it." },
+          { label: "Why BunonBrain", href: "/why-bunonbrain", description: "Why it is not another ERP." },
+        ],
+      },
+      {
+        title: "Modules",
+        links: [
+          ...["ai-agents", "excel-ai", "ask-and-knowledge", "quality-inspection", "production-planning", "document-automation", "medical-centre"]
+            .map((slug) => MODULES.find((m) => m.slug === slug))
+            .filter((m): m is (typeof MODULES)[number] => Boolean(m))
+            .map((m) => ({ label: m.name, href: `/product/${m.slug}` })),
+          { label: `All ${MODULES.length} modules`, href: "/product" },
+        ],
+      },
+    ],
+    feature: {
+      eyebrow: "Live, no password",
+      title: "Explore Judge Demo",
+      body: "Open a full sample factory with its workers, orders, lines and documents.",
+      href: "/explore-demo",
+      cta: "Open the demo",
+    },
+  },
   {
     label: "Solutions",
     groups: [
@@ -35,7 +65,7 @@ export const NAV: NavMenu[] = [
         links: [
           { label: "All solutions", href: "/solutions", description: "How BunonBrain supports each part of the plant." },
           { label: "Industries we serve", href: "/industries", description: "Knit, woven, denim, sweater and export houses." },
-          { label: "Why BunonBrain", href: "/why-bunonbrain", description: "What makes the approach different." },
+          { label: "All features", href: "/product/features", description: "Everything BunonBrain does today." },
         ],
       },
     ],
@@ -47,33 +77,7 @@ export const NAV: NavMenu[] = [
       cta: "Book a consultation",
     },
   },
-  {
-    label: "Product",
-    groups: [
-      {
-        title: "Platform",
-        links: [
-          { label: "Product overview", href: "/product", description: "The modules and how they fit together." },
-          { label: "Features & capabilities", href: "/product/features", description: "Everything BunonBrain does today." },
-          { label: "How it works", href: "/how-it-works", description: "From first data to daily decisions." },
-        ],
-      },
-      {
-        title: "Modules",
-        links: MODULES.filter((m) => m.status !== "planned")
-          .slice(0, 10)
-          .map((m) => ({ label: m.name, href: `/product/${m.slug}` })),
-      },
-    ],
-    feature: {
-      eyebrow: "See it running",
-      title: "Request a demo",
-      body: "A guided walkthrough of BunonBrain on a simulated garment plant.",
-      href: "/demo",
-      cta: "Request a demo",
-    },
-  },
-  { label: "Industries", href: "/industries" },
+  { label: "Impact", href: "/impact" },
   {
     label: "Resources",
     groups: [
@@ -110,6 +114,7 @@ export const NAV: NavMenu[] = [
           { label: "Our story", href: "/about/story" },
           { label: "Company overview", href: "/company" },
           { label: "Our values", href: "/company/values" },
+          { label: "Contact us", href: "/contact" },
         ],
       },
       {
@@ -126,10 +131,20 @@ export const NAV: NavMenu[] = [
       },
     ],
   },
-  { label: "Contact", href: "/contact" },
 ];
 
 export const FOOTER: NavGroup[] = [
+  {
+    title: "Platform",
+    links: [
+      { label: "The Factory Brain", href: "/platform" },
+      { label: "How it works", href: "/how-it-works" },
+      { label: "Impact", href: "/impact" },
+      { label: "Why BunonBrain", href: "/why-bunonbrain" },
+      { label: "All modules", href: "/product" },
+      { label: "Explore Judge Demo", href: "/explore-demo" },
+    ],
+  },
   {
     title: "Company",
     links: [

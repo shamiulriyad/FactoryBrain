@@ -1,4 +1,4 @@
-import { Eye, FileCheck2, HeartPulse, Layers, MapPin, ShieldCheck, Workflow } from "lucide-react";
+import { BrainCircuit, Eye, FileCheck2, HeartPulse, Layers, MapPin, ShieldCheck, Workflow } from "lucide-react";
 import { ButtonLink, Container, CtaBand, PageHero, Section, SectionHeader } from "@/components/site/ui";
 import { pageMeta } from "@/lib/site/seo";
 import { PLATFORM } from "@/content/site/facts";
@@ -10,6 +10,7 @@ export const metadata = pageMeta({
 });
 
 const REASONS = [
+  { icon: BrainCircuit, title: "Connected, not stacked", body: "Cameras, machines, attendance, documents and orders feed one core, so a signal on the floor becomes an alert, a proposal and a decision in minutes, not a line in tomorrow's report." },
   { icon: Workflow, title: "People decide; software proposes", body: "Agents and vision models produce recommendations. Anything that changes a plan or an assignment needs an authorised approval, and rejection needs a reason." },
   { icon: ShieldCheck, title: "Access enforced on the server", body: `${PLATFORM.roles} roles, factory scope and line scope are checked by the API on every request, and each factory's data is kept apart. Hiding a button is never the only control.` },
   { icon: HeartPulse, title: "Health is private by default", body: "Clinical records open only to the medical team, administrators included, and every opening is logged. Management sees anonymised counts, never a worker's diagnosis." },
@@ -21,6 +22,8 @@ const REASONS = [
 
 const COMPARE = [
   ["Plans and actuals", "Separate spreadsheets, compared later", "One plan of record, compared as output is recorded"],
+  ["Questions", "Ask a senior, or dig through folders", "Ask in Bangla or English; answered from your documents, with sources"],
+  ["Spreadsheets", "Compared by hand for hours", "The Excel AI analyst reconciles them, with every number checked"],
   ["Line status", "Found on floor walks", "Shared line board and real-time alerts"],
   ["Quality data", "Paper tallies, weekly summaries", "Photo records, reviewed findings, calculated DHU"],
   ["Order details", "Attachments in email", "Versioned documents with confirmed, sourced values"],
@@ -39,12 +42,17 @@ export default function WhyPage() {
       <PageHero
         crumbs={[{ label: "Why BunonBrain" }]}
         eyebrow="Why BunonBrain"
-        title="Software a production floor can trust."
-        lead="Garment factories don't need another dashboard. They need one reliable record of how the plant runs, and tools that support the people accountable for it."
+        title="Not another ERP. A factory that notices."
+        lead="An ERP records what happened, for someone to read tomorrow. BunonBrain notices what is happening, works out what it means and brings it to the person who can act, with a record of every decision."
         actions={
-          <ButtonLink href="/demo" size="lg" arrow>
-            Request a demo
-          </ButtonLink>
+          <>
+            <ButtonLink href="/demo" size="lg" arrow>
+              Request a demo
+            </ButtonLink>
+            <ButtonLink href="/platform" size="lg" variant="secondary">
+              See the Factory Brain
+            </ButtonLink>
+          </>
         }
       />
       <Section>

@@ -13,7 +13,7 @@ export const SITE = {
   tagline: TAGLINE,
   category: "Factory Brain for Bangladesh RMG",
   description:
-    "BunonBrain is the operations layer for Bangladesh's ready-made garment factories: production planning, line monitoring, quality inspection, merchandising, approvals and workforce records in one role-based system.",
+    "BunonBrain is the brain of a garment factory: it sees the floor through cameras, sensors and card readers, remembers every document, thinks with eight AI agents and tells the right person what to do, while people make every decision that matters.",
   /** Public origin, used for canonical URLs, Open Graph and the sitemap. */
   url: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
 

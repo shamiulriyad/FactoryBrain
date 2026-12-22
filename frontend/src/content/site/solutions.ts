@@ -168,7 +168,7 @@ export const SOLUTIONS: Solution[] = [
       { title: "Cited answers", body: "Ask in plain language; see the passages behind each answer." },
       { title: "Accountable recommendations", body: "Agent proposals wait for an authorised decision and are audited." },
     ],
-    modules: ["reports-analytics", "ask-and-knowledge", "ai-agents"],
+    modules: ["reports-analytics", "ask-and-knowledge", "ai-agents", "excel-ai"],
     forRoles: ["Factory Manager", "Group management", "Compliance"],
   },
 ];

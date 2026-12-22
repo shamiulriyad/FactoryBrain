@@ -9,7 +9,7 @@ import { SITE } from "@/lib/site/config";
 /** Public pages only; the signed-in app, auth and API routes are excluded. */
 const STATIC = [
   "/", "/about", "/about/mission", "/about/story", "/solutions", "/product", "/product/features", "/how-it-works",
-  "/industries", "/why-bunonbrain", "/contact", "/demo", "/consultation",
+  "/industries", "/why-bunonbrain", "/platform", "/impact", "/contact", "/demo", "/consultation",
   "/company", "/company/values", "/company/culture", "/company/leadership", "/careers", "/news", "/press", "/partners", "/brand",
   "/resources", "/blog", "/insights", "/guides", "/case-studies", "/faq", "/docs", "/help",
   "/support", "/support/report-a-problem", "/support/feature-request", "/feedback", "/status", "/legal",

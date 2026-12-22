@@ -35,7 +35,7 @@ export interface ProductModule {
 
 export type IconName =
   | "factory" | "gauge" | "scan" | "file" | "check" | "message" | "bot" | "chart" | "shield" | "users" | "clock" | "plug" | "layers" | "brain" | "bell"
-  | "camera" | "cpu" | "mail" | "bank" | "badge" | "receipt" | "wrench" | "heart";
+  | "camera" | "cpu" | "mail" | "bank" | "badge" | "receipt" | "wrench" | "heart" | "sheet";
 
 export const MODULES: ProductModule[] = [
   {
@@ -105,16 +105,16 @@ export const MODULES: ProductModule[] = [
   {
     slug: "quality-inspection",
     name: "Quality Inspection",
-    short: "Photo-based defect detection with inspector review and DHU.",
+    short: "A live QC camera that names the garment and boxes defects, with inspector review and DHU.",
     icon: "scan",
     status: "available",
     group: "Production",
     summary:
-      "Inspectors upload garment photos, a configurable vision model marks likely defects, and the inspector confirms or corrects every finding. Defect rates and DHU are calculated only from reviewed records.",
+      "A live QC camera (or an uploaded photo) shows the garment to a vision model, which names the garment and boxes likely defects with their severity. Major defects alert the QC officer and the line supervisor at once, the inspector confirms or corrects every finding, and defect rates and DHU are calculated only from reviewed records.",
     problem:
       "Defect data is usually collected on paper and summarised weekly. It is hard to trace a defect back to a line and an hour, and impossible to check what an automated system claimed.",
     how: [
-      { title: "Capture", body: "An inspector uploads a photo of the garment with its line and style." },
+      { title: "Capture", body: "The live QC camera captures each new garment on its own, or an inspector uploads a photo with its line and style." },
       { title: "Analyse", body: "If a vision provider is configured, the image is analysed and likely defects are drawn as boxes. If not, the inspection is stored and marked for manual review; nothing is predicted." },
       { title: "Review", body: "The inspector accepts, rejects or corrects each finding and adds any that were missed." },
       { title: "Measure", body: "Defect rates and DHU are calculated from reviewed inspections only." },
@@ -129,6 +129,7 @@ export const MODULES: ProductModule[] = [
       { title: "Human review of every finding", body: "AI output is a suggestion until an inspector reviews it." },
       { title: "Defect taxonomy", body: "Administrators maintain the factory's own defect categories." },
       { title: "History and metrics", body: "Inspection history, defect rates and DHU from reviewed records." },
+      { title: "Live QC camera", body: "A browser webcam at the QC table: the garment is named, defects are boxed, and a major defect rings the bell for the QC officer and the line's supervisor." },
     ],
     screenshot: { src: "/site/screens/qc.jpg", alt: "Quality inspection screen in BunonBrain, demo data" },
     related: ["production-planning", "reports-analytics", "ai-agents"],
@@ -202,11 +203,11 @@ export const MODULES: ProductModule[] = [
     status: "available",
     group: "Intelligence",
     summary:
-      "Ask questions in plain language and get answers drawn from the factory's manuals, procedures and policies, with the source passages cited so every answer can be checked.",
+      "Ask questions in Bangla or English and get answers drawn from your company's own manuals, procedures and policies, plus a shared library, with the source passages cited so every answer can be checked. Tables, charts, diagrams and scanned pages in PDFs are read too.",
     problem:
       "Procedures and buyer requirements are spread across documents few people read. Supervisors ask the same questions repeatedly, and answers depend on who is asked.",
     how: [
-      { title: "Ingest", body: "Administrators add documents to the knowledge base. They are split into passages and indexed." },
+      { title: "Ingest", body: "A Document Controller or administrator adds the company's documents. They are split into passages, with tables, charts and scanned pages read, and indexed in that company's own store." },
       { title: "Retrieve", body: "Each question is matched against the index with hybrid search: vector similarity and keyword (BM25) ranking." },
       { title: "Answer with sources", body: "A language model writes the answer from the retrieved passages and cites them. With no model configured, the system runs in a clearly labelled demo mode." },
     ],
@@ -220,22 +221,24 @@ export const MODULES: ProductModule[] = [
       { title: "Cited answers", body: "Every answer lists the passages it used." },
       { title: "Choice of provider", body: "OpenAI, Anthropic or Google Gemini, configured by an administrator; API keys are stored encrypted." },
       { title: "Controlled reindexing", body: "Changing embedding settings shows a plan and cost first and runs only after confirmation." },
+      { title: "One store per company", body: "Each company's documents are searched only for its own people, next to a shared library. Monthly usage limits keep costs predictable." },
+      { title: "Tables, charts and scans", body: "PDF tables keep their rows and columns, charts and diagrams are described, and scanned pages are read, so answers can cite them." },
     ],
     related: ["ai-agents", "reports-analytics"],
   },
   {
     slug: "ai-agents",
     name: "Agents & Insights",
-    short: "Focused AI agents that propose actions for approval.",
+    short: "Eight AI agents that read the factory and propose actions for approval.",
     icon: "bot",
     status: "available",
     group: "Intelligence",
     summary:
-      "Specialised agents analyse line efficiency and machine uptime, and an orchestrator combines their findings. Their output becomes insights and, where action is needed, approval requests; agents never act on their own.",
+      "Eight agents each watch one part of the factory: line efficiency, maintenance and uptime, production planning, quality, store and inventory, workforce and attendance, Excel analytics and allocation, and a manager orchestrator that ranks what matters. Their output becomes insights and, where action is needed, approval requests; agents never act on their own. Each company's agents run on that company's data only.",
     problem:
       "Dashboards show numbers but rarely say what to do next. Automated systems that act without oversight are not acceptable on a production floor.",
     how: [
-      { title: "Analyse", body: "The Line Efficiency Agent and the Maintenance & Uptime Agent read line and machine data." },
+      { title: "Analyse", body: "Each agent reads its own part of the factory: lines, machines, plans, inspections, stock or attendance." },
       { title: "Combine", body: "The Manager Orchestrator Agent ranks findings by what they put at risk." },
       { title: "Propose", body: "Recommended actions go to the approval queue with a risk tier." },
     ],
@@ -246,9 +249,41 @@ export const MODULES: ProductModule[] = [
     capabilities: [
       { title: "Line efficiency analysis", body: "Finds lines falling behind target and likely causes." },
       { title: "Maintenance and uptime", body: "Flags machines at risk from their readings." },
+      { title: "Planning, quality, store and workforce", body: "Orders at risk, repeating defects, stock below re-order level and attendance patterns, each with a recommended action." },
       { title: "Human in the loop", body: "Every proposed action passes through approvals." },
     ],
     related: ["approvals-workflow", "line-monitoring", "ask-and-knowledge"],
+  },
+  {
+    slug: "excel-ai",
+    name: "Excel AI Analyst",
+    short: "Chat with factory data and spreadsheets; every number checked.",
+    icon: "sheet",
+    status: "available",
+    group: "Intelligence",
+    summary:
+      "Ask questions about the factory's own data or an uploaded Excel or CSV file, in Bangla or English. The language model never does the arithmetic: verified tools for allocation, reconciliation and delay risk calculate, every figure is checked before it is shown, and a proposed plan change goes to Approvals instead of being applied.",
+    problem:
+      "Planning and commercial teams live in spreadsheets: allocation sheets, supplier statements, goods-received exports. Comparing them by hand takes hours, and a chatbot that guesses numbers is worse than none.",
+    how: [
+      { title: "Attach", body: "Upload a spreadsheet and confirm how its columns map, or ask about the factory's own records directly." },
+      { title: "Ask", body: "The question goes to a set of verified tools; each answer comes as a checked table with a chart and its sources." },
+      { title: "Try a scenario", body: "See before and after for a what-if, such as two hours of overtime on a line, without saving anything." },
+      { title: "Propose", body: "A change to the plan becomes an approval request. Nothing reaches Planning until someone else approves it." },
+    ],
+    beneficiaries: [
+      { role: "IE / Planning", benefit: "Allocation and delay-risk answers in minutes, with the working shown." },
+      { role: "Procurement", benefit: "Supplier sheets reconciled against POs and goods received, differences listed." },
+      { role: "Management", benefit: "Answers they can export, and proposals they can approve or reject." },
+    ],
+    capabilities: [
+      { title: "Verified calculations", body: "Allocation, reconciliation and delay risk calculated by tools and checked before display." },
+      { title: "Sources and trace", body: "Every answer lists the files and records it used and the steps it took." },
+      { title: "Scope enforced", body: "A supervisor's question about another line is refused by the server, and another company's files are never visible." },
+      { title: "Approval, not auto-apply", body: "Proposals need a second person; approving your own is refused, and every step is audited." },
+      { title: "Export", body: "Tables and results export to Excel." },
+    ],
+    related: ["ai-agents", "production-planning", "approvals-workflow"],
   },
   {
     slug: "reports-analytics",

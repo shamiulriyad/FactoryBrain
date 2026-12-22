@@ -13,6 +13,7 @@ import {
   Clock,
   Cpu,
   Factory,
+  FileSpreadsheet,
   FileText,
   Gauge,
   HeartPulse,
@@ -184,6 +185,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   receipt: Receipt,
   wrench: Wrench,
   heart: HeartPulse,
+  sheet: FileSpreadsheet,
 };
 
 export function IconTile({ name, className, tone = "light" }: { name: IconName; className?: string; tone?: "light" | "dark" | "warm" }) {

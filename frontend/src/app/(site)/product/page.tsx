@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { ButtonLink, Card, Container, CtaBand, IconTile, PageHero, Section, SectionHeader, StatusBadge } from "@/components/site/ui";
-import { PlatformDiagram, ScreenFrame } from "@/components/site/visuals";
+import { ScreenFrame } from "@/components/site/visuals";
+import { BrainNetwork, LayerLegend } from "@/components/site/BrainNetwork";
 import { MODULES, type ProductModule } from "@/content/site/modules";
 import { pageMeta } from "@/lib/site/seo";
 
@@ -35,9 +36,23 @@ export default function ProductPage() {
 
       <Section label="arch-title">
         <Container wide>
-          <SectionHeader id="arch-title" eyebrow="Platform" title="How the pieces fit" lead="Factory data comes in on the left, the modules work on it under one access model, and each role sees what it is responsible for." />
-          <div className="mt-12 rounded-3xl border border-brand-border bg-brand-offwhite p-4 sm:p-8">
-            <PlatformDiagram />
+          <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+            <div>
+              <SectionHeader
+                id="arch-title"
+                eyebrow="Platform"
+                title="Modules wired into one brain"
+                lead="Every module feeds the same core: senses take the factory in, memory keeps what it knows, thinking proposes, actions reach the right people and a guard checks every request."
+              />
+              <ButtonLink href="/platform" variant="link" arrow className="mt-6">
+                Explore the Factory Brain
+              </ButtonLink>
+            </div>
+            <div className="site-on-dark relative overflow-hidden rounded-3xl p-4 sm:p-6">
+              <div aria-hidden className="site-hero-grid pointer-events-none absolute inset-0 opacity-60" />
+              <BrainNetwork className="relative" />
+              <LayerLegend className="relative mt-1 justify-center" />
+            </div>
           </div>
         </Container>
       </Section>

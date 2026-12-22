@@ -1114,11 +1114,13 @@
   .v2-outline-text { fill: none; stroke: rgb(255 255 255 / 0.16); stroke-width: 1; }
   /* The intro: shown once per session, gone on its own even without JS. */
   html.v2-seen .v2-intro { display: none; }
+  /* How-it-works progress bar: full and still when motion is reduced. */
+  .v2-progress { width: 100%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .v2-reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1), transform 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
-  .v2-reveal[data-shown="true"] { opacity: 1; transform: none; }
+  .v2-reveal { opacity: 0; transform: translateY(18px); filter: blur(8px); transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1), transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), filter 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+  .v2-reveal[data-shown="true"] { opacity: 1; transform: none; filter: none; }
   .v2-intro { animation: v2-intro-out 0.6s ease 1.5s forwards; }
   @keyframes v2-intro-out { to { opacity: 0; visibility: hidden; } }
   .v2-scan { animation: v2-scan 2.8s ease-in-out infinite; }
@@ -1127,6 +1129,25 @@
   @keyframes v2-flow { to { stroke-dashoffset: -64; } }
   .v2-blink { animation: v2-blink 1.6s steps(2) infinite; }
   @keyframes v2-progress { from { width: 0; } to { width: 100%; } }
+  .v2-progress { width: 0; animation: v2-progress 6s linear forwards; }
+
+  /* How it works: each step's figure wipes in, then its rows blur in one by one. */
+  .v2-wipe-up { animation: v2-wipe-up 0.8s cubic-bezier(0.65, 0, 0.35, 1) both; }
+  @keyframes v2-wipe-up { from { clip-path: inset(92% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+  .v2-wipe-down { animation: v2-wipe-down 0.7s cubic-bezier(0.65, 0, 0.35, 1) 0.1s both; }
+  @keyframes v2-wipe-down { from { clip-path: inset(0 0 94% 0); } to { clip-path: inset(0 0 0 0); } }
+  .v2-card-in { animation: v2-card-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  @keyframes v2-card-in { from { opacity: 0; transform: translate(14px, -10px); } to { opacity: 1; transform: none; } }
+  .v2-row-in { animation: v2-row-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  @keyframes v2-row-in { from { opacity: 0; transform: translateY(6px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+  .v2-draw { animation: v2-draw 1s ease-out 0.3s both; }
+  @keyframes v2-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+  .v2-sweep { animation: v2-sweep 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+  @keyframes v2-sweep { 0% { transform: translateX(20px); opacity: 0; } 10%, 90% { opacity: 1; } 100% { transform: translateX(460px); opacity: 0; } }
+  .v2-travel { animation: v2-travel 6s linear infinite; }
+  @keyframes v2-travel { 0% { transform: translateX(0); opacity: 0; } 8% { opacity: 1; } 88% { opacity: 1; } 100% { transform: translateX(var(--to)); opacity: 0; } }
+  .v2-pulse { animation: v2-pulse 1.2s ease-in-out infinite; }
+  @keyframes v2-pulse { 50% { opacity: 0.35; } }
   @keyframes v2-blink { 50% { opacity: 0.25; } }
 }
 @media (prefers-reduced-motion: reduce) {

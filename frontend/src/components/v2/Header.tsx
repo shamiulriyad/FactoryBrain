@@ -32,7 +32,10 @@ const isActive = (m: NavMenu, path: string) =>
   m.href ? path.startsWith(m.href) : (m.groups ?? []).some((g) => g.links.some((l) => l.href !== "/" && path.startsWith(l.href)));
 
 export function Header() {
-  const path = usePathname() ?? "/";
+  // When Vercel renders the homepage on the server (ISR), the path can come
+  // back as "/index" while the browser sees "/". Treat both as home so the
+  // server HTML and the browser render agree.
+  const path = (usePathname() ?? "/").replace(/\/index$/, "") || "/";
   const home = path === "/";
   const [open, setOpen] = useState<string | null>(null);
   const [mobile, setMobile] = useState(false);

@@ -325,7 +325,7 @@ export default function AboutPage() {
           />
           <div className="grid gap-4 sm:grid-cols-2">
             {ROLE_GROUPS.map((g) => (
-              <div key={g.group} className="rounded-2xl border border-brand-emerald/15 bg-white/90 p-5">
+              <div key={g.group} className="rounded-2xl border border-brand-emerald/15 bg-white/[0.03] p-5">
                 <p className="font-plexmono text-[0.7rem] uppercase tracking-[0.14em] text-brand-emerald-ink">{g.group}</p>
                 <ul className="mt-3 flex flex-wrap gap-2">
                   {g.roles.map((r) => (
@@ -375,7 +375,7 @@ export default function AboutPage() {
           <SectionHeader id="values-title" eyebrow="Our core values" title="What we hold ourselves to" />
           <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {VALUES.map((v, i) => (
-              <div key={v.title} className="relative overflow-hidden rounded-2xl border border-brand-marigold/20 bg-white/90 p-7">
+              <div key={v.title} className="relative overflow-hidden rounded-2xl border border-brand-marigold/20 bg-white/[0.03] p-7">
                 <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-marigold to-brand-emerald/60" />
                 <span className="font-heading text-[1.4rem] font-semibold leading-none text-brand-marigold-ink">{String(i + 1).padStart(2, "0")}</span>
                 <h3 className="mt-4 font-heading text-[1.2rem] font-semibold text-brand-text">{v.title}</h3>

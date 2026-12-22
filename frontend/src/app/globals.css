@@ -1151,3 +1151,77 @@
   .v2-intro { display: none; }
 }
 
+
+/* ── Inner public pages in the dark/lime design ────────────────────────────
+   The (site) layout puts .site-v2 on <main>. Inner pages are built from
+   brand-* tokens, so remapping those tokens here turns every inner page dark
+   with a lime accent, without touching the signed-in app. The homepage and
+   /brand are .v2-root pages and use their own --v2-* tokens, not brand-*. */
+.site-v2 {
+  --brand-white: 20 20 20;            /* cards, inputs */
+  --brand-offwhite: 17 17 17;         /* alternate sections */
+  --brand-border: 40 40 40;
+  --brand-text: 244 244 242;          /* headings */
+  --brand-body: 186 186 182;          /* body copy */
+  --brand-muted: 140 140 136;
+  --brand-navy: 26 26 26;
+  --brand-navy-deep: 17 17 17;
+  --brand-emerald: 207 220 90;        /* lime */
+  --brand-emerald-light: 38 41 20;    /* dark olive fill */
+  --brand-emerald-ink: 207 220 90;
+  --brand-emerald-ink-hover: 225 234 140;
+  --brand-emerald-on-dark: 207 220 90;
+  --brand-marigold: 207 220 90;
+  --brand-marigold-light: 38 41 20;
+  --brand-marigold-ink: 207 220 90;
+  --brand-marigold-on-dark: 207 220 90;
+  --brand-success: 103 195 137;
+  --brand-success-ink: 103 195 137;
+  --brand-warning-ink: 240 180 70;
+  --brand-error: 231 103 103;
+  --brand-info: 124 163 243;
+  --brand-body-on-dark: 186 186 182;
+  --brand-muted-on-dark: 140 140 136;
+  --font-heading: var(--font-v2);
+  background: #0C0C0C;
+  color: rgb(var(--brand-body));
+  font-family: var(--font-v2), system-ui, sans-serif;
+  font-feature-settings: normal;
+  color-scheme: dark;
+}
+.site-v2 :focus-visible { outline: 2px solid #CFDC5A; outline-offset: 3px; }
+.site-v2 ::selection { background: #CFDC5A; color: #0C0C0C; }
+.site-v2 .font-plex { font-family: var(--font-v2), system-ui, sans-serif; }
+.site-v2 .font-heading { font-family: var(--font-v2), system-ui, sans-serif; letter-spacing: -0.02em; }
+.site-v2 :is(h1, h2).font-heading { font-weight: 300; letter-spacing: -0.03em; }
+.site-v2 :is(h3, h4, p, span, a, button, div).font-heading { font-weight: 400; }
+
+/* Square corners, as on the homepage; round dots and pills stay round. */
+.site-v2 :is(.rounded, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl, .rounded-t-2xl, .rounded-b-2xl) { border-radius: 0; }
+/* Soft shadows were for white paper; on ink they only muddy the edges. */
+.site-v2 :is(.shadow-sm, .shadow, .shadow-md, .shadow-lg, .shadow-xl) { box-shadow: none; }
+
+/* Plain white surfaces become ink cards (the homepage keeps its paper cards). */
+.site-v2 .bg-white { background-color: rgb(var(--brand-white)); }
+.site-v2 .v2-root .bg-white { background-color: #fff; }
+
+.site-v2 .site-hero { background: #0C0C0C; }
+.site-v2 .site-grid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+}
+.site-v2 .site-on-dark { background: #111; }
+.site-v2 .site-cta { background: #141414; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+.site-v2 .site-warm { background: #111; }
+.site-v2 .site-weave { display: none; }
+.site-v2 .site-thread { display: none; }
+.site-v2 .site-hero-dark { background: #0C0C0C; }
+.site-v2 .site-hero-accent { background: none; color: #CFDC5A; -webkit-background-clip: border-box; background-clip: border-box; }
+.site-v2 .site-eyebrow { font-family: var(--font-plex-mono), ui-monospace, monospace; letter-spacing: 0.08em; }
+.site-v2 .site-eyebrow::before { width: 6px; height: 6px; border-radius: 0; background: #CFDC5A; }
+.site-v2 .site-prose h2, .site-v2 .site-prose h3 { font-family: var(--font-v2), sans-serif; font-weight: 400; }
+.site-v2 .site-prose a { color: #CFDC5A; }
+.site-v2 .site-tbc { background: rgb(240 180 70 / 0.12); }
+/* Selected chips and tabs (navy fill on the light site) become lime. */
+.site-v2 .border-brand-navy.bg-brand-navy { background-color: #CFDC5A; border-color: #CFDC5A; color: #0C0C0C; }

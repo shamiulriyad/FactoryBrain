@@ -232,7 +232,7 @@ export function InquiryForm({
         <button
           type="submit"
           disabled={status.kind === "sending"}
-          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-lg bg-brand-emerald-ink px-6 font-medium text-white hover:bg-[rgb(var(--brand-emerald-ink-hover))] disabled:opacity-70"
+          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 bg-[#CFDC5A] px-6 font-medium text-[#0C0C0C] hover:bg-white disabled:opacity-70"
         >
           {status.kind === "sending" && <Loader2 size={16} className="animate-spin" aria-hidden />}
           {status.kind === "sending" ? "Sending…" : submitLabel}

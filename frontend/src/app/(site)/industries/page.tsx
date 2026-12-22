@@ -74,7 +74,7 @@ export default function IndustriesPage() {
                 <ul className="mt-3 space-y-1.5">
                   {s.modules.map((m) => (
                     <li key={m}>
-                      <Link href={`/product/${m}`} className="text-[0.95rem] font-medium text-brand-navy underline-offset-4 hover:text-brand-emerald-ink hover:underline">
+                      <Link href={`/product/${m}`} className="text-[0.95rem] font-medium text-brand-text underline-offset-4 hover:text-brand-emerald-ink hover:underline">
                         {moduleBySlug(m)?.name}
                       </Link>
                     </li>

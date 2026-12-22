@@ -19,16 +19,17 @@ export function ScreenFrame({
 }) {
   return (
     <figure className={cn("relative", className)}>
-      <div className="overflow-hidden rounded-xl border border-brand-navy/10 bg-white shadow-[0_30px_80px_-30px_rgba(16,38,61,0.45),0_0_0_1px_rgba(16,38,61,0.03)]">
-        <div aria-hidden className="flex h-8 items-center gap-1.5 border-b border-brand-border bg-brand-offwhite px-3">
-          <span className="size-2.5 rounded-full bg-brand-navy/15" />
-          <span className="size-2.5 rounded-full bg-brand-navy/15" />
-          <span className="size-2.5 rounded-full bg-brand-navy/15" />
-          <span className="ml-3 h-4 w-48 max-w-[40%] rounded bg-brand-navy/[0.06]" />
+      <div className="group overflow-hidden border border-white/10 bg-[#141414]">
+        <div aria-hidden className="flex h-8 items-center gap-1.5 border-b border-white/10 px-3">
+          <span className="size-1.5 bg-[#CFDC5A]" />
+          <span className="size-1.5 bg-white/20" />
+          <span className="size-1.5 bg-white/20" />
+          <span className="ml-3 h-3 w-48 max-w-[40%] bg-white/[0.05]" />
         </div>
-        <Image src={src} alt={alt} width={1440} height={800} priority={priority} sizes="(min-width: 1024px) 720px, 100vw" className="h-auto w-full" />
+        {/* Greyed like the homepage footage; full colour on hover. */}
+        <Image src={src} alt={alt} width={1440} height={800} priority={priority} sizes="(min-width: 1024px) 720px, 100vw" className="h-auto w-full grayscale brightness-[0.8] contrast-[1.08] transition-[filter] duration-500 group-hover:filter-none" />
       </div>
-      {caption && <figcaption className="mt-3 text-center font-plexmono text-[0.72rem] text-brand-muted">{caption}</figcaption>}
+      {caption && <figcaption className="mt-3 text-center font-plexmono text-[0.62rem] uppercase tracking-[0.08em] text-white/45">{caption}</figcaption>}
     </figure>
   );
 }
@@ -52,40 +53,40 @@ export function PlatformDiagram({ className }: { className?: string }) {
         </desc>
         <defs>
           <linearGradient id="pd-core" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#16324F" />
-            <stop offset="1" stopColor="#10263D" />
+            <stop offset="0" stopColor="#1C1C1C" />
+            <stop offset="1" stopColor="#111111" />
           </linearGradient>
         </defs>
         {/* flows */}
         {sources.map((_, i) => (
-          <path key={`s${i}`} d={`M232 ${rowY(i, 5)} C 300 ${rowY(i, 5)}, 300 200, 352 200`} fill="none" stroke="#059669" strokeOpacity="0.35" strokeWidth="1.6" />
+          <path key={`s${i}`} d={`M232 ${rowY(i, 5)} C 300 ${rowY(i, 5)}, 300 200, 352 200`} fill="none" stroke="#CFDC5A" strokeOpacity="0.4" strokeWidth="1.6" />
         ))}
         {people.map((_, i) => (
-          <path key={`p${i}`} d={`M608 200 C 660 200, 660 ${rowY(i, 6)}, 728 ${rowY(i, 6)}`} fill="none" stroke="#16324F" strokeOpacity="0.22" strokeWidth="1.6" />
+          <path key={`p${i}`} d={`M608 200 C 660 200, 660 ${rowY(i, 6)}, 728 ${rowY(i, 6)}`} fill="none" stroke="#FFFFFF" strokeOpacity="0.18" strokeWidth="1.6" />
         ))}
         {/* sources */}
         {sources.map((s, i) => (
           <g key={s} transform={`translate(0 ${rowY(i, 5) - 18})`}>
-            <rect width="232" height="36" rx="10" fill="#FFFFFF" stroke="#E2E8F0" />
-            <circle cx="18" cy="18" r="4" fill="#059669" />
-            <text x="32" y="23" fontSize="13" fill="#334155" fontFamily="var(--font-plex), sans-serif">{s}</text>
+            <rect width="232" height="36" fill="#141414" stroke="#FFFFFF" strokeOpacity="0.14" />
+            <rect x="15" y="15" width="6" height="6" fill="#CFDC5A" />
+            <text x="32" y="23" fontSize="13" fill="#D6D6D2" fontFamily="var(--font-v2), sans-serif">{s}</text>
           </g>
         ))}
         {/* core */}
-        <rect x="352" y="40" width="256" height="320" rx="20" fill="url(#pd-core)" />
-        <text x="480" y="74" textAnchor="middle" fontSize="15" fontWeight="600" fill="#FFFFFF" fontFamily="var(--font-heading), sans-serif">BunonBrain platform</text>
+        <rect x="352" y="40" width="256" height="320" fill="url(#pd-core)" stroke="#CFDC5A" strokeOpacity="0.5" />
+        <text x="480" y="74" textAnchor="middle" fontSize="15" fontWeight="400" fill="#FFFFFF" fontFamily="var(--font-v2), sans-serif">BunonBrain platform</text>
         {modules.map((m, i) => (
           <g key={m} transform={`translate(372 ${92 + i * 36})`}>
-            <rect width="216" height="28" rx="7" fill="#FFFFFF" fillOpacity="0.08" stroke="#FFFFFF" strokeOpacity="0.12" />
-            <text x="12" y="19" fontSize="12.5" fill="#FFFFFF" fillOpacity="0.92" fontFamily="var(--font-plex), sans-serif">{m}</text>
+            <rect width="216" height="28" fill="#FFFFFF" fillOpacity="0.06" stroke="#FFFFFF" strokeOpacity="0.12" />
+            <text x="12" y="19" fontSize="12.5" fill="#FFFFFF" fillOpacity="0.9" fontFamily="var(--font-v2), sans-serif">{m}</text>
           </g>
         ))}
-        <text x="480" y="340" textAnchor="middle" fontSize="11" fill="#34D399" fontFamily="var(--font-plex-mono), monospace" letterSpacing="1">ROLE-BASED ACCESS · AUDIT LOG</text>
+        <text x="480" y="340" textAnchor="middle" fontSize="11" fill="#CFDC5A" fontFamily="var(--font-plex-mono), monospace" letterSpacing="1">ROLE-BASED ACCESS · AUDIT LOG</text>
         {/* people */}
         {people.map((p, i) => (
           <g key={p} transform={`translate(728 ${rowY(i, 6) - 18})`}>
-            <rect width="232" height="36" rx="10" fill="#F8FAFC" stroke="#E2E8F0" />
-            <text x="16" y="23" fontSize="13" fill="#16324F" fontWeight="500" fontFamily="var(--font-plex), sans-serif">{p}</text>
+            <rect width="232" height="36" fill="#141414" stroke="#FFFFFF" strokeOpacity="0.14" />
+            <text x="16" y="23" fontSize="13" fill="#F4F4F2" fontWeight="400" fontFamily="var(--font-v2), sans-serif">{p}</text>
           </g>
         ))}
       </svg>
@@ -104,7 +105,7 @@ export function Steps({ items, tone = "light" }: { items: { title: string; body:
             <span
               className={cn(
                 "inline-flex size-9 shrink-0 items-center justify-center rounded-full font-plexmono text-[0.8rem] font-medium",
-                tone === "light" ? "bg-brand-navy text-white ring-4 ring-brand-marigold-light" : "bg-white/10 text-brand-marigold-on-dark ring-1 ring-white/15",
+                tone === "light" ? "bg-[#CFDC5A] text-[#0C0C0C]" : "bg-white/10 text-brand-marigold-on-dark ring-1 ring-white/15",
               )}
             >
               {String(i + 1).padStart(2, "0")}
@@ -127,8 +128,8 @@ export function FaqList({ items }: { items: { q: string; a: ReactNode }[] }) {
           <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-6 py-4 font-heading text-[1.08rem] font-medium text-brand-text">
             {f.q}
             <span aria-hidden className="relative size-5 shrink-0">
-              <span className="absolute left-0 top-1/2 h-px w-5 bg-brand-navy" />
-              <span className="absolute left-1/2 top-0 h-5 w-px bg-brand-navy transition-transform group-open:scale-y-0" />
+              <span className="absolute left-0 top-1/2 h-px w-5 bg-[#CFDC5A]" />
+              <span className="absolute left-1/2 top-0 h-5 w-px bg-[#CFDC5A] transition-transform group-open:scale-y-0" />
             </span>
           </summary>
           <div className="pb-6 pr-10 leading-relaxed text-brand-body">{f.a}</div>

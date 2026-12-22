@@ -34,7 +34,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
     ...(SITE.social.length ? { sameAs: SITE.social.map((s) => s.href) } : {}),
   };
   return (
-    <div id="top" className={`${siteFontVariables} ${v2FontVariables} site-root flex min-h-[100dvh] flex-col`}>
+    <div id="top" className={`${siteFontVariables} ${v2FontVariables} site-root flex min-h-[100dvh] flex-col bg-[#0C0C0C]`}>
       <a
         href="#main"
         className="sr-only z-[60] rounded-lg bg-brand-navy px-4 py-2 text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
@@ -44,7 +44,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
       <div className="v2-root">
         <Header />
       </div>
-      <main id="main" className="flex-1">
+      <main id="main" className="site-v2 flex-1">
         {children}
       </main>
       <div className="v2-root">

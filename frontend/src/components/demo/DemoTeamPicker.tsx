@@ -204,7 +204,7 @@ export function groupRoles(roles: DemoRole[]): TeamWithRoles[] {
 
 function TeamPhoto({ team, sizes, priority }: { team: DemoTeam; sizes: string; priority?: boolean }) {
   if (!team.photo) {
-    return <div aria-hidden className="absolute inset-0" style={{ background: `linear-gradient(135deg, ${team.color}, #0f172a)` }} />;
+    return <div aria-hidden className="absolute inset-0" style={{ background: `linear-gradient(135deg, ${team.color}, #0C0C0C)` }} />;
   }
   return (
     <Image
@@ -237,7 +237,7 @@ function TeamCard({ team, onOpen, priority }: { team: TeamWithRoles; onOpen: () 
           {`${team.roles.length} ${team.roles.length === 1 ? "role" : "roles"}`}
         </span>
         <span className="absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-4">
-          <span className="text-[20px] font-semibold leading-tight tracking-tight text-white">{team.title}</span>
+          <span className="text-[21px] font-normal leading-tight tracking-[-0.02em] text-white">{team.title}</span>
           <span className="text-[13px] text-white/85">{team.tagline}</span>
         </span>
       </div>
@@ -450,12 +450,12 @@ export function DemoTeamPicker({
         </div>
         {/* On a phone the photo fills the banner behind the text. From tablet width the text has a dark panel
             on the left and the photo the rest, so a wide banner doesn't crop the photo to a thin strip. */}
-        <div className="relative h-52 overflow-hidden rounded-2xl border border-border-subtle bg-[#0b1324] sm:h-64 md:h-72">
+        <div className="relative h-52 overflow-hidden rounded-2xl border border-border-subtle bg-[#0C0C0C] sm:h-64 md:h-72">
           <div className="absolute inset-0 md:left-[42%]">
             <TeamPhoto team={open} sizes="(min-width: 1152px) 660px, (min-width: 768px) 58vw, 100vw" priority />
             <div
               aria-hidden
-              className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/10 md:from-[#0b1324] md:via-[#0b1324]/25 md:via-35% md:to-transparent"
+              className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/10 md:from-[#0C0C0C] md:via-[#0C0C0C]/25 md:via-35% md:to-transparent"
             />
           </div>
           <div className="absolute inset-0 flex flex-col justify-end gap-2 p-5 sm:p-7 md:w-[48%] md:justify-center">
@@ -463,7 +463,7 @@ export function DemoTeamPicker({
               <TeamIcon size={14} aria-hidden style={{ color: open.color }} />
               {`${open.roles.length} ${open.roles.length === 1 ? "role" : "roles"}`}
             </span>
-            <h2 id="demo-team-title" className="text-[26px] font-semibold leading-tight tracking-tight text-white sm:text-[30px]">
+            <h2 id="demo-team-title" className="text-[28px] font-light leading-tight tracking-[-0.03em] text-white sm:text-[36px]">
               {open.title}
             </h2>
             <p className="text-[14px] leading-relaxed text-white/90">{open.description}</p>

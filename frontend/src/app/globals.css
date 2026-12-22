@@ -1225,3 +1225,74 @@
 .site-v2 .site-tbc { background: rgb(240 180 70 / 0.12); }
 /* Selected chips and tabs (navy fill on the light site) become lime. */
 .site-v2 .border-brand-navy.bg-brand-navy { background-color: #CFDC5A; border-color: #CFDC5A; color: #0C0C0C; }
+
+/* ── Sign-in, password and demo-entry pages in the dark/lime design ────────
+   AuthPage and the /explore-demo screens put .auth-v2 (with .dark) on their
+   root. The app's own theme tokens are remapped here, so the shared form
+   controls (Button, Input, Callout) follow without changes. */
+.auth-v2 {
+  --bg-canvas: #0C0C0C;
+  --bg-surface: #141414;
+  --bg-surface-2: #1A1A1A;
+  --bg-surface-3: #262626;
+  --bg-glass: #141414;
+  --bg-overlay: rgba(0, 0, 0, 0.6);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --grid-line: rgba(255, 255, 255, 0.04);
+  --fg-primary: #F4F4F2;
+  --fg-secondary: rgba(244, 244, 242, 0.68);
+  --fg-tertiary: rgba(244, 244, 242, 0.46);
+  --accent-rgb: 207 220 90;
+  --accent: #CFDC5A;
+  --accent-strong: #E1EA8C;
+  --accent-soft: rgba(207, 220, 90, 0.1);
+  --accent-border: rgba(207, 220, 90, 0.4);
+  --accent-fg-on-bg: #0C0C0C;
+  --info: #7CA3F3;
+  --info-soft: rgba(124, 163, 243, 0.1);
+  --info-border: rgba(124, 163, 243, 0.35);
+  --risk-low: #67C389;
+  --risk-low-soft: rgba(103, 195, 137, 0.1);
+  --risk-low-border: rgba(103, 195, 137, 0.35);
+  --risk-medium: #F0B446;
+  --risk-medium-soft: rgba(240, 180, 70, 0.1);
+  --risk-medium-border: rgba(240, 180, 70, 0.35);
+  --risk-high: #E76767;
+  --risk-high-soft: rgba(231, 103, 103, 0.1);
+  --risk-high-border: rgba(231, 103, 103, 0.4);
+  --btn-primary-bg: #CFDC5A;
+  --btn-primary-bg-hover: #FFFFFF;
+  --btn-primary-fg: #0C0C0C;
+  --btn-primary-border: transparent;
+  --btn-secondary-bg: transparent;
+  --btn-secondary-bg-hover: rgba(255, 255, 255, 0.06);
+  --btn-secondary-fg: #F4F4F2;
+  --btn-secondary-border: rgba(255, 255, 255, 0.22);
+  --btn-ghost-bg: transparent;
+  --btn-ghost-bg-hover: rgba(255, 255, 255, 0.06);
+  --btn-ghost-fg: rgba(244, 244, 242, 0.7);
+  --btn-ghost-fg-hover: #FFFFFF;
+  --btn-ghost-border: transparent;
+  --focus-ring: #CFDC5A;
+  --selection-bg: rgba(207, 220, 90, 0.35);
+  --radius-card: 0px;
+  --radius-control: 0px;
+  --shadow-card: none;
+  --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.6);
+  --logo-ink: #FFFFFF;
+  --logo-accent: #CFDC5A;
+  color-scheme: dark;
+  background: #0C0C0C;
+  color: var(--fg-secondary);
+  font-family: var(--font-v2), system-ui, sans-serif;
+}
+.auth-v2 :focus-visible { outline-color: #CFDC5A; }
+.auth-v2 ::selection { background: #CFDC5A; color: #0C0C0C; }
+/* Square corners, as on the website; round dots and pills stay round. */
+.auth-v2 :is(.rounded, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) { border-radius: 0; }
+/* White labels on team photos become lime tags. */
+.auth-v2 .bg-white\/95.text-slate-900 { background: #CFDC5A; color: #0C0C0C; }
+/* Inter Tight reads heavy at 600 with tight tracking; ease both in these pages. */
+.auth-v2 .font-semibold { font-weight: 500; }
+.auth-v2 .tracking-tight { letter-spacing: -0.01em; }

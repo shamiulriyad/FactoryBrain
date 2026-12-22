@@ -38,8 +38,8 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Callout } from "@/components/ui/Callout";
-import { AuthCard, AuthPage, EMAIL_SHAPE } from "@/components/auth/AuthCard";
-import { BrandMark } from "@/components/brand/BrandMark";
+import { AUTH_SCOPE, AuthCard, AuthPage, EMAIL_SHAPE } from "@/components/auth/AuthCard";
+import { BrandLogo } from "@/components/v2/BrandMark";
 import { DemoTeamPicker } from "@/components/demo/DemoTeamPicker";
 
 /** Only same-app paths are accepted as a destination (no open redirect). */
@@ -210,20 +210,20 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
   }
 
   return (
-    <div className="min-h-[100dvh] bg-canvas">
-      <header className="border-b border-border-subtle bg-[var(--bg-surface)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <Link href="/" aria-label="BunonBrain home"><BrandMark size={30} framed withWordmark /></Link>
+    <div className={`${AUTH_SCOPE} min-h-[100dvh]`}>
+      <header className="border-b border-white/10">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="onDark" /></Link>
           <Button variant="secondary" size="sm" onClick={signOut} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">
             Leave the demo
           </Button>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
-        <h1 className="text-[26px] leading-[32px] font-semibold tracking-tight text-fg-primary sm:text-[30px] sm:leading-[36px]">
+      <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14">
+        <h1 className="text-[2rem] font-light leading-[1.08] tracking-[-0.03em] text-fg-primary sm:text-[2.6rem]">
           {teamId ? "Choose a role" : "Choose a team, then a role"}
         </h1>
-        <p className="mt-2 max-w-3xl text-body text-fg-secondary">
+        <p className="mt-4 max-w-3xl text-[1rem] leading-relaxed text-fg-secondary">
           The sample factory is split into teams. Open a team to see its roles and what each one does, then open a role&apos;s
           dashboard. Come back here any time to switch role. You won&apos;t need to sign in again.
         </p>
@@ -287,21 +287,24 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
   }
 
   return (
-    <div className="min-h-[100dvh] bg-canvas">
-      <header className="border-b border-border-subtle bg-[var(--bg-surface)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <Link href="/" aria-label="BunonBrain home"><BrandMark size={30} framed withWordmark /></Link>
+    <div className={`${AUTH_SCOPE} min-h-[100dvh]`}>
+      <header className="border-b border-white/10">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="onDark" /></Link>
           <Button variant="secondary" size="sm" onClick={leave} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">
             {user ? "Leave the demo" : "Back to the website"}
           </Button>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:py-10" data-testid="judge-demo">
-        <p className="text-caption font-medium uppercase tracking-wide text-accent">Explore Judge Demo</p>
-        <h1 className="mt-1 text-[26px] leading-[32px] font-semibold tracking-tight text-fg-primary sm:text-[30px] sm:leading-[36px]">
+      <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14" data-testid="judge-demo">
+        <p className="v2-mono flex items-center gap-2 text-[0.62rem] text-accent">
+          <span aria-hidden className="size-1.5 bg-[#CFDC5A]" />
+          Explore Judge Demo
+        </p>
+        <h1 className="mt-4 text-[2rem] font-light leading-[1.08] tracking-[-0.03em] text-fg-primary sm:text-[2.6rem]">
           {teamId ? `Choose a role at ${info.factoryName}` : `${info.factoryName}: choose a team, then a role`}
         </h1>
-        <p className="mt-2 max-w-3xl text-body text-fg-secondary">
+        <p className="mt-4 max-w-3xl text-[1rem] leading-relaxed text-fg-secondary">
           {`This is ${info.factoryName}'s live workspace, not a copy. Each role opens as one of the company's own staff accounts, with no password, and every feature is on, AI included. Come back here any time to switch role.`}
         </p>
         <p className="mt-1 text-caption text-fg-tertiary">
@@ -351,7 +354,7 @@ function ExploreDemo() {
 
   if (judge === undefined || info === undefined || session === undefined) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-canvas" role="status" aria-live="polite">
+      <div className={`${AUTH_SCOPE} flex min-h-[100dvh] items-center justify-center`} role="status" aria-live="polite">
         <p className="text-caption text-fg-tertiary">Loading the demo…</p>
       </div>
     );

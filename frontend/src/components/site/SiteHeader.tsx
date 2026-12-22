@@ -13,11 +13,15 @@ function isActive(menu: NavMenu, pathname: string) {
   return (menu.groups ?? []).some((g) => g.links.some((l) => l.href !== "/" && pathname.startsWith(l.href)));
 }
 
-function MegaPanel({ menu, id, onNavigate }: { menu: NavMenu; id: string; onNavigate: () => void }) {
+/** The first two menus open to the right of their button (centred they would leave the screen); the others are centred. */
+function MegaPanel({ menu, id, onNavigate, alignStart = false }: { menu: NavMenu; id: string; onNavigate: () => void; alignStart?: boolean }) {
   return (
     <div
       id={id}
-      className="absolute left-1/2 top-full z-50 mt-3 w-[min(860px,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-brand-border bg-white p-3 shadow-[0_24px_60px_-20px_rgba(16,38,61,0.35)]"
+      className={cn(
+        "absolute top-full z-50 mt-3 w-[min(860px,calc(100vw-2rem))] rounded-2xl border border-brand-border bg-white p-3 shadow-[0_24px_60px_-20px_rgba(16,38,61,0.35)]",
+        alignStart ? "left-0" : "left-1/2 -translate-x-1/2",
+      )}
     >
       <div className={cn("grid gap-2", menu.feature ? "md:grid-cols-[1fr_1fr_15rem]" : "md:grid-cols-2")}>
         {menu.groups?.map((g) => (
@@ -124,7 +128,7 @@ export function SiteHeader() {
 
         <nav aria-label="Main" className="ml-1 hidden xl:block 2xl:ml-4">
           <ul className="flex items-center gap-0.5">
-            {NAV.map((menu) => {
+            {NAV.map((menu, index) => {
               const active = isActive(menu, pathname);
               const panelId = `${baseId}-${menu.label}`;
               if (menu.href) {
@@ -157,7 +161,7 @@ export function SiteHeader() {
                     {menu.label}
                     <ChevronDown size={15} aria-hidden className={cn("transition-transform", isOpen && "rotate-180")} />
                   </button>
-                  {isOpen && <MegaPanel menu={menu} id={panelId} onNavigate={close} />}
+                  {isOpen && <MegaPanel menu={menu} id={panelId} onNavigate={close} alignStart={index < 2} />}
                 </li>
               );
             })}

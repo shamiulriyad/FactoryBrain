@@ -26,6 +26,8 @@ public sealed class DatabaseStartupTests
         Assert.Equal(GssEncryptionMode.Disable, tuned.GssEncryptionMode);
         Assert.Equal(30, tuned.ConnectionIdleLifetime);
         Assert.Equal(5, tuned.ConnectionPruningInterval);
+        Assert.Equal(2, tuned.MinPoolSize);
+        Assert.Equal(30, tuned.KeepAlive);
         Assert.Equal(10, tuned.MaxPoolSize);
         Assert.Equal("p", tuned.Password);
         Assert.True(Program.SameDatabase(Pooler, tuned.ConnectionString));
@@ -35,9 +37,11 @@ public sealed class DatabaseStartupTests
     public void Values_the_operator_wrote_are_kept()
     {
         var tuned = new NpgsqlConnectionStringBuilder(Program.TuneConnectionString(
-            Pooler + ";Connection Idle Lifetime=120;ConnectionPruningInterval=20;Gss Encryption Mode=Prefer"));
+            Pooler + ";Connection Idle Lifetime=120;ConnectionPruningInterval=20;Gss Encryption Mode=Prefer;Minimum Pool Size=0;Keepalive=0"));
 
         Assert.Equal(120, tuned.ConnectionIdleLifetime);
+        Assert.Equal(0, tuned.MinPoolSize);
+        Assert.Equal(0, tuned.KeepAlive);
         Assert.Equal(20, tuned.ConnectionPruningInterval);
         Assert.Equal(GssEncryptionMode.Prefer, tuned.GssEncryptionMode);
     }
@@ -52,6 +56,7 @@ public sealed class DatabaseStartupTests
         Assert.Equal(GssEncryptionMode.Disable, tuned.GssEncryptionMode);
         Assert.Equal(plain.ConnectionIdleLifetime, tuned.ConnectionIdleLifetime);
         Assert.Equal(plain.ConnectionPruningInterval, tuned.ConnectionPruningInterval);
+        Assert.Equal(plain.MinPoolSize, tuned.MinPoolSize);
     }
 
     [Fact]

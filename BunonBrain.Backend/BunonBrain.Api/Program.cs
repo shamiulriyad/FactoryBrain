@@ -271,6 +271,8 @@ builder.Services.AddDbContext<BunonBrainDbContext>(opts =>
         npg.MigrationsHistoryTable("__ef_migrations");
         npg.UseVector();
     });
+    // Counts each request's queries for its Server-Timing header (DbTimingMiddleware).
+    opts.AddInterceptors(BunonBrain.Api.Middleware.DbCommandCounter.Instance);
     if (builder.Environment.IsDevelopment() && dbIsLoopback)
     {
         opts.EnableDetailedErrors();
@@ -1225,6 +1227,9 @@ using (var demoScope = app.Services.CreateScope())
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
+// Server-Timing on every /api response: how many queries it ran and for how long.
+app.UseMiddleware<DbTimingMiddleware>();
+
 // Demo requests (DEMO_MODE=true) go to the demo database: decided here, first,
 // before anything (authentication included) reads the database.
 app.UseMiddleware<DemoRoutingMiddleware>();
@@ -1462,7 +1467,10 @@ public partial class Program
     /// container that only fails to load libgssapi_krb5 on every new connection.</item>
     /// <item>On the Supabase pooler (*.pooler.supabase.com, 15 clients in session
     /// mode), idle connections close after 30 s instead of 5 min. The pooler slots
-    /// then go back fast, for the next deploy's instance and for other clients.</item>
+    /// then go back fast, for the next deploy's instance and for other clients.
+    /// Two connections stay open (with TCP keepalive) all the same: a new one costs
+    /// several round trips (TLS and sign-in) to the pooler, which every first
+    /// request after a quiet minute would otherwise pay.</item>
     /// </list>
     /// A value written in the string always wins. An unparseable string is
     /// returned unchanged.
@@ -1489,6 +1497,8 @@ public partial class Program
             {
                 if (!keys.Contains("ConnectionIdleLifetime")) { csb.ConnectionIdleLifetime = 30; changed = true; }
                 if (!keys.Contains("ConnectionPruningInterval")) { csb.ConnectionPruningInterval = 5; changed = true; }
+                if (!keys.Contains("MinimumPoolSize") && !keys.Contains("MinPoolSize") && csb.MaxPoolSize >= 4) { csb.MinPoolSize = 2; changed = true; }
+                if (!keys.Contains("KeepAlive")) { csb.KeepAlive = 30; changed = true; }
             }
             return changed ? csb.ConnectionString : connectionString;
         }

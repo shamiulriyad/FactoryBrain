@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { cn } from "@/lib/cn";
 import type { NavItem } from "@/lib/navigation";
 import type { FloorStatus } from "@/lib/useFloorStatus";
@@ -70,7 +71,12 @@ export function SidebarItem({
 }: Props) {
   const Icon = item.icon;
   const name = ariaLabel ?? label;
-  const showHint = (e: { currentTarget: HTMLElement }) => collapsed && onHint?.(name, e.currentTarget);
+  // The menu has ~30 links: letting Next prefetch them all as they scroll into view
+  // downloads every page's code at sign-in, competing with the page's own data on
+  // slow connections. Prefetch one page only when the pointer or focus reaches it.
+  const router = useRouter();
+  const warm = () => router.prefetch(item.href);
+  const showHint = (e: { currentTarget: HTMLElement }) => { warm(); if (collapsed) onHint?.(name, e.currentTarget); };
   const hideHint = () => collapsed && onHint?.(null);
   const badgeText = badgeCount > 99 ? "99+" : String(badgeCount);
 
@@ -78,6 +84,8 @@ export function SidebarItem({
     <li>
       <Link
         href={item.href}
+        prefetch={false}
+        onTouchStart={warm}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         aria-label={collapsed || ariaLabel ? name : undefined}

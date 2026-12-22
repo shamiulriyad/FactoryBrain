@@ -53,6 +53,8 @@ function AdminHome({ home, platform }: { home: Home; platform: boolean }) {
   const users = useResource<{ total: number }>("/api/users?pageSize=1");
   const factories = useResource<unknown[]>(platform ? "/api/factories" : null);
   const pending = usePendingCount();
+  // Today's plan with its charts stands in for the production figures when the role can see planning.
+  const planning = useAuthStore((s) => can(s.user, P.PlanningView));
   return (
     <>
       <Hero home={home} subtitle={platform ? "Every factory on the platform: people, access and how each plant is running." : "Your factory's people, access and how it is running."} />
@@ -63,7 +65,8 @@ function AdminHome({ home, platform }: { home: Home; platform: boolean }) {
           <StatCard label="Waiting for approval" value={pending} hint="recommendations" href="/app/approvals" testId="home-approvals" />
         </div>
       </Section>
-      {home.factoryId && <Section title="Factory now" hint={home.factory?.name}><OverviewGroups overview={overview} ids={["production", "workforce", "machines", "alerts"]} testId="home-kpis" /></Section>}
+      {home.factoryId && planning && <PlanToday factoryId={home.factoryId} />}
+      {home.factoryId && <Section title="Factory now" hint={home.factory?.name}><OverviewGroups overview={overview} ids={planning ? ["workforce", "machines", "alerts"] : ["production", "workforce", "machines", "alerts"]} testId="home-kpis" /></Section>}
       <Actions items={[A.users, A.roles, A.factories, A.audit, A.planning, A.analytics, A.reports, A.monitoring]} title="Administer" />
     </>
   );

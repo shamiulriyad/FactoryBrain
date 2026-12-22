@@ -85,9 +85,16 @@ export function useMyFactories(): { factories: FactoryRef[] | null; error: strin
   const fromApi = can(user, P.FactoriesView, P.UsersView);
   const list = useResource<FactoryDto[]>(fromApi ? "/api/factories" : null);
   if (!fromApi) return { factories: user?.factories ?? [], error: null };
-  if (list.error) return { factories: null, error: errorMessage(list.error) };
-  if (!list.data) return { factories: null, error: null };
-  return { factories: list.data.filter((f) => f.isActive).map((f) => ({ id: f.id, code: f.code, name: f.name })), error: null };
+  const own = user?.factories ?? [];
+  if (list.error) return { factories: own.length ? own : null, error: own.length ? null : errorMessage(list.error) };
+  // The session already names the person's own factories: use them while the full
+  // list loads, so pages can ask for their data without waiting for it.
+  if (!list.data) return { factories: own.length ? own : null, error: null };
+  const active = list.data.filter((f) => f.isActive).map((f) => ({ id: f.id, code: f.code, name: f.name }));
+  // Keep the session's factories first, in the same order, so the default factory
+  // doesn't change when the full list arrives.
+  const rank = (id: string) => { const i = own.findIndex((f) => f.id === id); return i < 0 ? own.length : i; };
+  return { factories: active.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f.id) - rank(b.f.id) || a.i - b.i).map((x) => x.f), error: null };
 }
 
 /** Departments, floors and lines of one factory (for forms and filters). */

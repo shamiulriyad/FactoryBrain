@@ -722,7 +722,7 @@ FactoryBrain/
 
 <img src=".github/readme/v3/mark.webp" alt="" width="56" />
 
-**BunonBrain** · built by **TEAM DIAMONDS** · [shamiulriyad](https://github.com/shamiulriyad)
+**BunonBrain** · built by **TEAM DIAMONDS**
 
 [Website](https://bunonbrain.vercel.app) · [Live demo](https://bunonbrain.vercel.app/explore-demo) · [MIT License](LICENSE)
 

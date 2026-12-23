@@ -1,419 +1,459 @@
 <div align="center">
 
-<img src="frontend/public/brand/icon-512.png" alt="BunonBrain logo" width="104" />
+<a href="https://bunonbrain.vercel.app"><img src=".github/readme/v3/hero.webp" alt="BunonBrain, the brain of a garment factory. The floor board shows yesterday's output, attendance, alerts and approvals for a sample factory." width="100%" /></a>
 
 # BunonBrain
 
-### One operating system for the whole garment floor.
+**The operating system for Bangladesh's garment factories.**
 
-**Smart Factory. Stronger RMG.** · Built for Bangladesh's garment (RMG) factories
+It connects the production plan, the sewing floor, the document desk and the medical centre,<br />
+checks them against each other, and brings the right person a decision to make.
 
-Production, quality, merchandising, LC and bank documents, compliance, purchasing, attendance,
-the medical centre and approvals in one system, with the factory inbox and AI working alongside
-the people who decide.
+[![Live demo](https://img.shields.io/badge/Open_the_live_demo-no_password-CFDC5A?style=for-the-badge&labelColor=0c0c0c)](https://bunonbrain.vercel.app/explore-demo)
+[![Website](https://img.shields.io/badge/Website-bunonbrain.vercel.app-3a3a3a?style=for-the-badge&labelColor=0c0c0c)](https://bunonbrain.vercel.app)
+[![Demo video](https://img.shields.io/badge/Demo_video-YouTube-3a3a3a?style=for-the-badge&labelColor=0c0c0c)](https://www.youtube.com/watch?v=g3HMfyzeR7I)
 
-<br />
+![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5-161616?logo=nextdotjs&logoColor=white)
+![.NET 10](https://img.shields.io/badge/.NET-10-161616?logo=dotnet&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-161616?logo=postgresql&logoColor=white)
+![Python 3.11](https://img.shields.io/badge/Python-3.11-161616?logo=python&logoColor=white)
+![MQTT](https://img.shields.io/badge/IoT-MQTT-161616?logo=mqtt&logoColor=white)
+![API status](https://img.shields.io/website?url=https%3A%2F%2Fbunonbrain-api-8792.onrender.com%2Fhealth&label=API&up_message=online&down_message=offline&labelColor=161616)
+![MIT license](https://img.shields.io/badge/License-MIT-161616)
 
-<a href="https://bunonbrain.vercel.app/explore-demo"><img src="https://img.shields.io/badge/%E2%96%B6%20Try%20the%20live%20demo-no%20sign--up-059669?style=for-the-badge" alt="Try the live demo" /></a>
-<a href="https://bunonbrain.vercel.app"><img src="https://img.shields.io/badge/Website-bunonbrain.vercel.app-10263D?style=for-the-badge" alt="Website" /></a>
-<a href="#-demo-video"><img src="https://img.shields.io/badge/Demo%20video-watch-E8A33D?style=for-the-badge" alt="Demo video" /></a>
-
-<br />
-
-![Next.js](https://img.shields.io/badge/Next.js-15.5-000000?logo=nextdotjs&logoColor=white)
-![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
-![SignalR](https://img.shields.io/badge/Real--time-SignalR-5C2D91)
-![MQTT](https://img.shields.io/badge/IoT-MQTT-660066?logo=mqtt&logoColor=white)
-![API](https://img.shields.io/website?url=https%3A%2F%2Fbunonbrain-api-8792.onrender.com%2Fhealth&label=API&up_message=online&down_message=offline)
-![License](https://img.shields.io/badge/license-MIT-green)
+[Tour](#product-tour) · [Problem](#the-problem) · [Features](#all-21-features) · [Architecture](#architecture) · [Trust](#designed-to-be-trusted) · [Stack](#technology) · [Quality](#engineering-quality) · [Run it](#run-it-locally)
 
 </div>
 
 ---
 
-<div align="center">
+## Product tour
 
-### 🖥 The homepage, scrolling
+<p align="center">
+  <img src=".github/readme/v3/tour.webp" alt="Animated tour of eight real screens: floor board, planning, production, LC check, Ask, approvals, medical centre and Factory Brain" width="100%" />
+</p>
+<p align="center"><sub>Eight screens from the running application, on sample factory data.</sub></p>
 
-<a href="https://bunonbrain.vercel.app">
-  <img src=".github/readme/homepage-scroll.webp" alt="The BunonBrain homepage scrolling from top to bottom" width="820" />
-</a>
+### Judge it in five minutes
 
-<sub>The live homepage at <a href="https://bunonbrain.vercel.app">bunonbrain.vercel.app</a>, playing top to bottom.</sub>
+Open **[bunonbrain.vercel.app/explore-demo](https://bunonbrain.vercel.app/explore-demo)**, choose a team, then a role. There is no sign-up and no password.
 
-</div>
+| Step | Open as | Look at | What it proves |
+|:---:|---|---|---|
+| 1 | Factory Admin | **Home**, then **Factory Brain** | One picture of the plant, built from its own records |
+| 2 | IE / Planning Officer | **Planning & targets** | Lines and orders compared with the published plan |
+| 3 | QC / QA Officer | **Inspect a garment** | AI finds and explains a defect; an inspector decides |
+| 4 | Commercial / Shipping Officer | **Documents** | An invoice is checked against its LC as you save it |
+| 5 | Factory Admin | **Ask BunonBrain** | An answer with the manual page it came from |
+| 6 | Doctor | **Medical centre** | Records that even the Factory Admin can't open |
+
+> [!NOTE]
+> The demo opens the workspace of a sample company, NextGen Apparel Ltd, with AI switched on. What you change there is saved and other visitors can see it.
 
 <details>
-<summary><b>📜 Scroll through the full homepage yourself</b></summary>
+<summary><b>See the demo's team picker and all 22 roles</b></summary>
 <br />
-<p align="center"><img src=".github/readme/homepage-full.jpg" alt="The full BunonBrain homepage" width="760" /></p>
+<p align="center"><img src=".github/readme/v3/demo-teams.webp" alt="The demo's team picker: six teams and their 22 roles" width="860" /></p>
+<p align="center"><sub>The 23rd role, Super Admin, runs the platform itself and is not part of the demo.</sub></p>
 </details>
 
 ---
 
-## 📑 Contents
-
-[At a glance](#-at-a-glance) ·
-[The problem](#-the-problem) ·
-[The solution](#-the-solution) ·
-[Product tour](#-product-tour) ·
-[Live demo](#-try-the-live-demo) ·
-[Features](#-everything-it-does) ·
-[Responsible AI](#-designed-to-be-trusted) ·
-[Architecture](#-architecture) ·
-[Tech stack](#-tech-stack) ·
-[Quality](#-engineering-quality) ·
-[Run it locally](#-run-it-locally) ·
-[Deployment](#-deployment) ·
-[Project structure](#-project-structure)
-
----
-
-## 📊 At a glance
-
-<div align="center">
-
-| 🧩 **22** | 👥 **28** | 📄 **71** | 🏢 **12** | 🧪 **2,800+** |
-|:---:|:---:|:---:|:---:|:---:|
-| modules in production | roles, one for every desk | factory document types | departments covered | automated backend tests |
-
-</div>
-
-**Why it matters:** garments earn about **81%** of Bangladesh's exports (**$39.3B** of $48.3B in
-FY2024-25), across **2,100+** active BGMEA factories, yet the sector's Industry 4.0 maturity scores
-only **1.91 / 5**. Every factory moves tens of millions of dollars a year through documents where
-one small mistake is costly. *Sources are listed on the website's [about page](https://bunonbrain.vercel.app/about#market).*
-
----
-
-## 🔥 The problem
-
-> **Garment factories run on information that arrives late, and is typed twice.**
-
-| | Problem | What it costs |
-|:---:|---|---|
-| ⏱ | **Information arrives after the hour is lost** | A stopped machine or a pile of bundles is noticed on a floor walk and reported at the end of the shift. |
-| 📉 | **Plans drift from the floor** | Plans live in spreadsheets and are compared with actual output days later, too late to rebalance. |
-| ⌨️ | **The same data typed ten times** | Style, PO, quantity and colour breakdown are retyped into the BOM, booking, plan, invoice and packing list. |
-| 📥 | **Hours lost in the inbox** | Buyer, supplier and bank mail is read and its attachments copied into spreadsheets by hand, every day. |
-| 🏦 | **Small mismatches stop payments** | An invoice that disagrees with the LC, or late documents, and the bank raises a discrepancy. |
-| 🗂 | **Decisions and deadlines leave no record** | Approvals happen verbally, licenses lapse unnoticed, and nobody can say later who decided and why. |
-
----
-
-## 💡 The solution
-
-**One platform, seven outcomes.** Each solution combines the modules one part of the plant needs.
-
-| | Solution | What it gives the factory |
-|:---:|---|---|
-| 👷 | **Workforce Management** | Worker register, assignments, attendance, shifts, leave and overtime with approvals |
-| 🏭 | **Factory Operations** | Live floor map, line board, floor alerts, machines over MQTT and the monitoring room |
-| 🧵 | **Production Management** | Orders, styles, plans, hourly output, line efficiency from SMV, WIP, delivery risk and line balancing |
-| 🔍 | **Quality Management** | Photo inspection with AI defect detection, inspector review, DHU and defect rates |
-| 🏦 | **Commercial & Compliance** | 71 document types, LC and bank checks, three-way matching, license and audit reminders |
-| 🩺 | **Worker Health & Safety** | The factory medical centre: emergencies, visits, medicines, checkups, referrals, private by design |
-| 📈 | **Analytics & Intelligence** | Reports, AI agents, a knowledge assistant that reads PDF text, tables, charts and scans, and the Factory Brain graph |
-
-**How it works:** **Connect** your records (mail, documents, output, photos; sensors and cameras when
-ready) → **See** status calculated from them, shared by role → **Decide**: checks, agents and AI drafts
-propose, authorised people approve → **Record**: every decision goes to an audit log that can't be edited.
-
----
-
-## 🎬 Product tour
-
-Real screens from the running application, on sample factory data.
+## The problem
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="frontend/public/site/screens/overview.jpg" alt="Factory overview" /><br />
-      <b>Factory overview</b><br /><sub>Floor status, key measures and the line status board for the day.</sub>
+      <h3>Factories run on information that arrives late and is typed twice.</h3>
+      <p>A stopped line is reported at the end of the shift. The same style, PO and quantity are retyped into the booking, the plan, the invoice and the packing list. One figure that disagrees with the letter of credit, and the bank holds the payment.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="frontend/public/site/screens/floor-map.jpg" alt="Live floor map" /><br />
-      <b>Live floor map</b><br /><sub>Every floor with its people, machines, open alerts and an OK / Watch / Act status.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="frontend/public/site/screens/monitoring.jpg" alt="Monitoring room" /><br />
-      <b>Monitoring room & camera AI</b><br /><sub>Cameras, devices and alerts as they happen; simulated events are labelled.</sub>
-    </td>
-    <td valign="top">
-      <img src="frontend/public/site/screens/brain.jpg" alt="Factory Brain graph" /><br />
-      <b>Factory Brain</b><br /><sub>Floors, lines, machines, orders, buyers and risks drawn as one connected map.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="frontend/public/site/screens/qc.jpg" alt="Quality inspections" /><br />
-      <b>Quality inspections</b><br /><sub>Model predictions next to inspectors' verified outcomes.</sub>
-    </td>
-    <td valign="top">
-      <img src="frontend/public/site/screens/approvals.jpg" alt="Approvals queue" /><br />
-      <b>Approvals</b><br /><sub>Recommendations with their reasoning and a decision by an accountable person.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="frontend/public/site/screens/workforce.jpg" alt="Workforce overview" /><br />
-      <b>Workforce</b><br /><sub>Headcount, attendance, leave, overtime and performance from the factory's records.</sub>
-    </td>
-    <td valign="top">
-      <img src="frontend/public/site/screens/integrations.jpg" alt="Integrations" /><br />
-      <b>Data sources</b><br /><sub>RFID and attendance readers, machine sensors and counters, with when each last reported.</sub>
+      <h3>The sector is large, and barely digitised.</h3>
+      <p><b>$39.3B</b> of garment exports in FY2024-25, about <b>81%</b> of everything Bangladesh exports.<br />
+      <b>2,100+</b> active BGMEA factories.<br />
+      <b>1.91 out of 5</b> for Industry 4.0 maturity.</p>
+      <p><sub>Sources are on the website's <a href="https://bunonbrain.vercel.app/about#market">about page</a>.</sub></p>
     </td>
   </tr>
 </table>
 
-### 🎥 Demo video
-
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=g3HMfyzeR7I"><img src=".github/readme/demo-video.jpg" alt="Watch the BunonBrain demo video" width="720" /></a>
-</p>
-
----
-
-## 🚀 Try the live demo
-
-<p align="center">
-  <a href="https://bunonbrain.vercel.app/explore-demo"><b>bunonbrain.vercel.app/explore-demo</b></a> · no sign-up, no password
-</p>
-
-The demo opens a session by itself. **Choose a team, then a role**, and you land on that role's real
-dashboard with exactly the access that role has. Come back any time to switch role. It runs on a
-separate demo database with sample data, restored every day.
-
-<p align="center">
-  <img src=".github/readme/explore-demo-teams.jpg" alt="The demo's team picker: six teams with a photo each" width="820" />
-</p>
-
-| Team | Roles you can try |
-|---|---|
-| 🏢 **Management & administration** | Super Admin · Factory Admin · Factory Manager · Management Viewer |
-| 🧵 **Production & quality** | Production Supervisor · IE / Planning Officer · QC / QA Officer · Maintenance Officer |
-| 👷 **People & compliance** | HR / Attendance Officer · Compliance Officer · Worker |
-| 📦 **Orders, stores & finance** | Merchandiser · Commercial / Shipping · Procurement / Purchase · Store / Inventory · Accounts / Finance · Document Controller |
-| 📹 **Security & monitoring** | Monitoring Operator · Security / Gate Officer · IT / Device Administrator |
-| 🩺 **Healthcare** | Medical Admin · Doctor · Nurse · Medical Officer · Medical Store Officer · Welfare Officer · Health & Safety Officer · External Referral Coordinator |
-
-<details>
-<summary><b>🩺 See the Healthcare team in the demo</b></summary>
-<br />
-<p align="center"><img src=".github/readme/explore-demo-healthcare.jpg" alt="The Healthcare team's eight roles in the demo" width="820" /></p>
-</details>
-
----
-
-## 🧭 Everything it does
-
-All **22 modules** are in production. Open an area for the details.
-
-<details open>
-<summary><b>🧵 Production & quality</b></summary>
-
-- **Production planning:** orders with a lifecycle and history, garment styles and operation
-  bulletins (SMV), allocation of orders over lines, versioned targets, capacity estimates that say
-  what is missing instead of guessing, and daily plans with review, approval and publication.
-- **Output and efficiency:** hourly output recorded or imported, planned vs actual, line efficiency
-  from SMV, WIP between stages, delivery risk per order, time-study bottlenecks and line-balancing
-  proposals that need an approval before they change the layout.
-- **Line board & floor alerts:** line status for the day, alerts stored by the backend and pushed
-  live over SignalR.
-- **Quality inspection:** garment photos analysed for defects with boxes (configurable vision
-  provider), inspector review and corrections, inspection history, DHU and defect rates from
-  reviewed records.
-- **Machine monitoring (IoT):** machines running, idle, stopped or in error from sensor telemetry,
-  production counts from piece counters, device health; MQTT, HTTP device keys and a simulator
-  through one pipeline. Simulated and real data never mix.
-- **Maintenance:** breakdown and maintenance records with the cause of each stoppage, preventive
-  plans with reminders and spare-part requisitions checked against store stock.
-
-</details>
-
-<details>
-<summary><b>🏦 Documents, commercial & compliance</b></summary>
-
-- **Document automation:** 71 document types across 12 departments: reports generated from records,
-  forms with server-side calculations (AQL, 4-point fabric scoring, costing, wages, stock), uploads
-  read by rules first and AI only for missing fields, versions, approval by type and risk, and
-  PDF / Excel / Word downloads.
-- **Catch the mistake in the factory, not at the bank:** invoice ↔ packing list ↔ LC (with accepted
-  amendments), supplier bill ↔ PO ↔ goods received (three-way match), salary sheet ↔ payroll input,
-  goods at the gate ↔ approved gate pass, suppliers against the approved list.
-- **Commercial, LC & banking:** export and BTB LCs with the 75% limit, UD / UP, EXP, bills of
-  exchange and shipment documents, checked before the bank sees them.
-- **Merchandising:** buyer orders and milestones; POs, tech packs and spec sheets uploaded in
-  versions, values extracted with their quoted source, conflicts between documents flagged.
-- **Email inbox & AI replies:** factory mailboxes read over IMAP (nothing is sent automatically);
-  an attachment becomes a draft document in one click; replies drafted for a person to send.
-- **Compliance & licenses:** reminders 30, 15 and 7 days before a license expires; fire drills,
-  audits and training on record.
-- **Procurement, store & accounts:** approved suppliers, supplier POs, goods received notes, a stock
-  ledger and supplier bills matched three ways before payment.
-
-</details>
-
-<details>
-<summary><b>📹 Live floor: monitoring, cameras & the Factory Brain</b></summary>
-
-- **Live floor map:** every production floor with its people, machines, open alerts and an
-  OK / Watch / Act status.
-- **Monitoring room:** camera grid, event timeline and alerts (acknowledge, escalate, resolve,
-  dismiss), live over SignalR and scoped per factory and line.
-- **Camera AI:** a browser webcam sends frames to the server, which asks a vision model about
-  people, helmets, safety vests and possible incidents; confirmed changes become events and
-  alerts. Nothing to install.
-- **Computer vision service (Python):** YOLO person detection, ByteTrack tracking and zone
-  association, with optional pose-based activity recognition ([computer-vision/](computer-vision/)).
-  No face recognition and no productivity scoring.
-- **Verified worker identity:** a camera track is linked to a worker only when an active RFID card
-  is read at that worker's workstation and exactly one person is in its camera zone; anything
-  unclear goes to a manual review queue.
-- **Factory Brain:** floors, lines, machines, orders, buyers, styles, targets and risks as one
-  connected graph.
-
-</details>
-
-<details>
-<summary><b>👷 People: workforce, attendance & the medical centre</b></summary>
-
-- **Workforce management:** worker profiles, workstation assignments and transfers, RFID cards,
-  appointment letters with minimum-wage and house-rent checks, adolescent workers flagged.
-- **Attendance & shifts:** shifts, attendance, breaks, corrections, leave and overtime with
-  approvals, in each factory's own time zone (Dhaka by default).
-- **Medical centre & worker health:** emergencies raised from the floor and answered live; visits
-  with vital signs and triage; prescriptions with allergy warnings; a medicine store dispensed
-  first-expiry-first-out; checkup campaigns, hospital referrals, occupational injuries and
-  Bangla-first health awareness. **8 medical roles**, and clinical records open only to the medical
-  team ([MEDICAL.md](MEDICAL.md)).
-
-</details>
-
-<details>
-<summary><b>🤖 AI, analytics & approvals</b></summary>
-
-- **Ask BunonBrain (multimodal RAG):** answers questions from the factory's manuals, policies and
-  PDFs with hybrid retrieval (vector + keyword) and cites its sources. A PDF's text, tables,
-  charts, graphs, diagrams, pictures and scanned pages are all read: tables become Markdown, and a
-  vision model writes down what each chart, picture or scanned page shows, so the numbers in a chart
-  can be found by search. Each source in an answer says what kind it is (text, table, chart, scan)
-  and shows the picture it came from. Each company has its own knowledge store, plus a shared
-  library. Details: [MULTIMODAL_RAG.md](MULTIMODAL_RAG.md).
-- **Agents & insights:** agent runs with a risk tier; risky actions wait in an approval queue.
-  Rule-based operational insights come with their evidence.
-- **Reports & analytics:** factory, production, machine, workforce and activity analytics; daily,
-  weekly and monthly reports as CSV and PDF, scoped and audited.
-- **Approvals & workflow:** approvals by risk; high-risk decisions need a higher permission and a
-  rejection needs a reason. Every decision goes to an append-only audit log.
-- **Works without AI keys:** with no provider configured, the assistant and agents switch to a
-  clearly labelled demo mode instead of failing.
-
-</details>
-
-<details>
-<summary><b>🔐 Access control</b></summary>
-
-- **28 roles** (20 plant roles and 8 medical roles), each with its own menu and home page.
-- Permission-based and scoped by **factory and production line**, enforced by the server on every
-  request. Each factory's data is kept apart: a record outside the caller's factories answers 404.
-
-</details>
-
----
-
-## 🛡 Designed to be trusted
-
-| | Principle | In practice |
-|:---:|---|---|
-| 🧑‍⚖️ | **People decide, software proposes** | Agents, vision models and AI drafts recommend. An authorised person approves, and the decision is recorded. |
-| 🔐 | **Access that matches the org chart** | 28 roles; factory and line scope enforced by the server on every request; each factory's data kept apart. |
-| 🩺 | **Health records stay with the medical team** | Clinical records open only to medical roles, administrators included, and every opening is logged. Management sees anonymised counts. |
-| 🔢 | **Numbers you can trace** | Efficiency, WIP, DHU, stock and LC positions are calculated from records, with nothing estimated or filled in. |
-| 🏷 | **Simulated data is labelled** | Simulator and demo data are marked as such and never mixed with real records. |
-| 👁 | **No face recognition** | Identity comes from RFID cards at assigned workstations, never from a face or appearance. |
-
-**Built for Bangladesh:** export and BTB LCs with the 75% limit, UD / UP, EXP, GRN, AQL and packing
-lists as plants file them; Dhaka time by default; local wage rules; and the roles of an RMG plant
-from merchandiser to the medical centre.
-
----
-
-## 🏗 Architecture
+BunonBrain closes that gap with one loop, used by every module:
 
 ```mermaid
 flowchart LR
-    user(["👷 Browser<br/>office · floor · phone"])
-
-    subgraph V["Vercel"]
-        web["Next.js 15 website + app<br/>/api and /hubs forwarded"]
-    end
-
-    subgraph R["Render · Singapore"]
-        api["ASP.NET Core 10 API<br/>auth · permissions · audit<br/>planning · documents · QC · medical"]
-        hubs["SignalR hubs<br/>factory · monitoring · medical"]
-        rag["Multimodal RAG service<br/>LangChain + Qdrant + vision"]
-        api --- hubs
-    end
-
-    subgraph S["Supabase"]
-        db[("PostgreSQL + pgvector<br/>production database")]
-        demo[("Demo database<br/>reset every day")]
-    end
-
-    ai["AI providers<br/>OpenAI · Gemini · Anthropic"]
-    iot["Machines & sensors<br/>MQTT · HTTP"]
-    cv["Computer vision<br/>YOLO + ByteTrack"]
-    mail["Factory mailboxes<br/>IMAP"]
-
-    user --> web --> api
-    api --> db
-    api --> demo
-    api --> rag
-    api -.->|optional| ai
-    rag -.-> ai
-    iot --> api
-    cv --> api
-    mail --> api
+    A["Connect<br/>records, mail, photos,<br/>sensors, cameras"] --> B["See<br/>status calculated<br/>from records"]
+    B --> C["Check<br/>rules first,<br/>then AI"]
+    C --> D["Decide<br/>an authorised<br/>person approves"]
+    D --> E["Record<br/>append-only<br/>audit log"]
+    E -.-> B
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class A,B,C,E dark
+    class D lime
 ```
 
-- The browser talks only to the website, which forwards `/api/*` and `/hubs/*` to the API.
-- The API owns all data and every AI call. Without AI keys it still runs, with labelled demo answers.
-- A demo session is routed to its own database; real users and background jobs never touch it.
+<p align="center"><sub>In every diagram here, lime marks the step where a person decides.</sub></p>
 
 ---
 
-## 🧰 Tech stack
+## All 21 features
 
-| Layer | Technology |
+★ marks the eight features shown in detail below.
+
+| Production | Commercial | Live floor | People | Intelligence |
+|---|---|---|---|---|
+| ★ [Production planning](#01--production-planning) | ★ [Document automation](#03--document-automation) | ★ [Live floor monitoring](#05--live-factory-floor) | [Workforce & attendance](#the-other-thirteen) | ★ [Ask BunonBrain](#07--ask-bunonbrain) |
+| [Output & efficiency](#the-other-thirteen) | ★ [LC & bank verification](#04--lc-and-bank-verification) | [Machine monitoring (IoT)](#the-other-thirteen) | ★ [Medical centre](#06--medical-centre) | [Factory Brain](#the-other-thirteen) |
+| ★ [AI quality inspection](#02--ai-quality-inspection) | [Merchandising](#the-other-thirteen) | [Camera AI & vision](#the-other-thirteen) | [Compliance](#the-other-thirteen) | ★ [Agents & approvals](#08--ai-agents-and-approvals) |
+| [Maintenance](#the-other-thirteen) | [AI email inbox](#the-other-thirteen) | | [Access control & audit](#the-other-thirteen) | [Excel AI](#the-other-thirteen) |
+| | [Procurement, store & accounts](#the-other-thirteen) | | | [Analytics & reports](#the-other-thirteen) |
+
+---
+
+### 01 · Production planning
+
+**Know by mid-shift which line will miss its target, and which order that puts at risk.**
+
+<img src=".github/readme/v3/planning.webp" alt="Planning monitor: 742 of 975 pieces, three lines behind target and the progress of four orders" align="left" width="500" />
+
+**What it does.** Splits orders over sewing lines, sets versioned targets, and publishes a daily plan after approval. The monitor then compares each line with that plan.
+
+**How it is built.** Pure planning rules in the .NET application layer, tested without a database. Capacity comes from productive minutes, operators, efficiency and SMV. If an input is missing, it says which one instead of guessing.
+
+**Connects to.** Output and efficiency, machine counters, merchandising, approvals.
+
+<br clear="all" />
+
+```mermaid
+flowchart LR
+    O["Buyer order<br/>+ style SMV"] --> L["Allocate<br/>to lines"] --> T["Targets and<br/>capacity check"] --> P["Plan<br/>approved"] --> M["Planned<br/>vs actual"] --> X["Exceptions and<br/>delivery risk"]
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class O,L,T,M,X dark
+    class P lime
+```
+
+---
+
+### 02 · AI quality inspection
+
+**A photo becomes a located, explained defect. An inspector has the last word.**
+
+<img src=".github/readme/v3/qc.webp" alt="A model prediction: a hole, 95% confidence, with its meaning, likely cause, recommended action and critical severity" align="right" width="440" />
+
+**What it does.** Reads a garment photo or a live camera at the inspection table. For each defect it gives the position, what it sees, why it usually happens and what to do. The inspector accepts, corrects or rejects each finding.
+
+**How it is built.** Uploads are identified by their bytes, never by file name. The vision provider is replaceable: a vision LLM or your own HTTP model. Defect rates and DHU use reviewed findings only.
+
+**Connects to.** A major or critical defect alerts the QC officers and that line's supervisor at once.
+
+<br clear="all" />
+
+```mermaid
+flowchart LR
+    I["Garment photo<br/>or live camera"] --> V["Vision model<br/>defects + boxes"] --> R["Inspector<br/>reviews"] --> D["DHU and<br/>defect rates"]
+    V -->|"major or critical"| N["Alert to QC and<br/>line supervisor"]
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class I,V,D,N dark
+    class R lime
+```
+
+---
+
+### 03 · Document automation
+
+**71 factory document types across 12 departments, filled from records instead of retyped.**
+
+<img src=".github/readme/v3/documents.webp" alt="The document list, with reports generated automatically from factory records" align="left" width="500" />
+
+**What it does.** Generates reports from records on a schedule, calculates forms such as AQL, 4-point fabric scoring, costing and wages, and reads uploaded files.
+
+**How it is built.** Rules read a file first. AI is asked only for fields that are still empty, and its values are checked against the text of the file. Every document is versioned and exports to PDF, Excel and Word.
+
+**Connects to.** Every department: attendance, store, quality, merchandising, commercial and compliance.
+
+<br clear="all" />
+
+```mermaid
+flowchart LR
+    R["Factory records"] --> G["Generate<br/>and calculate"]
+    U["Uploaded PDF,<br/>scan or Excel"] --> E["Rules read it,<br/>AI fills the gaps"]
+    G --> C["Cross-checks"]
+    E --> C --> A["Review and<br/>approval by risk"] --> F["Versioned file<br/>PDF · XLSX · DOCX"]
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class R,U,G,E,C,F dark
+    class A lime
+```
+
+---
+
+### 04 · LC and bank verification
+
+**Catch the mismatch in the factory, while it can still be fixed.**
+
+<p align="center"><img src=".github/readme/v3/lc.webp" alt="A sample invoice with four warnings: wrong currency against the LC, value over the LC limit, unit price different from the PO, and PO currency mismatch" width="100%" /></p>
+<p align="center"><sub>A sample invoice with deliberate mistakes. It is in the wrong currency, over the LC's value with tolerance, and at a price the PO never agreed. All of it is flagged on save.</sub></p>
+
+```mermaid
+flowchart LR
+    LC["Export LC<br/>+ accepted amendments"] --> K{"Checked against<br/>each other"}
+    INV["Commercial invoice"] --> K
+    PL["Packing list"] --> K
+    PO["Buyer PO"] --> K
+    SH["Shipment"] --> K
+    K --> W["Warnings that name<br/>the document and figure"] --> P["Officer corrects<br/>or explains"] --> B["Bank<br/>submission"]
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class LC,INV,PL,PO,SH,K,W,B dark
+    class P lime
+```
+
+| Check | What is compared |
 |---|---|
-| **Frontend** | Next.js 15.5 (App Router), TypeScript, Tailwind CSS, Zustand, React Hook Form + Zod, Recharts, React Flow, Three.js (React Three Fiber), Framer Motion, SignalR client |
-| **Backend** | ASP.NET Core 10, EF Core + Npgsql, FluentValidation, JWT + BCrypt, SignalR, MQTTnet, MailKit (IMAP), PdfPig, SkiaSharp, Swagger |
-| **Data** | PostgreSQL with pgvector (Supabase), separate demo database |
-| **AI** | OpenAI, Google Gemini or Anthropic (chosen in Settings), embeddings for retrieval, vision models for QC, camera AI and reading PDF charts and scans |
-| **Python services** | Multimodal RAG: LangChain, Qdrant, PyMuPDF (tables and figures), a vision model for charts, diagrams and scans · Computer vision: FastAPI, Ultralytics YOLO, ByteTrack, OpenCV, PyTorch |
-| **Hosting** | Vercel (website), Render (API with a persistent disk, RAG), Supabase (databases) |
-| **Testing** | xUnit + Testcontainers (real PostgreSQL), Playwright end-to-end, pytest |
+| **Value** | All invoices drawn on the LC, against its value with tolerance |
+| **Back-to-back LCs** | Their total, against the usual limit of 75% of the master LC |
+| **Dates** | Shipment, expiry and presentation period, against the LC as amended |
+| **Parties and currency** | Buyer and currency on the invoice, against the LC and the PO |
+| **Supplier bills** | Three-way match: bill, purchase order and goods received |
+
+These checks are fixed rules in code, so the same documents always give the same result.
 
 ---
 
-## ✅ Engineering quality
+### 05 · Live factory floor
 
-- **2,800+ automated backend tests** (xUnit), including database tests on a real PostgreSQL +
-  pgvector container and an endpoint access matrix that checks every role against every route.
-- **Browser end-to-end tests** (Playwright) on a disposable stack, plus a RAG golden-set evaluation.
-- **No test can reach a paid AI provider:** every outbound call is intercepted or faked.
-- **Security by default:** security headers and a Content Security Policy on the website,
-  permission checks on every request, rate limiting, encrypted AI keys and mailbox passwords, and
-  an append-only audit log.
+**Every floor, line, camera and alert on one screen, updated as it happens.**
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/v3/floormap.webp" alt="Live floor map: three floors with people, machines, alerts and cameras; the sewing floor is marked Watch" /></td>
+    <td width="50%"><img src=".github/readme/v3/monitoring.webp" alt="Monitoring room with events over time, alerts and a live event feed" /></td>
+  </tr>
+  <tr>
+    <td valign="top"><sub><b>Floor map.</b> Each floor is marked OK, Watch or Act.</sub></td>
+    <td valign="top"><sub><b>Monitoring room.</b> The events here come from the simulator, and the screen says so.</sub></td>
+  </tr>
+</table>
+
+```mermaid
+flowchart LR
+    subgraph IN["Signals"]
+        M["Machines<br/>MQTT · HTTP"]
+        C["Cameras<br/>webcam · YOLO"]
+        R["RFID readers"]
+    end
+    subgraph API["One event pipeline"]
+        V["Validate device<br/>and time"] --> S["State, count<br/>or identity"] --> A["Alert rules"]
+    end
+    M --> V
+    C --> V
+    R --> V
+    style IN fill:transparent,stroke:#8a8a8a,stroke-dasharray:4 4
+    style API fill:transparent,stroke:#8a8a8a,stroke-dasharray:4 4
+    A --> H["SignalR"] --> O["Operator acknowledges,<br/>escalates or resolves"]
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class M,C,R,V,S,A,H dark
+    class O lime
+```
+
+**How it is built.** Every signal enters through the .NET API and is scoped by factory and line before it reaches a screen. Simulated data uses the same route as real devices, stays labelled, and is never added to real figures. **Connects to** machine monitoring, camera AI, attendance and maintenance.
 
 ---
 
-## 💻 Run it locally
+### 06 · Medical centre
+
+**A full factory clinic, private from management by design.**
+
+<img src=".github/readme/v3/medical.webp" alt="Medical dashboard with active emergencies, appointments, medicine stock and emergency instructions in Bangla and English" align="right" width="500" />
+
+**What it does.** Emergencies raised from the floor and answered live, visits with vital signs, prescriptions, medicine stock, checkup campaigns, hospital referrals and occupational injuries. Emergency steps are shown in Bangla and English.
+
+**How it is built.** Three roles: Medical Admin, Doctor and Nurse. Clinical permissions are left out of the Factory Admin and Super Admin roles, and every opening of a record is logged.
+
+**Connects to.** The worker register and the live alert channel. Management reports show counts, never names.
+
+<br clear="all" />
+
+```mermaid
+flowchart LR
+    F["Emergency<br/>or walk-in"] --> N["Nurse<br/>triage, vitals"] --> D["Doctor<br/>diagnoses,<br/>prescribes"] --> S["Medicine store<br/>first expiry, first out"]
+    D --> H["Hospital referral"]
+    D -.->|"counts only"| M["Management<br/>report"]
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class F,N,S,H,M dark
+    class D lime
+```
+
+---
+
+### 07 · Ask BunonBrain
+
+**Ask the factory's own manuals. Get an answer with its page number.**
+
+<img src=".github/readme/v3/ask.webp" alt="An answer about the 4-point fabric system, citing page 5 of the factory's quality manual and noting a likely typo in it" align="left" width="500" />
+
+**What it does.** Answers from uploaded PDFs, including tables, charts, diagrams and scanned pages. In this real answer it also noticed that the manual's own ranges overlap.
+
+**How it is built.** Tables become Markdown. A vision model describes each chart or scan, so the numbers inside pictures can be searched. Each company has its own store plus a shared library.
+
+**Connects to.** AI agents, which consult the same documents. Details in [MULTIMODAL_RAG.md](MULTIMODAL_RAG.md).
+
+<br clear="all" />
+
+```mermaid
+flowchart LR
+    subgraph ING["When a PDF is added"]
+        P["PDF"] --> T["Text and tables"]
+        P --> V["Charts and scans<br/>read by a vision model"]
+        T --> Q[("Qdrant<br/>one store per company")]
+        V --> Q
+    end
+    subgraph ANS["When someone asks"]
+        U["Question"] --> S["Find the best<br/>passages"] --> G["LLM writes<br/>the answer"] --> R["Answer + source page<br/>+ picture"]
+    end
+    Q --> S
+    style ING fill:transparent,stroke:#8a8a8a,stroke-dasharray:4 4
+    style ANS fill:transparent,stroke:#8a8a8a,stroke-dasharray:4 4
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    class P,T,V,Q,U,S,G,R dark
+```
+
+---
+
+### 08 · AI agents and approvals
+
+**Agents do the reading. People keep the authority.**
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/v3/agents.webp" alt="The agents page: line efficiency, maintenance and manager agents with their risk level and the data they read" /></td>
+    <td width="50%"><img src=".github/readme/v3/approvals.webp" alt="The approval queue: an agent's recommendation with its reasoning and Approve and Reject buttons" /></td>
+  </tr>
+  <tr>
+    <td valign="top"><sub><b>Agents.</b> Each one shows its risk level and which data it reads.</sub></td>
+    <td valign="top"><sub><b>Approvals.</b> The reasoning sits next to the decision.</sub></td>
+  </tr>
+</table>
+
+```mermaid
+flowchart LR
+    D["Company data<br/>+ documents"] --> A["Agent finding"] --> K{"Risk"}
+    K -->|low| I["Saved as<br/>an insight"]
+    K -->|"medium or high"| Q["Manager approves<br/>or rejects"]
+    Q --> L["Audit log"]
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class D,A,K,I,L dark
+    class Q lime
+```
+
+**How it is built.** An agent reads only its own company's data. High-risk decisions need a separate permission, and a rejection needs a reason. **Connects to** Ask, floor alerts, insights and Excel AI, whose proposed changes wait in the same queue.
+
+---
+
+### The other thirteen
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src=".github/readme/v3/brain.webp" alt="Factory Brain: every module around one core" /><br /><b>Factory Brain</b><br /><sub>Senses, memory, thinking and actions of the plant as one map.</sub></td>
+    <td width="33%" valign="top"><img src=".github/readme/v3/production.webp" alt="Planned and actual output by date and by line" /><br /><b>Output & efficiency</b><br /><sub>Planned and actual pieces by day, line and shift.</sub></td>
+    <td width="33%" valign="top"><img src=".github/readme/v3/merch.webp" alt="Merchandising milestones and deadlines" /><br /><b>Merchandising</b><br /><sub>Buyer milestones, overdue dates and missing papers.</sub></td>
+  </tr>
+</table>
+
+| Feature | Takes in | Does | Gives back |
+|---|---|---|---|
+| **Output & efficiency** | Hourly output, typed or imported | Compares with plan and SMV | Line efficiency, WIP, bottlenecks, balancing proposals |
+| **Machine monitoring (IoT)** | Telemetry over MQTT or HTTP | Derives machine state, counts pieces | Running, idle, stopped or error; downtime |
+| **Maintenance** | Breakdowns and service plans | Records causes, checks spare parts in store | Reminders, requisitions, downtime register |
+| **Merchandising** | POs, tech packs, spec sheets | Extracts values with their quoted source | Milestones and conflicts between documents |
+| **AI email inbox** | Factory mailboxes over IMAP | Turns attachments into draft documents | Reply drafts, which a person sends |
+| **Procurement, store & accounts** | Purchase orders, goods received, bills | Three-way match, stock ledger | Payment warnings, reorder levels |
+| **Compliance** | Licences, audits, fire drills, training | Tracks expiry dates | Reminders 30, 15 and 7 days ahead |
+| **Camera AI & computer vision** | Webcam frames or camera streams | Vision model, or YOLO + ByteTrack | People, helmets, vests and possible incidents |
+| **Factory Brain** | Activity from every module | Links it into one graph | What feeds what, and what is live |
+| **Workforce & attendance** | RFID reads, shifts, leave | Applies shift and overtime rules | Attendance, approvals, wage-rule checks |
+| **Excel AI** | Factory data or an uploaded workbook | Calculates with tested tools, not free text | Tables, scenarios, changes sent for approval |
+| **Analytics & reports** | All recorded activity | Calculates with stated definitions | Daily, weekly and monthly CSV and PDF |
+| **Access control & audit** | Every request | Checks 125 permissions, factory and line | A scoped answer and a permanent record |
+
+---
+
+## Architecture
+
+<p align="center"><img src=".github/readme/v3/architecture.webp" alt="Four layers: sources, the access gate, the ASP.NET Core API with eight module groups, and data and AI" width="100%" /></p>
+<p align="center"><sub>Every source passes the same gate. The API owns the data. AI is called from the servers, never from the browser.</sub></p>
+
+### Where it runs
+
+```mermaid
+flowchart LR
+    U["Browser"] --> W["Vercel<br/>Next.js 15"]
+    W -->|"/api · /hubs"| A["Render<br/>ASP.NET Core 10"]
+    A --> D[("Supabase<br/>PostgreSQL + pgvector")]
+    A --> R["Render<br/>RAG service"]
+    A -.->|"optional"| P["AI provider"]
+    R -.-> P
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    class U,W,A,D,R,P dark
+```
+
+- **One front door.** The browser talks only to the website, which forwards `/api/*` and `/hubs/*`.
+- **AI is optional.** Without a provider key, the assistant and agents switch to clearly labelled demo answers.
+- **Factories stay apart.** A record outside your factories answers 404, so its existence isn't revealed.
+
+---
+
+## Designed to be trusted
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>People decide</b><br /><sub>Models recommend. An authorised person approves, and the decision is recorded.</sub></td>
+    <td width="33%" valign="top"><b>No face recognition</b><br /><sub>Identity comes from an RFID card at an assigned workstation. Unclear cases go to manual review.</sub></td>
+    <td width="33%" valign="top"><b>Health stays private</b><br /><sub>Only medical roles open clinical records. Every opening is logged.</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Numbers you can trace</b><br /><sub>Figures are calculated from records. Missing inputs are named, never filled in.</sub></td>
+    <td valign="top"><b>Simulation is labelled</b><br /><sub>Simulated events are marked and kept out of real totals.</sub></td>
+    <td valign="top"><b>History can't be edited</b><br /><sub>Decisions go to an append-only audit log.</sub></td>
+  </tr>
+</table>
+
+---
+
+## Technology
+
+| Layer | Built with | Responsible for |
+|---|---|---|
+| **Interface** | ![Next.js](https://img.shields.io/badge/Next.js-161616?logo=nextdotjs) ![TypeScript](https://img.shields.io/badge/TypeScript-161616?logo=typescript) ![Tailwind CSS](https://img.shields.io/badge/Tailwind-161616?logo=tailwindcss) ![Three.js](https://img.shields.io/badge/Three.js-161616?logo=threedotjs) | Website and app, a menu per role, charts (Recharts), graphs (React Flow) |
+| **Core API** | ![.NET](https://img.shields.io/badge/ASP.NET_Core_10-161616?logo=dotnet) ![EF Core](https://img.shields.io/badge/EF_Core-161616?logo=dotnet) ![SignalR](https://img.shields.io/badge/SignalR-161616?logo=dotnet) | Business rules, permissions, documents, audit, live updates |
+| **Data** | ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-161616?logo=postgresql) ![Supabase](https://img.shields.io/badge/Supabase-161616?logo=supabase) ![Qdrant](https://img.shields.io/badge/Qdrant-161616?logo=qdrant) | System of record; document vectors for search |
+| **AI** | ![LangChain](https://img.shields.io/badge/LangChain-161616?logo=langchain) ![OpenAI](https://img.shields.io/badge/OpenAI-161616) ![Gemini](https://img.shields.io/badge/Gemini-161616?logo=googlegemini) ![Anthropic](https://img.shields.io/badge/Anthropic-161616?logo=anthropic) | Answers, agents, reading files, defect detection |
+| **Vision** | ![Python](https://img.shields.io/badge/Python-161616?logo=python) ![PyTorch](https://img.shields.io/badge/PyTorch-161616?logo=pytorch) ![FastAPI](https://img.shields.io/badge/FastAPI-161616?logo=fastapi) ![OpenCV](https://img.shields.io/badge/OpenCV-161616?logo=opencv) | Person detection (YOLO), tracking (ByteTrack), work zones |
+| **Devices** | ![MQTT](https://img.shields.io/badge/MQTT-161616?logo=mqtt) ![ESP32](https://img.shields.io/badge/ESP32-161616?logo=espressif) | Machine state, piece counts, device health |
+| **Delivery** | ![Vercel](https://img.shields.io/badge/Vercel-161616?logo=vercel) ![Render](https://img.shields.io/badge/Render-161616?logo=render) ![Docker](https://img.shields.io/badge/Docker-161616?logo=docker) ![Playwright](https://img.shields.io/badge/Playwright-161616) | Hosting, containers, browser tests |
+
+---
+
+## Engineering quality
+
+| | |
+|---|---|
+| **2,800+ backend tests** | xUnit, with database tests on a real PostgreSQL + pgvector container |
+| **Every role, every route** | An access matrix checks who may call each endpoint |
+| **Browser tests** | Playwright on a disposable stack, plus a RAG golden-set evaluation |
+| **No paid calls in tests** | Every outbound call is intercepted or faked |
+| **Secure defaults** | Content Security Policy, rate limits, encrypted AI keys and mailbox passwords |
+
+---
+
+## Run it locally
+
+The website and the API are enough to start. The two Python services are optional.
 
 <details>
 <summary><b>Prerequisites</b></summary>
@@ -527,7 +567,7 @@ Details: [computer-vision/README.md](computer-vision/README.md).
 </details>
 
 <details>
-<summary><b>⚙ Configuration reference</b></summary>
+<summary><b>Configuration reference</b></summary>
 
 | App | How it finds the root `.env` | Main keys |
 |---|---|---|
@@ -558,12 +598,13 @@ Details: [computer-vision/README.md](computer-vision/README.md).
 </details>
 
 <details>
-<summary><b>🔌 API overview</b></summary>
+<summary><b>API overview</b></summary>
 
 | Route | Purpose |
 |---|---|
 | `/api/auth/{login,refresh,logout,me}` | Cookie / JWT authentication |
-| `/api/auth/demo/*` | The interactive demo: open a session, switch role |
+| `/api/auth/judge` | The public demo: open the sample company as a role |
+| `/api/auth/demo/*` | The separate sample-data demo, when a server has it enabled |
 | `/api/ask` | Ask a question (multimodal RAG + LLM); sources carry their kind and picture link |
 | `/api/ask/images/{store}/{assetId}` | The picture behind a cited chart, diagram or scanned page |
 | `/api/agents`, `/api/agents/{id}/working`, `/api/agents/{id}/run` | Agents per company: list, how each works (live readings + question + history), run |
@@ -586,7 +627,7 @@ Details: [computer-vision/README.md](computer-vision/README.md).
 </details>
 
 <details>
-<summary><b>🧪 Tests and scripts</b></summary>
+<summary><b>Tests and scripts</b></summary>
 
 Backend tests, from `BunonBrain.Backend/` (start Docker Desktop for the database tests):
 
@@ -616,7 +657,7 @@ python -m pytest -q
 </details>
 
 <details>
-<summary><b>🐳 Docker</b></summary>
+<summary><b>Docker</b></summary>
 
 ```bash
 docker build -f BunonBrain.Backend/BunonBrain.Api/Dockerfile -t bunonbrain-api:dev .
@@ -629,15 +670,15 @@ The container listens on port 8080 in Production mode. No secrets are baked into
 
 ---
 
-## 🌐 Deployment
+## Deployment
 
 | Service | URL | Hosting |
 |---|---|---|
-| 🌐 Website & app | https://bunonbrain.vercel.app | Vercel |
-| 🚀 Interactive demo | https://bunonbrain.vercel.app/explore-demo | Vercel + demo database |
-| ⚙ API | https://bunonbrain-api-8792.onrender.com (`GET /health`) | Render Starter, Singapore, always on |
-| 📚 RAG service | https://bunonbrain-rag.onrender.com (`GET /health`) | Render free plan (sleeps when idle) |
-| 🗄 Databases | Production and demo PostgreSQL | Supabase |
+| Website & app | https://bunonbrain.vercel.app | Vercel |
+| Interactive demo | https://bunonbrain.vercel.app/explore-demo | Vercel, on the production API |
+| API | https://bunonbrain-api-8792.onrender.com (`GET /health`) | Render Starter, Singapore, always on |
+| RAG service | https://bunonbrain-rag.onrender.com (`GET /health`) | Render free plan (sleeps when idle) |
+| Databases | Production and demo PostgreSQL | Supabase |
 
 - Merging to `main` deploys automatically; the API applies pending database migrations on startup.
 - The website's `NEXT_PUBLIC_API_URL` and `DOTNET_API_URL` are built in, so after changing them
@@ -648,7 +689,7 @@ The container listens on port 8080 in Production mode. No secrets are baked into
 
 ---
 
-## 📁 Project structure
+## Project structure
 
 ```
 FactoryBrain/
@@ -679,12 +720,12 @@ FactoryBrain/
 
 <div align="center">
 
-### Built by [shamiulriyad](https://github.com/shamiulriyad)
+<img src=".github/readme/v3/mark.webp" alt="" width="56" />
 
-**BunonBrain** · *Smart Factory. Stronger RMG.*
+**BunonBrain** · built by [shamiulriyad](https://github.com/shamiulriyad)
 
 [Website](https://bunonbrain.vercel.app) · [Live demo](https://bunonbrain.vercel.app/explore-demo) · [MIT License](LICENSE)
 
-<sub>Team photos in the demo are from Pexels. Everything in the demo is sample data.</sub>
+<sub>Screenshots show the running application with sample companies. Team photos in the demo are from Pexels.</sub>
 
 </div>

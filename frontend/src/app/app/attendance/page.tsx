@@ -81,6 +81,8 @@ function Dashboard() {
 
   const s = stats.data;
   const err = stats.error && !s ? errorMessage(stats.error) : null;
+  // The API's own counts say whether the day has any attendance record at all; a holiday has its own note.
+  const noRecords = !!s && !s.holiday && s.present === 0 && s.missingPunches === 0 && s.deviceEvents + s.manualEvents + s.simulatedEvents === 0;
 
   return (
     <div className="page" data-testid="attendance-dashboard">
@@ -129,6 +131,13 @@ function Dashboard() {
         <StatCard label="Checked in now" value={s?.checkedIn ?? "—"} icon={<LogIn size={14} />} loading={stats.loading} testId="stat-checked-in" />
       </div>
 
+      {noRecords && (
+        <p className="mt-3 text-caption text-fg-secondary" role="status" data-testid="attendance-no-records">
+          {s.date === dhakaToday() ? "No attendance has been recorded today." : `No attendance records for ${formatDate(s.date)}.`}
+          {s.absent > 0 && " Scheduled workers without a check-in count as absent once their shift has started."}
+        </p>
+      )}
+
       {/* Follow-ups: small counts that lead to the list behind them. */}
       <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 border border-border-subtle bg-surface-1 px-5 py-3 text-caption" data-testid="attendance-followups">
         {[
@@ -160,8 +169,9 @@ function Dashboard() {
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Panel flush title="Overdue breaks" icon={<Timer size={14} />} subtitle="Breaks running past their allowance right now">
           {stats.loading ? <div className="p-4"><SkeletonRows rows={3} /></div>
-            : (s?.overdueBreakList.length ?? 0) === 0 ? <EmptyState className="m-4" icon={<Coffee size={18} />} title="No overdue breaks" body="Breaks that run past their allowance appear here." />
-            : <BreakTable rows={s!.overdueBreakList} testId="overdue-breaks" />}
+            : !s ? <p className="p-4 text-caption text-fg-tertiary">Unable to load breaks.</p>
+            : s.overdueBreakList.length === 0 ? <EmptyState className="m-4" icon={<Coffee size={18} />} title="No overdue breaks" body="Breaks that run past their allowance appear here." />
+            : <BreakTable rows={s.overdueBreakList} testId="overdue-breaks" />}
         </Panel>
         <Panel flush title="Checked in" icon={<LogIn size={14} />} subtitle={open.data ? `${open.data.total} open session${open.data.total === 1 ? "" : "s"}` : undefined}
           right={<Link href="/app/attendance/records?status=Open" className="text-caption hover:underline">All</Link>}>
@@ -176,6 +186,7 @@ function Dashboard() {
         subtitle="Missing check-in or check-out. No time is invented: fix these with a correction."
         right={<Link href="/app/attendance/records?needsReview=true" className="text-caption hover:underline">All</Link>}>
         {review.loading ? <div className="p-4"><SkeletonRows rows={3} /></div>
+          : review.error && !review.data ? <ErrorState className="m-4" title="Couldn't load" body={errorMessage(review.error)} retryLabel="Try again" onRetry={() => void review.reload()} />
           : (review.data?.items.length ?? 0) === 0 ? <EmptyState className="m-4" icon={<UserCheck size={18} />} title="Nothing to review" body="Sessions with missing punches appear here." />
           : <SessionTable rows={review.data!.items} testId="review-sessions" />}
       </Panel>

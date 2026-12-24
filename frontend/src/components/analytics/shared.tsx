@@ -273,11 +273,11 @@ export function KpiGrid({ kpis, defs, className, cols = 4 }: { kpis: Kpi[]; defs
   );
 }
 
-/** "No data yet: A, B, C" for KPIs without data, each with its reason on hover. */
+/** "No data available: A, B, C" for KPIs without data, each with its reason on hover. */
 export function NoDataLine({ kpis, className }: { kpis: Kpi[]; className?: string }) {
   return (
     <p className={cn("text-caption text-fg-tertiary", className)} data-testid="kpi-no-data">
-      <span className="text-fg-secondary">No data yet:</span>{" "}
+      <span className="text-fg-secondary">No data available:</span>{" "}
       {kpis.map((k, i) => (
         <span key={k.metricId} data-testid={`kpi-${k.metricId}`} title={k.note ?? undefined}>
           {k.label}{k.availability === "NOT_PERMITTED" ? " (not for your role)" : ""}{i < kpis.length - 1 ? " · " : ""}
@@ -288,7 +288,7 @@ export function NoDataLine({ kpis, className }: { kpis: Kpi[]; className?: strin
 }
 
 /** Horizontal bars, square and thin; clicking a row drills down (e.g. filters to that line). */
-export function BarList<T>({ rows, value, label, extra, onSelect, empty = "No data in this range.", testId }: {
+export function BarList<T>({ rows, value, label, extra, onSelect, empty = "No records available for this period.", testId }: {
   rows: T[]; value: (r: T) => number; label: (r: T) => string; extra?: (r: T) => string | null; onSelect?: (r: T) => void; empty?: string; testId?: string;
 }) {
   const max = Math.max(1, ...rows.map((r) => Math.abs(value(r))));
@@ -322,7 +322,9 @@ export function BarList<T>({ rows, value, label, extra, onSelect, empty = "No da
 
 /** Output over time: columns for short series, lines (with the plan as a second line when there is one) for longer ones. */
 export function TrendChart({ points, unit = "", testId }: { points: TrendPoint[]; unit?: string; testId?: string }) {
-  if (points.length === 0 || points.every((p) => p.value === 0 && !p.planned)) return <p className="py-8 text-center text-caption text-fg-tertiary">No data in this range.</p>;
+  // Days without records arrive as zeros, so an all-zero answer doesn't say whether records exist: state only what is known.
+  if (points.length === 0 || points.every((p) => p.value === 0 && !p.planned))
+    return <p className="py-8 text-center text-caption text-fg-tertiary">{points.length === 0 ? "No records available for this period." : "Nothing above zero in this period."}</p>;
   const hasPlan = points.some((p) => p.planned != null && p.planned > 0);
   if (points.length <= 2)
     return <Columns caption="Output per period" unit={unit} testId={testId} rows={points.map((p) => ({ key: p.key, label: p.label, value: p.value }))}

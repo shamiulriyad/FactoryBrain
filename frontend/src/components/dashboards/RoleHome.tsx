@@ -5,6 +5,7 @@
 // line scope the API enforces. A person with several roles gets the dashboard of
 // their highest-ranked one.
 
+import { useEffect } from "react";
 import { Activity, AlertTriangle, BarChart3, Box, Building2, CalendarCheck, CalendarDays, Cctv, ClipboardCheck, ClipboardList, Cpu, FilePlus2, FileStack, FileText, Gauge, IdCard, KeyRound, Layers, MonitorDot, ScanLine, ScrollText, ShieldCheck, Target, Truck, UserCog, UsersRound } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -14,6 +15,7 @@ import { OpenExceptions, PlanToday } from "@/components/dashboards/blocks";
 import { P } from "@/lib/access";
 import { useResource } from "@/lib/useResource";
 import { usePendingCount } from "@/lib/useFloorStatus";
+import { refreshPendingApprovals, usePendingApprovals } from "@/services/approvals.api";
 import { dhaka } from "@/lib/monitoring";
 import { can, useAuthStore } from "@/lib/auth";
 import { docsApi, type DocListItem, type Paged } from "@/lib/documents";
@@ -47,12 +49,20 @@ const A = {
 
 type Home = ReturnType<typeof useHome>;
 
+/** Shown in a tile whose request failed and that has no earlier answer to show. */
+const failed = (r: { data: unknown; error: unknown }) => (r.error && !r.data ? "Unable to load" : null);
+
 /** Super Admin and Factory Admin: the whole system's state and its administration. */
 function AdminHome({ home, platform }: { home: Home; platform: boolean }) {
   const overview = useOverview(home.factoryId);
   const users = useResource<{ total: number }>("/api/users?pageSize=1");
   const factories = useResource<unknown[]>(platform ? "/api/factories" : null);
-  const pending = usePendingCount();
+  // The shared count is 0 before the first answer and after a failed one, so it is shown only once the queue has loaded.
+  const approvals = usePendingApprovals();
+  const canApprovals = useAuthStore((s) => can(s.user, P.ApprovalsView));
+  // The shared feed may only ask again in half a minute (it starts before the sign-in is restored on a reload).
+  useEffect(() => { if (canApprovals) void refreshPendingApprovals(); }, [canApprovals]);
+  const approvalsFailed = !!approvals.error && approvals.pendingCount === 0;
   // Today's plan with its charts stands in for the production figures when the role can see planning.
   const planning = useAuthStore((s) => can(s.user, P.PlanningView));
   return (
@@ -60,9 +70,9 @@ function AdminHome({ home, platform }: { home: Home; platform: boolean }) {
       <Hero home={home} subtitle={platform ? "Every factory on the platform: people, access and how each plant is running." : "Your factory's people, access and how it is running."} />
       <Section title="System" testId="home-admin-counts">
         <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Users" value={users.data ? users.data.total : "…"} hint="accounts you can manage" href="/app/admin/users" testId="home-users" />
-          {platform && <StatCard label="Factories" value={factories.data ? factories.data.length : "…"} hint="on the platform" href="/app/admin/factories" testId="home-factories" />}
-          <StatCard label="Waiting for approval" value={pending} hint="recommendations" href="/app/approvals" testId="home-approvals" />
+          <StatCard label="Users" value={users.data ? users.data.total : "…"} error={failed(users)} hint="accounts you can manage" href="/app/admin/users" testId="home-users" />
+          {platform && <StatCard label="Factories" value={factories.data ? factories.data.length : "…"} error={failed(factories)} hint="on the platform" href="/app/admin/factories" testId="home-factories" />}
+          <StatCard label="Waiting for approval" value={approvals.loaded ? approvals.pendingCount : "…"} error={approvalsFailed ? "Unable to load" : null} hint="recommendations" href="/app/approvals" testId="home-approvals" />
         </div>
       </Section>
       {home.factoryId && planning && <PlanToday factoryId={home.factoryId} />}
@@ -138,7 +148,7 @@ function DeviceHome({ home }: { home: Home }) {
       <Section title="Devices and machines"><OverviewGroups overview={overview} ids={["machines", "alerts"]} testId="home-kpis" /></Section>
       <Section title="Data sources" hint="When each source last delivered data" testId="home-coverage">
         <Card>
-          {!overview.data ? <div className="p-4"><Skeleton className="h-16" /></div> : coverage.length === 0 ? <Empty>No data sources reported.</Empty> : (
+          {failed(overview) ? <Empty>Unable to load the data sources.</Empty> : !overview.data ? <div className="p-4"><Skeleton className="h-16" /></div> : coverage.length === 0 ? <Empty>No data sources reported.</Empty> : (
             <table className="w-full text-caption">
               <thead><tr className="text-left text-fg-tertiary"><th className="px-4 py-2 font-medium">Source</th><th className="px-3 py-2 font-medium text-right">Records</th><th className="px-3 py-2 font-medium">Last record</th><th className="px-4 py-2 font-medium">Status</th></tr></thead>
               <tbody>{coverage.map((c) => (
@@ -223,8 +233,8 @@ function DocsHome({ home }: { home: Home }) {
       {can(home.user, P.DocumentsView) && (
         <Section title="Documents" hint={home.factory?.name} testId="home-docs">
           <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
-            <StatCard label="Waiting for you" value={action.data ? action.data.total : "…"} hint="reviews, your drafts and corrections" href={`/app/documents/list${q}&view=action`} testId="home-docs-action" />
-            <StatCard label="My documents" value={mine.data ? mine.data.total : "…"} hint="prepared or submitted by you" href={`/app/documents/list${q}&view=mine`} testId="home-docs-mine" />
+            <StatCard label="Waiting for you" value={action.data ? action.data.total : "…"} error={failed(action)} hint="reviews, your drafts and corrections" href={`/app/documents/list${q}&view=action`} testId="home-docs-action" />
+            <StatCard label="My documents" value={mine.data ? mine.data.total : "…"} error={failed(mine)} hint="prepared or submitted by you" href={`/app/documents/list${q}&view=mine`} testId="home-docs-mine" />
           </div>
         </Section>
       )}

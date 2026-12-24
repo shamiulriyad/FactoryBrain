@@ -123,13 +123,15 @@ export function OverviewGroups({ overview, ids, testId }: { overview: ReturnType
     .map((g) => [g.id, { ...g, kpis: g.kpis.filter((k) => k.availability !== "NOT_PERMITTED") }] as const)
     .filter(([, g]) => g.kpis.length > 0));
   if (groups.size === 0) return <Callout tone="info">No figures for your role here yet.</Callout>;
+  // Present and Late are plain counts, 0 with or without records: the source's own status tells the two apart.
+  const noPunches = overview.data.coverage.find((c) => c.source === "attendance_sessions")?.availability === "NO_DATA";
   const panels = ids.map((id) => {
     const g = groups.get(id);
     if (!g) return null;
     const k = (metric: string) => g.kpis.find((x) => x.metricId === metric);
     switch (id) {
       case "production": return <ProductionPanel key={id} g={g} k={k} />;
-      case "workforce": return <WorkforcePanel key={id} g={g} k={k} />;
+      case "workforce": return <WorkforcePanel key={id} g={g} k={k} noPunches={noPunches} />;
       case "overtime": return <OvertimePanel key={id} g={g} k={k} />;
       case "machines": return <MachinesPanel key={id} g={g} k={k} />;
       case "alerts": return <AlertsPanel key={id} g={g} k={k} />;
@@ -186,7 +188,7 @@ function ProductionPanel({ g, k }: { g: KpiGroup; k: KpiPick }) {
   return (
     <Panel title="Production" href={g.link} testId="home-panel-production">
       <Big value={txt(k("production.pieces"))} unit={val(k("production.pieces")) != null ? "pieces" : undefined} />
-      <p className="mt-2 mb-4 text-caption text-fg-tertiary">counted at output counters in the period</p>
+      <p className="mt-2 mb-4 text-caption text-fg-tertiary">{k("production.pieces")?.availability === "NO_DATA" ? "No output counter has reported in this period." : "counted at output counters in the period"}</p>
       <Facts rows={[
         ["Per hour", txt(k("production.pieces_per_hour"))],
         ["Achievement", txt(k("production.achievement"))],
@@ -196,7 +198,7 @@ function ProductionPanel({ g, k }: { g: KpiGroup; k: KpiPick }) {
   );
 }
 
-function WorkforcePanel({ g, k }: { g: KpiGroup; k: KpiPick }) {
+function WorkforcePanel({ g, k, noPunches }: { g: KpiGroup; k: KpiPick; noPunches: boolean }) {
   const present = val(k("attendance.present"));
   const scheduled = val(k("workers.scheduled")) ?? val(k("workers.registered"));
   const coverage = k("assignment.coverage");
@@ -204,6 +206,7 @@ function WorkforcePanel({ g, k }: { g: KpiGroup; k: KpiPick }) {
     <Panel title="People today" href={g.link} testId="home-panel-workforce">
       <Big value={present ?? "No data"} unit={scheduled != null && present != null ? `of ${scheduled} present` : undefined} />
       <p className="mt-2 text-caption text-fg-tertiary">{txt(k("attendance.rate"))} attendance</p>
+      {noPunches && <p className="mt-2 text-caption text-fg-secondary" data-testid="home-no-attendance">No attendance has been recorded today.</p>}
       {present != null && scheduled != null && <Meter value={present} max={scheduled} label={`${present} of ${scheduled} present`} className="mt-3" />}
       {coverage?.numerator != null && coverage.denominator != null && (
         <div className="mt-4">

@@ -92,12 +92,21 @@ public sealed class AnalyticsContext
     internal AnalyticsContext On(BunonBrainDbContext db) =>
         ReferenceEquals(db, _db) ? this : new AnalyticsContext(db, Caller, Filter, Period, Zone, Source, EventSource, ScopeLabel, Filters, Now);
 
+    /// <summary>The same request over other days (the comparison period of a module page).</summary>
+    internal AnalyticsContext For(DateOnly from, DateOnly to) => new(_db, Caller, Filter with { From = from, To = to },
+        AnalyticsPeriod.Resolve(from, to, Zone, Now, ModuleContext.MaxDays) with { TimeZone = Period.TimeZone }, Zone, Source, EventSource, ScopeLabel, Filters, Now);
+
     public static readonly IReadOnlyList<string> EventSources = new[] { "DEVICE", "MANUAL", "SIMULATOR" };
 
-    public static async Task<AccessResult<AnalyticsContext>> CreateAsync(BunonBrainDbContext db, AccessContext caller, AnalyticsFilter f, CancellationToken ct)
+    /// <param name="modules">
+    /// A module analytics request: the module checks its own permissions (a store officer has none of the sections
+    /// here but may see supply analytics), and its range may be longer because it reads grouped rows.
+    /// </param>
+    public static async Task<AccessResult<AnalyticsContext>> CreateAsync(BunonBrainDbContext db, AccessContext caller, AnalyticsFilter f, CancellationToken ct,
+        bool modules = false)
     {
         static AccessResult<AnalyticsContext> Bad(string code, string message) => AccessResult<AnalyticsContext>.Invalid(code, message);
-        if (AnalyticsSections.For(caller).Count == 0)
+        if (!modules && AnalyticsSections.For(caller).Count == 0)
             return AccessResult<AnalyticsContext>.Forbidden("analytics_access_required", "Your role doesn't include any analytics data.");
         var filters = new List<ReportFilter>();
         // The factory's code, name and time zone (its attendance policy) come in one round trip:
@@ -172,7 +181,7 @@ public sealed class AnalyticsContext
         var zone = AttendanceRules.ResolveTimeZone(tzId ?? AttendanceRules.DefaultTimeZone) ?? TimeZoneInfo.Utc;
         if (f.From is { } a && f.To is { } b && b < a) return Bad("invalid_period", "The end date can't be before the start date.");
         var now = DateTimeOffset.UtcNow;
-        var period = AnalyticsPeriod.Resolve(f.From, f.To, zone, now) with { TimeZone = tzId ?? AttendanceRules.DefaultTimeZone };
+        var period = AnalyticsPeriod.Resolve(f.From, f.To, zone, now, modules ? ModuleContext.MaxDays : AnalyticsPeriod.MaxDays) with { TimeZone = tzId ?? AttendanceRules.DefaultTimeZone };
         var scope = f.FactoryId is not null ? $"{factoryInfo!.Code} · {factoryInfo.Name}"
             : caller.Scope == RoleScope.Platform ? "All factories"
             : caller.FactoryIds.Count == 1 ? (factoryInfo is null ? "Your factory" : $"{factoryInfo.Code} · {factoryInfo.Name}")

@@ -38,6 +38,10 @@ public static class EndpointMatrix
     private static readonly Gate Anon = Gate.Anonymous, Auth = Gate.Authenticated;
     private static Gate G(params string[] p) => Gate.Perm(p);
 
+    /// <summary>Anybody who may open at least one analytics module; the service checks the module itself.</summary>
+    private static Gate AnyModule() => G(P.ProductionView, P.PlanningView, P.QcView, P.DocCatMaintenance, P.DevicesView, P.MerchandisingView, P.InventoryView, P.DocCatProcurement, P.DocCatAccounts,
+        P.DocCatCommercial, P.WorkersView, P.AttendanceView, P.DocCatCompliance, P.MedicalReportsAggregate, P.DocumentsView, P.MonitoringView, P.ApprovalsView, P.ExcelAiView, P.DocumentsControl, P.AuditView);
+
     public static readonly IReadOnlyList<(string Method, string Route, Gate Gate)> Rows = new (string, string, Gate)[]
     {
         // Intentionally public.
@@ -354,6 +358,12 @@ public static class EndpointMatrix
         ("GET",   "/api/analytics/reports",                  G(P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView)),
         ("GET",   "/api/analytics/reports/{type}",           G(P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView)),
         ("GET",   "/api/analytics/reports/{type}/export",    G(P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView)),
+        ("GET",   "/api/analytics/modules",                  AnyModule()),
+        ("GET",   "/api/analytics/filters",                  AnyModule()),
+        ("GET",   "/api/analytics/summary",                  AnyModule()),
+        ("GET",   "/api/analytics/modules/{module}",         AnyModule()),
+        ("GET",   "/api/analytics/modules/{module}/records", AnyModule()),
+        ("GET",   "/api/analytics/modules/{module}/export",  AnyModule()),
         // Machine monitoring, production counters and IoT.
         ("POST",  "/api/iot/ingest/{channel}",               G(P.DevicesManage)),
         ("GET",   "/api/iot/overview",                       G(P.MonitoringView, P.DevicesView, P.ProductionView)),

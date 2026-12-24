@@ -81,8 +81,8 @@ public sealed record AnalyticsPeriod(DateOnly From, DateOnly To, DateTimeOffset 
         for (var d = From; d <= To; d = d.AddDays(1)) yield return d;
     }
 
-    /// <summary>Default: today. A range over <see cref="MaxDays"/> keeps its end and is shortened (Truncated).</summary>
-    public static AnalyticsPeriod Resolve(DateOnly? from, DateOnly? to, TimeZoneInfo tz, DateTimeOffset now)
+    /// <summary>Default: today. A range over <paramref name="maxDays"/> keeps its end and is shortened (Truncated).</summary>
+    public static AnalyticsPeriod Resolve(DateOnly? from, DateOnly? to, TimeZoneInfo tz, DateTimeOffset now, int maxDays = MaxDays)
     {
         var today = AttendanceCalculator.LocalDate(now, tz);
         var end = to ?? today;
@@ -90,7 +90,7 @@ public sealed record AnalyticsPeriod(DateOnly From, DateOnly To, DateTimeOffset 
         var start = from ?? end;
         if (start > end) start = end;
         var truncated = false;
-        if (end.DayNumber - start.DayNumber + 1 > MaxDays) { start = end.AddDays(-(MaxDays - 1)); truncated = true; }
+        if (end.DayNumber - start.DayNumber + 1 > maxDays) { start = end.AddDays(-(maxDays - 1)); truncated = true; }
         var fromUtc = AttendanceCalculator.ToUtc(start, TimeOnly.MinValue, tz);
         var toUtc = AttendanceCalculator.ToUtc(end.AddDays(1), TimeOnly.MinValue, tz);
         if (toUtc > now) toUtc = now;

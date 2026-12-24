@@ -1,5 +1,7 @@
 ﻿node_modules/
 .next/
+# ONNX runtime files, copied from node_modules by frontend/scripts/copy-ort.mjs
+frontend/public/ort/
 .env
 .env.local
 .env*.local
@@ -41,6 +43,7 @@ IOT_INTEGRATION.md
 MAIN_FEATURES.md
 MONITORING_EVENTS.md
 PLANNING.md
+
 
 # QC inspection images (default store: BunonBrain.Api/App_Data/qc-images)
 App_Data/

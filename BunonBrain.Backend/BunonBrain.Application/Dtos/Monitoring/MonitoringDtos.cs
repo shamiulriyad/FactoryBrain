@@ -308,6 +308,19 @@ public sealed record StopSimulationRequest(string? Reason = null);
 public sealed record TriggerSimulatedEventRequest(Guid FactoryId, string EventType, Guid? CameraId = null, Guid? ZoneId = null, Guid? DeviceId = null,
     string? TrackId = null, double? Confidence = null, string? Activity = null, string? ToStatus = null);
 
+/// <summary>
+/// One signal of a video test: the browser analysed a recorded video and a
+/// rule fired. <c>Kind</c>: PERSON_DETECTED, PERSON_LOST or WORK_STATE (then
+/// <c>State</c> is WORKING, NO_WORK_MOVEMENT or WALKING). <c>Seq</c> numbers
+/// the run's signals, so a retry is never stored twice.
+/// </summary>
+public sealed record VideoTestSignal(int Seq, string Kind, string TrackId, double? Confidence = null, string? State = null, string? PreviousState = null,
+    double? VideoSeconds = null);
+
+public sealed record VideoTestSignalsRequest(Guid FactoryId, Guid CameraId, Guid RunId, IReadOnlyList<VideoTestSignal>? Signals);
+
+public sealed record VideoTestSignalsResult(int Stored, int Duplicates, IReadOnlyList<MonitoringEventDto> Events);
+
 public sealed record SimulationRunDto(
     Guid Id, Guid FactoryId, string FactoryCode, string Status, IReadOnlyList<MonRef> Cameras, IReadOnlyList<string> EventTypes,
     int EventsPerMinute, int DurationMinutes, int EventCount, DateTimeOffset StartedAt, string StartedByEmail, DateTimeOffset EndsAt,

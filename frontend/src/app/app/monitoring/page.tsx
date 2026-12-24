@@ -10,7 +10,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Cctv, Cpu, Activity, ArrowRight, Factory as FactoryIcon, Filter, FlaskConical, Fingerprint, PersonStanding, X } from "lucide-react";
+import { Bell, Cctv, Cpu, Activity, ArrowRight, Factory as FactoryIcon, Film, Filter, FlaskConical, Fingerprint, PersonStanding, X } from "lucide-react";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -89,6 +89,7 @@ function Room() {
 
   const [activityKey, setActivityKey] = useState(0);
   const [machineKey, setMachineKey] = useState(0);
+  const canTestVideo = useCan(P.MonitoringView);
   const canSeeMachines = useCan(P.MonitoringView, P.DevicesView, P.ProductionView);
   const hub = useMonitoringHub(factory || null, {
     onEvent: (e) => {
@@ -129,6 +130,11 @@ function Room() {
                 <option value="">All my factories</option>
                 {factories.map((f) => <option key={f.id} value={f.id}>{f.code} · {f.name}</option>)}
               </FilterSelect>
+            )}
+            {canTestVideo && (
+              <Link href={`${MON}/video-test`} className="inline-flex h-8 items-center gap-1.5 px-2 text-caption text-[var(--accent)]" data-testid="room-video-test">
+                <Film size={13} aria-hidden /> Test with a video
+              </Link>
             )}
             <Button size="sm" variant={showFilters || activeFilters ? "secondary" : "ghost"} iconLeft={<Filter size={13} />} onClick={() => setShowFilters((s) => !s)} data-testid="room-filters-toggle">
               Filters{activeFilters ? ` (${activeFilters})` : ""}
@@ -192,7 +198,7 @@ function Room() {
           {allSimulated && (
             <p className="flex items-center gap-2 border border-border-subtle bg-surface-1 px-4 py-2.5 text-caption text-fg-secondary" data-testid="room-simulated-note">
               <FlaskConical size={13} className="shrink-0 text-[var(--risk-medium)]" aria-hidden />
-              Every event and alert here comes from the monitoring simulator (marked Simulated), not from real cameras or machines.
+              Every event and alert here comes from the monitoring simulator or a video test (marked Simulated), not from real cameras or machines.
             </p>
           )}
 

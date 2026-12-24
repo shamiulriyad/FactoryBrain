@@ -346,7 +346,10 @@ export const ACTIVITY_LABEL: Record<string, string> = {
   MATERIAL_PICKING: "Material picking",
   MACHINE_OPERATION: "Machine operation",
   QUALITY_INSPECTION: "Quality inspection",
-  PACKING: "Packing"
+  PACKING: "Packing",
+  // Video test (a rule on hands and posture).
+  WORKING: "Working",
+  NO_WORK_MOVEMENT: "No work movement"
 };
 
 /** "BUTTON_ATTACHING" → "Button attaching" for labels without a fixed name (factory-specific classes). */
@@ -368,7 +371,9 @@ export const ACTIVITY_COLOR: Record<string, string> = {
   MATERIAL_PICKING: "#ca8a04",
   MACHINE_OPERATION: "#0369a1",
   QUALITY_INSPECTION: "#16a34a",
-  PACKING: "#be185d"
+  PACKING: "#be185d",
+  WORKING: "#22c55e",
+  NO_WORK_MOVEMENT: "#ef4444"
 };
 
 const EXTRA_COLORS = ["#4f46e5", "#0891b2", "#65a30d", "#c026d3", "#b45309", "#475569"];

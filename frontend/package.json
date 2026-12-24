@@ -9,6 +9,7 @@
     "lint": "next lint",
     "smoke": "node scripts/smoke.mjs",
     "test:rag": "node scripts/test-rag.mjs",
+    "test:floor-vision": "node --test scripts/test-floor-vision.mjs",
     "e2e": "node e2e/run-e2e.mjs",
     "probe": "node scripts/probe.mjs",
     "sensor:live": "node scripts/sensor-live.mjs"
@@ -27,6 +28,7 @@
     "lucide-react": "0.460.0",
     "next": "15.5.29",
     "next-themes": "0.3.0",
+    "onnxruntime-web": "1.31.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-hook-form": "7.53.0",

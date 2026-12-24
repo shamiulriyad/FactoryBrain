@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { Hero } from "@/components/v2/Hero";
+import { FloorWatch } from "@/components/v2/FloorWatch";
 import { HowSteps } from "@/components/v2/HowSteps";
 import { DecisionFile } from "@/components/v2/DecisionFile";
 import { Journeys } from "@/components/v2/Journeys";
@@ -80,7 +81,7 @@ const QUESTIONS = [
 const TRUST = [
   { icon: Workflow, title: "People decide", body: "AI proposes. An authorised person approves, and rejection needs a reason." },
   { icon: FileCheck2, title: "Every number traceable", body: "Efficiency, DHU and stock are calculated from records. Nothing is guessed." },
-  { icon: EyeOff, title: "No face recognition", body: "Cameras look at garments, workstations and safety gear, never at faces." },
+  { icon: EyeOff, title: "No face recognition", body: "Cameras look at garments, hands, workstations and safety gear, never at faces." },
   { icon: HeartPulse, title: "Health stays private", body: "Clinical records open to the medical team only. Management sees counts." },
   { icon: Building2, title: "Each company apart", body: "Every record belongs to one company, and no other company can ever open it." },
   { icon: ScrollText, title: "Every decision logged", body: "Approvals and access changes go to a log that cannot be edited." },
@@ -90,6 +91,12 @@ const WHY_NOW = [
   { title: "Price alone won't win", body: "As Bangladesh leaves LDC status, duty-free access to key markets narrows. Factories compete on speed, quality and proof." },
   { title: "Wages are rising", body: "Higher minimum wages mean every worker-hour must produce more. Lost hours on a slow line cost more than ever." },
   { title: "Buyers want evidence", body: "Due-diligence rules and the EU's coming digital product passport ask for traceable, digital records of every order." },
+];
+
+const FLOOR_RULES = [
+  { title: "Finds each person", body: "Everyone gets a number for as long as they stay in view. The number says nothing about who they are." },
+  { title: "Reads hands and posture", body: "Moving hands count as work. So does a head bent over a seam, because careful sewing can look almost still." },
+  { title: "Signals the room", body: "When someone shows no work movement for the time you set, the monitoring room gets a signal and a person goes to look." },
 ];
 
 /** Ellipses that all meet at the core, as in "every part, wired into one core". */
@@ -234,6 +241,41 @@ export default async function HomePage() {
               </dl>
             </div>
           </Reveal>
+        </div>
+      </section>
+
+      {/* The floor, person by person */}
+      <section id="floor" aria-labelledby="floor-title" className="scroll-mt-24 border-t border-white/10">
+        <div className="mx-auto max-w-[1440px] px-6 py-24 lg:px-10 lg:py-32">
+          <Head
+            kicker="On the floor"
+            id="floor-title"
+            title={
+              <>
+                A sewing floor, read <span className="v2-lime">person by person.</span>
+              </>
+            }
+            note="Give the monitoring room a floor video. It follows the people in it, sees whose hands are at work and tells the room when someone's are not."
+          >
+            <BracketLink href={EXPLORE_DEMO_URL} className="mt-2">
+              Explore the demo
+            </BracketLink>
+          </Head>
+          <Reveal className="mt-14">
+            <FloorWatch />
+          </Reveal>
+          <ol className="mt-10 grid gap-8 md:grid-cols-3 md:gap-10">
+            {FLOOR_RULES.map((r, i) => (
+              <Reveal as="li" key={r.title} delay={i * 110} className="border-t border-white/10 pt-5">
+                <span className="v2-mono v2-lime text-[0.58rem]">{String(i + 1).padStart(2, "0")}</span>
+                <h3 className="mt-3 text-[1.05rem]">{r.title}</h3>
+                <p className="mt-2 text-[0.86rem] leading-relaxed text-white/55">{r.body}</p>
+              </Reveal>
+            ))}
+          </ol>
+          <p className="mt-10 max-w-[46rem] text-[0.8rem] leading-relaxed text-white/50">
+            Works on recorded video today. It reads movement, not performance, and it can be wrong, so treat a signal as a reason to look.
+          </p>
         </div>
       </section>
 

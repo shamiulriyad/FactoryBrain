@@ -22,7 +22,7 @@ export function ActivityBadge({ activity, previous, reason, confidence, classNam
   activity: string; previous?: string | null; reason?: string | null; confidence?: number | null; className?: string; garment?: boolean;
 }) {
   const unknown = activity === "UNKNOWN";
-  const what = garment ? "garment activity (trained model)" : "posture / movement";
+  const what = activity === "WORKING" || activity === "NO_WORK_MOVEMENT" ? "work state (rule on hands and posture)" : garment ? "garment activity (trained model)" : "posture / movement";
   const title = unknown
     ? `The ${what} could not be predicted${reason ? `: ${UNCERTAIN_REASON_LABEL[reason] ?? reason.toLowerCase()}` : ""}`
     : `Predicted ${what}${previous ? ` (was ${label(previous)})` : ""}. A prediction about a temporary track, not verified work.`;

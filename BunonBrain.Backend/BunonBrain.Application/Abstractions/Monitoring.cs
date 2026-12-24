@@ -64,6 +64,9 @@ public interface IMonitoringSimulatorService
     Task<AccessResult<SimulationRunDto>> StopAsync(AccessContext caller, Guid runId, StopSimulationRequest request, string? traceId, CancellationToken ct);
     Task<AccessResult<SimulatorTriggerResult>> TriggerAsync(AccessContext caller, TriggerSimulatedEventRequest request, CancellationToken ct);
 
+    /// <summary>Stores the signals of a video test (a recorded video analysed in the browser) on a camera, always as SIMULATED.</summary>
+    Task<AccessResult<VideoTestSignalsResult>> VideoSignalsAsync(AccessContext caller, VideoTestSignalsRequest request, CancellationToken ct);
+
     /// <summary>Generates the events that are due for every running run (called every second by the worker; by tests with a chosen time).</summary>
     Task<SimulatorTickResult> TickAsync(DateTimeOffset now, CancellationToken ct);
 }

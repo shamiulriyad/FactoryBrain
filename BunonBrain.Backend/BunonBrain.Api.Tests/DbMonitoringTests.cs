@@ -655,6 +655,43 @@ public sealed class DbMonitoringTests
         Assert.Contains("CK_monitoring_events_producer_source", ex.ToString());
     }
 
+    [DockerFact]
+    public async Task Video_test_signals_reach_the_room_as_simulated_and_are_stored_once()
+    {
+        var s = await NewSite();
+        var other = await NewSite();
+        var cam = await NewCamera(s, line: s.Line1);
+        const string url = "/api/monitoring/simulator/video-signals";
+        var run = Guid.NewGuid();
+        object Body(params object[] signals) => new { factoryId = s.Factory, cameraId = cam, runId = run, signals };
+        object detected = new { seq = 1, kind = "PERSON_DETECTED", trackId = "v-1", confidence = 0.8, videoSeconds = 0.6 };
+        object idle = new { seq = 2, kind = "WORK_STATE", trackId = "v-1", confidence = 0.9, state = "NO_WORK_MOVEMENT", previousState = "WORKING", videoSeconds = 7.2 };
+
+        Is(HttpStatusCode.Forbidden, await Post(url, s.Supervisor.Token, Body(detected)));
+        Is(HttpStatusCode.Forbidden, await Post(url, other.Monitor.Token, Body(detected)), "factory_out_of_scope");
+        Is(HttpStatusCode.BadRequest, await Post(url, s.Monitor.Token, Body()), "signals_invalid");
+        // One bad signal: nothing of the request is stored.
+        Is(HttpStatusCode.BadRequest, await Post(url, s.Monitor.Token,
+            Body(detected, new { seq = 2, kind = "WORK_STATE", trackId = "v-1", confidence = 0.9, state = "LAZY" })), "state_invalid");
+        Assert.Empty(await Events(s.Monitor, $"cameraId={cam}&trackId=v-1"));
+
+        var r = await Post(url, s.Monitor.Token, Body(detected, idle));
+        Is(HttpStatusCode.OK, r);
+        Assert.Equal("2", S(r.Body, "stored"));
+        var again = await Post(url, s.Monitor.Token, Body(detected, idle));
+        Assert.Equal("0", S(again.Body, "stored"));
+        Assert.Equal("2", S(again.Body, "duplicates"));
+
+        var events = await Events(s.Monitor, $"cameraId={cam}&trackId=v-1");
+        Assert.Equal(2, events.Count);
+        Assert.All(events, e => { Assert.Equal("SIMULATED", S(e, "sourceType")); Assert.Null(S(e, "verifiedWorker")); });
+        var state = events.Single(e => S(e, "eventType") == "GARMENT_ACTIVITY_CHANGED");
+        Assert.Equal("NO_WORK_MOVEMENT", S(state, "payload", "activity"));
+        Assert.Contains("No work movement seen", S(state, "summary"));
+        // A prompt to look, not an alert about a person.
+        Assert.Empty(Items(await Get($"/api/monitoring/alerts?cameraId={cam}", s.Monitor.Token)));
+    }
+
     // ─── Reviews ───────────────────────────────────────────────────────────
 
     [DockerFact]

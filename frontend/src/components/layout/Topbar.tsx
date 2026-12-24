@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, LogOut, Menu, Repeat } from "lucide-react";
+import { BookOpen, Search, LogOut, Menu, Repeat } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { logout, useAuthStore } from "@/lib/auth";
@@ -58,6 +58,19 @@ export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
           <span className="hidden sm:inline text-caption flex-1 text-left">{t("common.search")}</span>
           <span className="hidden sm:inline kbd">Ctrl K</span>
         </button>
+
+        {(isDemo || isJudge) && (
+          <Link
+            href="/explore-demo/guide"
+            data-testid="demo-guide-link"
+            aria-label="Demo guide"
+            title="Demo guide: how the demo's data works"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-subtle bg-surface-2 px-2.5 text-caption font-medium text-fg-secondary hover:text-fg-primary hover:border-border-strong"
+          >
+            <BookOpen size={14} aria-hidden="true" />
+            <span className="hidden lg:inline">Demo guide</span>
+          </Link>
+        )}
 
         {(isDemo || isJudge) && (
           <Link

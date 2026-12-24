@@ -18,7 +18,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LogIn, LogOut, RefreshCw } from "lucide-react";
+import { BookOpen, LogIn, LogOut, RefreshCw } from "lucide-react";
 import {
   demoLogin,
   demoSwitchRole,
@@ -172,6 +172,15 @@ function OpenEntry({ info, onSignedIn, onRetry }: { info: DemoInfo; onSignedIn: 
   );
 }
 
+/** Opens the guide to the demo's data; in the header of both role lists. */
+function GuideLink() {
+  return (
+    <Link href="/explore-demo/guide" data-testid="demo-guide-link" className="inline-flex h-8 items-center gap-1.5 px-2 text-caption text-accent underline-offset-4 hover:underline">
+      <BookOpen size={14} aria-hidden /> Demo guide
+    </Link>
+  );
+}
+
 function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSession; next: string; openAccess: boolean; onEnded: () => void }) {
   const router = useRouter();
   const search = useSearchParams();
@@ -214,9 +223,12 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
       <header className="border-b border-white/10">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
           <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="onDark" /></Link>
-          <Button variant="secondary" size="sm" onClick={signOut} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">
-            Leave the demo
-          </Button>
+          <div className="flex items-center gap-2">
+            <GuideLink />
+            <Button variant="secondary" size="sm" onClick={signOut} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">
+              Leave the demo
+            </Button>
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14">
@@ -291,9 +303,12 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
       <header className="border-b border-white/10">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
           <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="onDark" /></Link>
-          <Button variant="secondary" size="sm" onClick={leave} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">
-            {user ? "Leave the demo" : "Back to the website"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <GuideLink />
+            <Button variant="secondary" size="sm" onClick={leave} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">
+              {user ? "Leave the demo" : "Back to the website"}
+            </Button>
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14" data-testid="judge-demo">
@@ -309,6 +324,10 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
         </p>
         <p className="mt-1 text-caption text-fg-tertiary">
           {`Changes you make are real and visible to the company. You stay signed in for ${info.sessionHours} hours while you use it.`}
+        </p>
+        <p className="mt-3 text-caption text-fg-secondary">
+          Some pages fill during the working day, so today can look empty.{" "}
+          <Link href="/explore-demo/guide" className="text-accent underline underline-offset-4">See how the demo&apos;s data works</Link>
         </p>
         {error && (
           <div className="mt-4">

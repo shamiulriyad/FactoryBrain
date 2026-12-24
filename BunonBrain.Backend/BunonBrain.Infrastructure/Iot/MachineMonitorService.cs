@@ -11,7 +11,8 @@ namespace BunonBrain.Infrastructure.Iot;
 /// <summary>
 /// Re-derives every monitored machine's state from device health (OFFLINE /
 /// UNKNOWN), runs the timed alert rules (unexpected stoppage, long idle,
-/// counter silence, flapping) and enforces the telemetry retention period.
+/// counter silence, flapping) and enforces the telemetry retention period
+/// (days are summarised before their raw messages go, see <see cref="TelemetryHistory"/>).
 /// </summary>
 public sealed class MachineMonitorService : IMachineMonitorService
 {
@@ -65,7 +66,7 @@ public sealed class MachineMonitorService : IMachineMonitorService
         return new MachineStateRefresh(machineId, r.State, r.Changed);
     }
 
-    /// <summary>Delete raw telemetry past the retention period (at most every 10 minutes, in batches). State history and counts are kept.</summary>
+    /// <summary>Turn raw telemetry past the retention period into daily summaries (at most every 10 minutes, in batches). State history and counts are kept as they are.</summary>
     private async Task<int> RetentionAsync(CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
@@ -75,15 +76,16 @@ public sealed class MachineMonitorService : IMachineMonitorService
             _lastRetention = now;
         }
         var cutoff = now.AddDays(-_options.TelemetryRetentionDays);
+        if (!await _db.MachineTelemetry.AnyAsync(t => t.ReceivedAt < cutoff, ct)) return 0;
+        var zones = await TelemetryHistory.ZonesAsync(_db, null, ct);
         var total = 0;
         for (var i = 0; i < 20; i++)
         {
-            var batch = _db.MachineTelemetry.Where(t => t.ReceivedAt < cutoff).OrderBy(t => t.Id).Select(t => t.Id).Take(5000);
-            var n = await _db.MachineTelemetry.Where(t => batch.Contains(t.Id)).ExecuteDeleteAsync(ct);
+            var n = await TelemetryHistory.ArchiveAsync(_db, cutoff, 5000, zones, ct);
             total += n;
             if (n < 5000) break;
         }
-        if (total > 0) _log.LogInformation("Telemetry retention removed {Count} rows older than {Days} days.", total, _options.TelemetryRetentionDays);
+        if (total > 0) _log.LogInformation("Telemetry retention summarised and removed {Count} raw rows older than {Days} days.", total, _options.TelemetryRetentionDays);
         return total;
     }
 }

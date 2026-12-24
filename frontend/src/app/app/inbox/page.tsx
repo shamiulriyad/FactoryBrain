@@ -30,6 +30,8 @@ import {
   createDocumentFromMail, createMailbox, dismissMessage, draftReply, inboxPaths, reopenMessage, syncMailbox, testMailbox, updateMailbox,
   type InboxMessageDetail, type InboxPage, type InboxStatus, type Mailbox, type ReplyDraft
 } from "@/services/inbox.api";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 
 const STATUS_LABEL: Record<InboxStatus, string> = { NEW: "New", DOCUMENT_CREATED: "Document made", DISMISSED: "Dismissed" };
 const STATUS_TONE: Record<InboxStatus, BadgeTone> = { NEW: "info", DOCUMENT_CREATED: "success", DISMISSED: "neutral" };
@@ -48,11 +50,14 @@ export default function InboxPage() {
   const [status, setStatus] = useState<string>("NEW");
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [factoryId, status, term, range]);
   useEffect(() => { const t = setTimeout(() => setTerm(search.trim()), 300); return () => clearTimeout(t); }, [search]);
   const [selected, setSelected] = useState<string | null>(null);
   const [showBoxes, setShowBoxes] = useState(false);
 
-  const list = useResource<InboxPage>(reader && factoryId ? inboxPaths.messages({ factoryId, status: status || undefined, q: term || undefined, pageSize: 50 }) : null, { pollMs: 60_000 });
+  const list = useResource<InboxPage>(reader && factoryId ? inboxPaths.messages({ factoryId, status: status || undefined, q: term || undefined, from: range.from || undefined, to: range.to || undefined, page, pageSize: 50 }) : null, { pollMs: 60_000 });
   const items = useMemo(() => list.data?.items ?? [], [list.data]);
   useEffect(() => { if (selected && list.data && !items.some((m) => m.id === selected)) setSelected(null); }, [items, list.data, selected]);
 
@@ -88,6 +93,7 @@ export default function InboxPage() {
                 <option value="">All</option>
               </FilterSelect>
               <Field label="Search">{(a) => <Input id={a.id} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Subject or sender" data-testid="inbox-search" />}</Field>
+              <HistoryRange from={range.from} to={range.to} onChange={setRange} label="Received" testId="inbox-range" />
             </div>
             {list.error && !list.data ? (
               <Callout tone="danger" className="m-3" title="Could not load the inbox">{errorMessage(list.error)}</Callout>
@@ -114,6 +120,7 @@ export default function InboxPage() {
                 ))}
               </ul>
             )}
+            {list.data && list.data.total > list.data.pageSize && <Pagination page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={setPage} />}
           </Panel>
           {selected ? <MessageView id={selected} factoryId={factoryId} onChanged={() => void list.reload()} />
             : <Panel><p className="p-6 text-center text-caption text-fg-tertiary"><Mail className="mx-auto mb-2" size={20} aria-hidden />Choose a message to read it.</p></Panel>}

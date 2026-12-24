@@ -18,10 +18,11 @@ import { Pagination } from "@/components/access/shared";
 import { useFactoryOrg, useMyFactories } from "@/components/workers/shared";
 import { SearchBox, useQueryState } from "@/components/attendance/shared";
 import { AlertActionButtons, AlertActionDialog, AlertRow, LiveIndicator, MonitoringTabs, type AlertAction } from "@/components/monitoring/shared";
+import { HistoryRange } from "@/components/history/HistoryRange";
 import { useResource } from "@/lib/useResource";
 import { useMonitoringHub } from "@/lib/useMonitoringHub";
 import { P, type PagedResult } from "@/lib/access";
-import { ALERT_STATUS_LABEL, ALERT_TYPE_LABEL, MON, qs, type MonitoringAlert } from "@/lib/monitoring";
+import { ALERT_STATUS_LABEL, ALERT_TYPE_LABEL, MON, dhakaInputToIso, qs, type MonitoringAlert } from "@/lib/monitoring";
 
 export default function AlertsPage() {
   return (
@@ -37,9 +38,11 @@ function Alerts() {
   const factory = q.get("factory");
   const org = useFactoryOrg(factory || null);
   const status = q.get("status") || "ACTIVE";
+  const from = q.get("from"), to = q.get("to");
   const alerts = useResource<PagedResult<MonitoringAlert>>(`/api/monitoring/alerts${qs({
     factoryId: factory, status: status === "ALL" ? null : status, severity: q.get("severity"), alertType: q.get("type"), sourceType: q.get("source"),
-    lineId: q.get("line"), search: q.get("search"), sort: q.get("sort") || "severity", page: q.page, pageSize: 25
+    lineId: q.get("line"), search: q.get("search"), from: dhakaInputToIso(from && `${from}T00:00:00`), to: dhakaInputToIso(to && `${to}T23:59:59.999`),
+    sort: q.get("sort") || "severity", page: q.page, pageSize: 25
   })}`);
   const [acting, setActing] = useState<{ alert: MonitoringAlert; action: AlertAction } | null>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -96,6 +99,7 @@ function Alerts() {
           <option value="oldest">Oldest</option>
           <option value="updated">Recently changed</option>
         </FilterSelect>
+        <HistoryRange from={from} to={to} onChange={(r) => q.set({ from: r.from || null, to: r.to || null })} testId="alerts-range" />
         <SearchBox value={q.get("search")} onChange={(v) => q.set({ search: v || null })} placeholder="Title or ALT-number" label="Search alerts" />
       </div>
 

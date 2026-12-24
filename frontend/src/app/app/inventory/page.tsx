@@ -22,6 +22,7 @@ import { DataTable } from "@/components/analytics/shared";
 import { SearchBox, useQueryState } from "@/components/attendance/shared";
 import { useMyFactories } from "@/components/workers/shared";
 import { DOCS, Loaded, fmtDate } from "@/components/documents/shared";
+import { HistoryRange } from "@/components/history/HistoryRange";
 import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
@@ -42,7 +43,7 @@ function Inventory() {
   const factoryId = q.get("factory") || (factories && factories.length > 0 ? factories[0].id : "");
   const search = q.get("q"), category = q.get("category"), itemId = q.get("item");
   const items = useResource<InventoryItem[]>(factoryId ? inventoryApi.items({ factoryId, q: search, category }) : null);
-  const moves = useResource<Paged<StockMovement>>(factoryId ? inventoryApi.movements({ factoryId, itemId, page: q.page, pageSize: 50 }) : null);
+  const moves = useResource<Paged<StockMovement>>(factoryId ? inventoryApi.movements({ factoryId, itemId, from: q.get("from"), to: q.get("to"), page: q.page, pageSize: 50 }) : null);
   const rollStatus = q.get("rolls") || "AVAILABLE";
   const rolls = useResource<Paged<InventoryRoll>>(factoryId ? inventoryApi.rolls({ factoryId, itemId, status: rollStatus === "ALL" ? undefined : rollStatus, pageSize: 200 }) : null);
   const canManage = useCan(P.InventoryManage);
@@ -108,10 +109,13 @@ function Inventory() {
             </Loaded>
           </Panel>
           <Panel title={itemId ? "Stock ledger (one item)" : "Stock ledger"} right={itemId ? <Button size="sm" variant="ghost" onClick={() => q.set({ item: null })}>Show all items</Button> : undefined} flush ariaLabel="Stock ledger">
+            <div className="border-b border-border-subtle p-4">
+              <HistoryRange from={q.get("from")} to={q.get("to")} onChange={(r) => q.set({ from: r.from || null, to: r.to || null })} testId="inventory-range" />
+            </div>
             <Loaded res={moves}>
               {(m) => (
                 <>
-                  <DataTable testId="inventory-movements" empty="No receipts or issues yet." columns={["Date", "Item", "Kind", "Quantity", "Unit cost", "Document", "From / to", "Recorded"]}
+                  <DataTable testId="inventory-movements" empty={q.get("from") || q.get("to") ? "No receipts or issues in this period." : "No receipts or issues yet."} columns={["Date", "Item", "Kind", "Quantity", "Unit cost", "Document", "From / to", "Recorded"]}
                     rows={m.items.map((x) => [x.movementDate, `${x.itemCode} · ${x.itemName}`,
                       <Badge key="k" tone={x.kind === "RECEIPT" ? "success" : "info"}>{x.kind === "RECEIPT" ? "Received" : "Issued"}</Badge>,
                       x.quantity.toLocaleString(), x.unitCost ?? "—",

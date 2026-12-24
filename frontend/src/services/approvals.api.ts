@@ -31,7 +31,9 @@ export type ServerApproval = {
   excelAi?: ExcelAiProposal | null;
 };
 
-type ApprovalList = { pendingCount: number; items: ServerApproval[] };
+type ApprovalList = { pendingCount: number; items: ServerApproval[]; total: number; page: number; pageSize: number };
+
+export type ApprovalSearch = { q?: string; risk?: string; agentId?: string; from?: string; to?: string; sort?: "newest" | "risk"; page?: number };
 
 type PendingState = {
   /** Pending items (newest first) for the Overview card. */
@@ -49,8 +51,10 @@ export const usePendingApprovals = create<PendingState>(() => ({
   error: null,
 }));
 
-export async function fetchApprovals(filter: ApprovalFilter = "pending", limit = 100): Promise<ApprovalList> {
-  return apiJson<ApprovalList>(`/api/approvals?status=${filter}&limit=${limit}`);
+export async function fetchApprovals(filter: ApprovalFilter = "pending", limit = 100, search: ApprovalSearch = {}): Promise<ApprovalList> {
+  const p = new URLSearchParams({ status: filter, limit: String(limit) });
+  for (const [k, v] of Object.entries(search)) if (v) p.set(k, String(v));
+  return apiJson<ApprovalList>(`/api/approvals?${p}`);
 }
 
 /** Refresh the shared pending queue. Never throws; failures land in `error`. */

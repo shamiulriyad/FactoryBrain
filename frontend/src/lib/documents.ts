@@ -226,7 +226,8 @@ export const inventoryApi = {
     apiJson<InventoryItem>(`/api/inventory/items/${id}`, { method: "PUT", body })
 };
 
+export const NOTIFICATIONS_PAGE = 20;
 export const notificationsApi = {
-  list: (unread = false) => `/api/notifications${qs({ unread: unread || undefined, limit: 20 })}`,
+  list: (unread = false) => `/api/notifications${qs({ unread: unread || undefined, limit: NOTIFICATIONS_PAGE })}`,
   markRead: (ids?: string[]) => apiJson<{ marked: number }>("/api/notifications/read", { method: "POST", body: { ids: ids ?? null } })
 };

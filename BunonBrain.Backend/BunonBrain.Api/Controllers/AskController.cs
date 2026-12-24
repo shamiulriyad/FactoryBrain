@@ -105,11 +105,12 @@ public class AskController : ControllerBase
         return File(asset.Content, asset.ContentType);
     }
 
-    /// <summary>GET /api/ask/conversations — the caller's saved chats, most recent first.</summary>
+    /// <summary>GET /api/ask/conversations?q&amp;from&amp;to&amp;before&amp;limit — the caller's saved chats, most recent first (<c>before</c>: id of the last one loaded).</summary>
     [HttpGet("conversations")]
     [RequirePermission(Permissions.KnowledgeView)]
-    public async Task<IActionResult> Conversations([FromQuery] int limit = 50, CancellationToken ct = default) =>
-        Ok(await _history.ListAsync(this.Caller().UserId, limit, ct));
+    public async Task<IActionResult> Conversations([FromQuery] int limit = 50, [FromQuery] string? q = null, [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null, [FromQuery] Guid? before = null, CancellationToken ct = default) =>
+        Ok(await _history.ListAsync(this.Caller().UserId, new AskHistoryQuery(limit, q, from, to, before), ct));
 
     /// <summary>GET /api/ask/conversations/{id} — one of the caller's chats with every question and answer.</summary>
     [HttpGet("conversations/{conversationId}")]

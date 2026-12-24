@@ -270,6 +270,7 @@ public class AuditController : ControllerBase
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] string? entityType, [FromQuery] string? entityId, [FromQuery] string? action,
-        [FromQuery] Guid? actorUserId, [FromQuery] Guid? factoryId, [FromQuery] int? limit, [FromQuery] long? before, CancellationToken ct)
-        => Ok(await _audit.ListAsync(this.Caller(), new AuditQuery(entityType, entityId, action, actorUserId, factoryId, limit ?? 50, before), ct));
+        [FromQuery] Guid? actorUserId, [FromQuery] Guid? factoryId, [FromQuery] int? limit, [FromQuery] long? before,
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? q, CancellationToken ct)
+        => Ok(await _audit.ListAsync(this.Caller(), new AuditQuery(entityType, entityId, action, actorUserId, factoryId, limit ?? 50, before, from, to, q), ct));
 }

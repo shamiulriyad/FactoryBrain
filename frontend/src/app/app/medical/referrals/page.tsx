@@ -27,6 +27,7 @@ import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { HOSPITAL_KINDS, REFERRAL_STATUSES, label, medApi, type MedHospital, type MedPage, type MedReferralListItem, type MedWorker } from "@/lib/medical";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 const BASE = `${MED}/referrals`;
 type Tab = "referrals" | "hospitals";
@@ -57,11 +58,12 @@ function ReferralList({ s }: { s: ReturnType<typeof useMedScope> }) {
   const { busy, run } = useAction();
   const [worker, setWorker] = useState<MedWorker | null>(null);
   const [picking, setPicking] = useState(false);
-  const list = useResource<MedPage<MedReferralListItem>>(medApi.referralsPath({ factoryId: s.factoryId, status: s.q.get("status"), page: s.q.page, pageSize: 25 }));
+  const list = useResource<MedPage<MedReferralListItem>>(medApi.referralsPath({ factoryId: s.factoryId, status: s.q.get("status"), from: s.q.get("from"), to: s.q.get("to"), page: s.q.page, pageSize: 25 }));
   return (
     <Panel flush title="Referrals" right={decide ? <Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setPicking(true)} data-testid="referral-new">New referral</Button> : undefined}>
-      <div className="p-3 border-b border-border-subtle">
+      <div className="flex flex-wrap items-center gap-3 p-3 border-b border-border-subtle">
         <FilterSelect label="Status" value={s.q.get("status")} onChange={(v) => s.q.set({ status: v })}><Options values={REFERRAL_STATUSES} empty="All" /></FilterSelect>
+            <HistoryRange from={s.q.get("from")} to={s.q.get("to")} onChange={(d) => s.q.set(d)} />
       </div>
       <Loaded res={list}>
         {(p) => (

@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Globalization;
 using System.Security.Cryptography;
 using BunonBrain.Application.Abstractions;
@@ -83,6 +84,14 @@ public sealed class MerchDocumentService : IMerchDocumentService
         if (q.OrderId is { } oid) query = query.Where(d => d.OrderId == oid);
         if (type is { } ty) query = query.Where(d => d.Type == ty);
         if (status is { } st) query = query.Where(d => _db.MerchDocumentVersions.Any(v => v.Id == d.CurrentVersionId && v.Status == st));
+        // A document belongs to every day a version of it was uploaded.
+        var days = HistoryWindow.Of(q.From, q.To);
+        if (days.FromUtc is not null || days.BeforeUtc is not null)
+        {
+            var since = days.FromUtc ?? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
+            var before = days.BeforeUtc ?? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
+            query = query.Where(d => _db.MerchDocumentVersions.Any(v => v.DocumentId == d.Id && v.CreatedAt >= since && v.CreatedAt < before));
+        }
         if (MerchSupport.Clean(q.Q) is { } text)
         {
             var pattern = "%" + ProductionSupport.EscapeLike(text) + "%";

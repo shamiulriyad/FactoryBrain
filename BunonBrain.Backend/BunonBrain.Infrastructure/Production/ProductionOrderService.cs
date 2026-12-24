@@ -70,6 +70,8 @@ public sealed class ProductionOrderService : IProductionOrderService
             if (q.StyleId is { } sid) query = query.Where(o => o.StyleId == sid);
             if (q.FactoryId is { } fid) query = query.Where(o => o.FactoryId == fid);
             if (priority is not null) query = query.Where(o => o.Priority == priority);
+            if (q.DueFrom is { } first) query = query.Where(o => o.DueDate >= first);
+            if (q.DueTo is { } last) query = query.Where(o => o.DueDate <= last);
             if (text is not null)
             {
                 var pattern = "%" + EscapeLike(text) + "%";

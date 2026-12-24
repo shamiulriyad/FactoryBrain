@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -66,6 +67,9 @@ public sealed class MedicalDocumentService : IMedicalDocumentService
         if (q.WorkerId is { } w) query = query.Where(d => d.WorkerId == w);
         if (MedicalRules.Norm(q.SourceType) is { } st) query = query.Where(d => d.SourceType == st);
         if (q.SourceId is { } sid) query = query.Where(d => d.SourceId == sid);
+        var days = HistoryWindow.Of(q.From, q.To);
+        if (days.From is { } since) query = query.Where(d => d.CreatedAt >= since);
+        if (days.Before is { } before) query = query.Where(d => d.CreatedAt < before);
         var total = await query.CountAsync(ct);
         var items = await MedicalQueries.DocumentItemsAsync(_m, caller, query.OrderByDescending(d => d.CreatedAt).Skip((p - 1) * size).Take(size), ct);
         return AccessResult<MedPage<MedDocumentListItem>>.Ok(new MedPage<MedDocumentListItem>(items.OrderByDescending(d => d.CreatedAt).ToList(), p, size, total));

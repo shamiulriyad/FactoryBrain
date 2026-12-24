@@ -27,6 +27,7 @@ import { P } from "@/lib/access";
 import { EMERGENCY_TYPES, label, medApi, type MedEmergencyListItem, type MedFallback, type MedOrg, type MedPage, type MedWorker } from "@/lib/medical";
 import { useMedicalHub } from "@/lib/useMedicalHub";
 import { useToast } from "@/components/ui/Toast";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 const BASE = `${MED}/emergencies`;
 
@@ -46,7 +47,7 @@ function Emergencies() {
   const search = useSearchParams();
   const view = s.q.get("view") || "active";
   const list = useResource<MedPage<MedEmergencyListItem>>(
-    s.ready ? medApi.emergenciesPath({ factoryId: s.factoryId, active: view === "active", page: s.q.page, pageSize: 25 }) : null,
+    s.ready ? medApi.emergenciesPath({ factoryId: s.factoryId, active: view === "active", from: s.q.get("from"), to: s.q.get("to"), page: s.q.page, pageSize: 25 }) : null,
     { pollMs: respond ? 30_000 : 60_000 }
   );
   const fallback = useResource<MedFallback>(s.ready ? medApi.fallbackPath(s.factoryId) : null);
@@ -68,10 +69,11 @@ function Emergencies() {
         actions={
           <>
             {s.picker}
-            <FilterSelect label="Show" value={view} onChange={(v) => s.q.set({ view: v })} testId="em-view">
+            <FilterSelect label="Show" value={view} onChange={(v) => s.q.set(v === "all" ? { view: v } : { view: v, from: null, to: null })} testId="em-view">
               <option value="active">Active</option>
               <option value="all">All</option>
             </FilterSelect>
+            {view === "all" && <HistoryRange from={s.q.get("from")} to={s.q.get("to")} onChange={(d) => s.q.set(d)} label="Reported" />}
             {report && <Button variant="danger" iconLeft={<Siren size={14} />} onClick={() => setOpen(true)} data-testid="em-report">Report emergency</Button>}
           </>
         }

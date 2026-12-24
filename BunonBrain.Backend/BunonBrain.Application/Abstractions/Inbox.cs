@@ -39,7 +39,7 @@ public sealed record InboxMessageItem(Guid Id, Guid FactoryId, Guid MailboxId, s
 public sealed record InboxMessageDetail(InboxMessageItem Message, string? ToAddresses, string? BodyText, IReadOnlyList<InboxAttachmentDto> Attachments,
     string? HandledByEmail, DateTimeOffset? HandledAt);
 
-public sealed record InboxQuery(Guid? FactoryId, string? Status, string? Category, string? Q, int Page, int PageSize);
+public sealed record InboxQuery(Guid? FactoryId, string? Status, string? Category, string? Q, int Page, int PageSize, DateOnly? From = null, DateOnly? To = null);
 
 public sealed record InboxPage(IReadOnlyList<InboxMessageItem> Items, int Page, int PageSize, int Total);
 

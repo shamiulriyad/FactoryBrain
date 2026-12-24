@@ -41,6 +41,7 @@ import {
   type MerchOverview,
   type Paged
 } from "@/services/contracts";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 type Tab = "overview" | "orders" | "documents";
 const TABS: Tab[] = ["overview", "orders", "documents"];
@@ -302,7 +303,7 @@ const DOC_TYPE_LABEL: Record<string, string> = {
 };
 
 function DocumentsList({ factoryId }: { factoryId: string }) {
-  const [filters, setFilters] = useState<{ q?: string; status?: string; type?: string; page: number; pageSize: number }>({ page: 1, pageSize: PAGE_SIZE });
+  const [filters, setFilters] = useState<{ q?: string; status?: string; type?: string; from?: string; to?: string; page: number; pageSize: number }>({ page: 1, pageSize: PAGE_SIZE });
   const [search, setSearch] = useState("");
   useEffect(() => {
     const t = setTimeout(() => setFilters((f) => (f.q === search ? f : { ...f, q: search, page: 1 })), 300);
@@ -331,6 +332,7 @@ function DocumentsList({ factoryId }: { factoryId: string }) {
           <option value="">All</option>
           {MERCH_DOCUMENT_TYPES.map((t) => <option key={t} value={t}>{DOC_TYPE_LABEL[t]}</option>)}
         </FilterSelect>
+        <HistoryRange from={filters.from ?? ""} to={filters.to ?? ""} onChange={(d) => set(d)} label="Uploaded" testId="merch-doc-range" />
       </div>
       {res.loading ? <SkeletonRows rows={6} /> : res.error && !data ? (
         <Callout tone="danger" title="Could not load documents" action={<Button size="sm" onClick={() => void res.reload()}>Retry</Button>}>{errorMessage(res.error)}</Callout>

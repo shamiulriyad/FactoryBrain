@@ -231,10 +231,12 @@ internal sealed class PlanningActuals
             .Select(c => new { c.LineId, c.ProductionDate, c.ShiftId, c.PiecesDelta }).ToListAsync(ct);
 
         var keys = events.Select(e => (e.LineId, e.ProductionDate, e.ShiftId)).Concat(corrections.Select(c => (c.LineId, c.ProductionDate, c.ShiftId))).Distinct().ToList();
+        var eventsOf = events.ToDictionary(e => (e.LineId, e.ProductionDate, e.ShiftId));
+        var correctionsOf = corrections.ToLookup(c => (c.LineId, c.ProductionDate, c.ShiftId), c => c.PiecesDelta);
         foreach (var k in keys)
         {
-            var ev = events.FirstOrDefault(e => e.LineId == k.LineId && e.ProductionDate == k.ProductionDate && e.ShiftId == k.ShiftId);
-            var corr = corrections.Where(c => c.LineId == k.LineId && c.ProductionDate == k.ProductionDate && c.ShiftId == k.ShiftId).Sum(c => c.PiecesDelta);
+            var ev = eventsOf.GetValueOrDefault(k);
+            var corr = correctionsOf[k].Sum();
             result[(k.LineId, k.ProductionDate, k.ShiftId)] = new CounterReading(ev?.Pieces ?? 0, ev?.Events ?? 0, corr, false, ev?.Last);
         }
 

@@ -46,8 +46,11 @@ public interface IProductionSetupService
     Task<ProductionResult<StyleDto>> UpdateStyleAsync(AccessContext caller, Guid id, StyleWrite body, string? traceId, CancellationToken ct);
 }
 
+/// <param name="DueFrom">First delivery date.</param>
+/// <param name="DueTo">Last delivery date.</param>
 /// <param name="IncludeRisk">Compute each row's delivery risk (loaded for the whole page at once); off for pickers.</param>
-public sealed record OrderQuery(string? Q, string? Status, Guid? StyleId, int Page, int PageSize, string? Sort, bool IncludeRisk = true, Guid? FactoryId = null, string? Priority = null);
+public sealed record OrderQuery(string? Q, string? Status, Guid? StyleId, int Page, int PageSize, string? Sort, bool IncludeRisk = true, Guid? FactoryId = null, string? Priority = null,
+    DateOnly? DueFrom = null, DateOnly? DueTo = null);
 
 /// <summary>
 /// Production orders. Orders belong to a factory: reads are limited to the

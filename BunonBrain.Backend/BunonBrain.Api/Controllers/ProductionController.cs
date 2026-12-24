@@ -120,10 +120,11 @@ public class ProductionController : ControllerBase
     [HttpGet("orders")]
     [RequirePermission(Permissions.ProductionView, Permissions.PlanningView)]
     public async Task<IActionResult> Orders([FromQuery] string? q, [FromQuery] string? status, [FromQuery] string? styleId,
-        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? sort, [FromQuery] bool? includeRisk, [FromQuery] Guid? factoryId, [FromQuery] string? priority, CancellationToken ct)
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? sort, [FromQuery] bool? includeRisk, [FromQuery] Guid? factoryId, [FromQuery] string? priority,
+        [FromQuery] DateOnly? dueFrom, [FromQuery] DateOnly? dueTo, CancellationToken ct)
     {
         if (!TryGuid(styleId, "styleId", out var sid, out var bad)) return bad!;
-        return Map(await _orders.ListAsync(new OrderQuery(Blank(q), Blank(status), sid, page ?? 1, pageSize ?? 20, Blank(sort), includeRisk ?? true, factoryId, Blank(priority)), this.Caller(), ct));
+        return Map(await _orders.ListAsync(new OrderQuery(Blank(q), Blank(status), sid, page ?? 1, pageSize ?? 20, Blank(sort), includeRisk ?? true, factoryId, Blank(priority), dueFrom, dueTo), this.Caller(), ct));
     }
 
     [HttpGet("orders/{id}")]

@@ -23,11 +23,13 @@ import { Pagination } from "@/components/access/shared";
 import { useMyFactories } from "@/components/workers/shared";
 import { tableCls, useQueryState } from "@/components/attendance/shared";
 import { BASE, CameraDeviceTabs, DeviceEventTable, DeviceHealthBadge, ModeBadge } from "@/components/cameras/shared";
+import { HistoryRange } from "@/components/history/HistoryRange";
 import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { apiJson, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatDateTime } from "@/lib/format";
+import { dhakaInputToIso } from "@/lib/monitoring";
 import { P, type PagedResult } from "@/lib/access";
 import { DEVICE_CATEGORY_LABEL, EVENT_SOURCE_LABEL, EVENT_TYPE_LABEL, SIMULATED_DEVICE_NOTE, type DeviceEvent, type DeviceHealthOverview } from "@/lib/cameras";
 
@@ -50,6 +52,7 @@ function Health() {
   const [type, setType] = useState(q.get("type"));
   const [source, setSource] = useState("");
   const [simulated, setSimulated] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
   const [page, setPage] = useState(1);
   const [checking, setChecking] = useState(false);
   const eventsPath = useMemo(() => {
@@ -58,8 +61,11 @@ function Health() {
     if (type) p.set("type", type);
     if (source) p.set("source", source);
     if (simulated) p.set("simulated", simulated);
+    const since = dhakaInputToIso(range.from && `${range.from}T00:00:00`), until = dhakaInputToIso(range.to && `${range.to}T23:59:59.999`);
+    if (since) p.set("from", since);
+    if (until) p.set("to", until);
     return `/api/devices/events?${p}`;
-  }, [factory, type, source, simulated, page]);
+  }, [factory, type, source, simulated, range, page]);
   const events = useResource<PagedResult<DeviceEvent>>(canLogs ? eventsPath : null, { pollMs: 30_000 });
   const h = health.data;
   const { th, td } = tableCls;
@@ -163,6 +169,7 @@ function Health() {
               <option value="false">Real only</option>
               <option value="true">Simulated only</option>
             </FilterSelect>
+            <HistoryRange from={range.from} to={range.to} onChange={(r) => { setRange(r); setPage(1); }} testId="device-events-range" />
             <span className="ml-auto inline-flex items-center gap-1 text-caption text-fg-tertiary"><FlaskConical size={12} /> Simulated events are always labelled</span>
           </div>
           {events.loading ? <div className="p-4"><SkeletonRows rows={5} /></div>

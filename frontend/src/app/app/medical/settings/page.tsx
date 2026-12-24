@@ -22,6 +22,7 @@ import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { medApi, type MedAiStatus, type MedAuditEntry, type MedHospital, type MedPage, type MedSettings } from "@/lib/medical";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 type Tab = "settings" | "access";
 
@@ -103,11 +104,12 @@ function SettingsForm({ factoryId }: { factoryId: string }) {
 
 function AccessLog({ factoryId }: { factoryId: string }) {
   const [action, setAction] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
   const [page, setPage] = useState(1);
-  const res = useResource<MedPage<MedAuditEntry>>(medApi.auditPath({ factoryId, action, page, pageSize: 50 }));
+  const res = useResource<MedPage<MedAuditEntry>>(medApi.auditPath({ factoryId, action, ...range, page, pageSize: 50 }));
   return (
     <Panel flush title="Medical access log" subtitle="Append-only. Opening a profile, a visit or a document is recorded here.">
-      <div className="p-3 border-b border-border-subtle"><SearchBox value={action} onChange={(v) => { setAction(v); setPage(1); }} placeholder="Action, e.g. profile.viewed" label="Filter by action" /></div>
+      <div className="flex flex-wrap items-center gap-3 p-3 border-b border-border-subtle"><SearchBox value={action} onChange={(v) => { setAction(v); setPage(1); }} placeholder="Action, e.g. profile.viewed" label="Filter by action" /><HistoryRange from={range.from} to={range.to} onChange={(d) => { setRange(d); setPage(1); }} /></div>
       <Loaded res={res}>
         {(p) => (
           <>

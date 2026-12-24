@@ -133,6 +133,12 @@ public class IotController : ControllerBase
             ? AccessResults.From(this, await _q.TelemetryAsync(this.Caller(), gid, Filter(null, null, null, null, null, gid, deviceId, null, from, to, null, null, null, page, pageSize), ct))
             : NoMachine();
 
+    /// <summary>GET /api/iot/machines/{id}/telemetry/daily?deviceId&amp;source&amp;from&amp;to — telemetry per day (days, at most a year at a time), kept after the raw messages are gone.</summary>
+    [HttpGet("machines/{id}/telemetry/daily")]
+    [RequirePermission(Permissions.MonitoringView, Permissions.DevicesView, Permissions.ProductionView)]
+    public async Task<IActionResult> TelemetryDays([FromRoute] string id, [FromQuery] Guid? deviceId, [FromQuery] string? source, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct)
+        => Guid.TryParse(id, out var gid) ? AccessResults.From(this, await _q.TelemetryDaysAsync(this.Caller(), gid, deviceId, source, from, to, ct)) : NoMachine();
+
     /// <summary>GET /api/iot/state-history?factoryId&amp;lineId&amp;workstationId&amp;machineId&amp;state&amp;source&amp;from&amp;to&amp;page&amp;pageSize</summary>
     [HttpGet("state-history")]
     [RequirePermission(Permissions.MonitoringView, Permissions.DevicesView, Permissions.ProductionView)]
@@ -173,8 +179,8 @@ public class IotController : ControllerBase
     [HttpGet("production/corrections")]
     [RequirePermission(Permissions.ProductionView, Permissions.MonitoringView)]
     public async Task<IActionResult> Corrections([FromQuery] Guid? factoryId, [FromQuery] string? lineId, [FromQuery] Guid? machineId, [FromQuery] string? source,
-        [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
-        => Ok(await _q.CorrectionsAsync(this.Caller(), Filter(factoryId, null, null, lineId, null, machineId, null, null, null, null, source, null, null, page, pageSize), ct));
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+        => Ok(await _q.CorrectionsAsync(this.Caller(), Filter(factoryId, null, null, lineId, null, machineId, null, null, null, null, source, null, null, page, pageSize), from, to, ct));
 
     /// <summary>POST /api/iot/production/corrections — ±pieces with a reason (audited; counts themselves never change).</summary>
     [HttpPost("production/corrections")]

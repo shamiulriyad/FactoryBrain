@@ -38,7 +38,7 @@ public interface IAttendanceService
 
     Task<AccessResult<CorrectionDto>> RequestCorrectionAsync(AccessContext caller, Guid sessionId, CreateCorrectionRequest request, string? traceId, CancellationToken ct);
     Task<AccessResult<CorrectionDto>> RequestMissingSessionAsync(AccessContext caller, CreateMissingSessionRequest request, string? traceId, CancellationToken ct);
-    Task<PagedResult<CorrectionDto>> CorrectionsAsync(AccessContext caller, Guid? factoryId, string? status, int page, int pageSize, CancellationToken ct);
+    Task<PagedResult<CorrectionDto>> CorrectionsAsync(AccessContext caller, Guid? factoryId, string? status, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<CorrectionDto>> DecideCorrectionAsync(AccessContext caller, Guid id, bool approve, DecideCorrectionRequest request, string? traceId, CancellationToken ct);
 
     /// <summary>Closes stale open sessions and breaks for review and updates overtime progress. Safe to run any time.</summary>

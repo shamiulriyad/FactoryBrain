@@ -188,7 +188,7 @@ export const planningApi = {
   addOutputPoint: (body: { lineId: string; deviceId: string; note?: string }) => apiJson<OutputPoint>(`${P}/output-points`, J("POST", body)),
   removeOutputPoint: (id: string) => apiJson<OutputPoint>(`${P}/output-points/${id}`, J("DELETE")),
 
-  orders: (p: { factoryId?: string; q?: string; status?: string; priority?: string; page?: number; pageSize?: number; sort?: string }) =>
+  orders: (p: { factoryId?: string; q?: string; status?: string; priority?: string; dueFrom?: string; dueTo?: string; page?: number; pageSize?: number; sort?: string }) =>
     `/api/production/orders${qs({ ...p, includeRisk: false })}`,
   orderTransitions: (id: string) => `/api/production/orders/${id}/transitions`,
   changeOrderStatus: (id: string, body: { status: string; reason?: string; expectedVersion: number }) =>
@@ -235,7 +235,7 @@ export const planningApi = {
   monitor: (p: { factoryId?: string; date?: string; source?: string; departmentId?: string; floorId?: string; lineId?: string }) =>
     `${P}/monitor${qs({ ...p, source: p.source === "SIMULATED" ? p.source : null })}`,
 
-  exceptions: (p: { factoryId?: string; status?: string; type?: string; severity?: string; lineId?: string; orderId?: string; page?: number; pageSize?: number }) => `${P}/exceptions${qs(p)}`,
+  exceptions: (p: { factoryId?: string; status?: string; type?: string; severity?: string; lineId?: string; orderId?: string; from?: string; to?: string; page?: number; pageSize?: number }) => `${P}/exceptions${qs(p)}`,
   evaluateExceptions: (body: { factoryId?: string; source?: string }) => apiJson<ExceptionEvaluation>(`${P}/exceptions/evaluate`, J("POST", body)),
   acknowledgeException: (id: string, body: { note?: string; expectedVersion: number }) => apiJson<ProductionException>(`${P}/exceptions/${id}/acknowledge`, J("POST", body)),
   resolveException: (id: string, body: { note: string; expectedVersion: number }) => apiJson<ProductionException>(`${P}/exceptions/${id}/resolve`, J("POST", body)),

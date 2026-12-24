@@ -21,11 +21,15 @@ import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { AgentDefinition } from "@/services/contracts";
 import type { InsightPublic, Stage, RiskTier } from "@/services/types";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { SearchBox } from "@/components/attendance/shared";
+import { Pagination } from "@/components/access/shared";
 
 const STAGE_ORDER: Stage[] = ["suggested", "pending_approval", "approved", "executing", "done", "logged", "rejected", "failed"];
 const RISK_OPTIONS: RiskTier[] = ["low", "medium", "high"];
 const FILTER_AGENT: Record<string, string> = { throughput: "line-throughput-agent", machines: "maintenance-agent", brief: "manager-agent" };
 
+const PAGE = 200;
 type InsightList = { total: number; items: InsightPublic[] };
 
 export default function InsightsPage() {
@@ -36,13 +40,20 @@ export default function InsightsPage() {
   const [agentFilter, setAgentFilter] = useState<string>(() => (filterParam && FILTER_AGENT[filterParam]) || "");
   const [riskFilter, setRiskFilter] = useState<string>("");
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [term, setTerm] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [agentFilter, riskFilter, term, range]);
 
   const path = useMemo(() => {
-    const p = new URLSearchParams({ limit: "200" });
+    const p = new URLSearchParams({ limit: String(PAGE), page: String(page) });
     if (agentFilter) p.set("agentId", agentFilter);
     if (riskFilter) p.set("risk", riskFilter);
+    if (term) p.set("q", term);
+    if (range.from) p.set("from", range.from);
+    if (range.to) p.set("to", range.to);
     return `/api/insights?${p}`;
-  }, [agentFilter, riskFilter]);
+  }, [agentFilter, riskFilter, term, range, page]);
   const list = useResource<InsightList>(path, { pollMs: 60_000 });
   const agents = useResource<AgentDefinition[]>("/api/agents");
 
@@ -64,7 +75,8 @@ export default function InsightsPage() {
     return () => { clearTimeout(scroll); clearTimeout(clear); };
   }, [focusParam, list.data]);
 
-  const total = list.data?.items.length ?? 0;
+  const total = list.data?.total ?? 0;
+  const filtered = !!(agentFilter || riskFilter || term || range.from || range.to);
 
   return (
     <div className="page" data-tour="insights" data-testid="insights-page">
@@ -89,6 +101,11 @@ export default function InsightsPage() {
         }
       />
 
+      <div className="mt-4 surface p-3 flex flex-wrap items-center gap-3">
+        <SearchBox value={term} onChange={setTerm} placeholder="Search title, finding or agent" label="Search insights" testId="insights-search" />
+        <HistoryRange from={range.from} to={range.to} onChange={setRange} label="Raised" testId="insights-range" />
+      </div>
+
       {list.loading ? (
         <div className="mt-6"><SkeletonRows rows={6} /></div>
       ) : list.error && !list.data ? (
@@ -97,8 +114,8 @@ export default function InsightsPage() {
         <EmptyState
           className="mt-6"
           icon={<Lightbulb size={18} />}
-          title={agentFilter || riskFilter ? "No insights match these filters" : "No insights yet"}
-          body={agentFilter || riskFilter
+          title={filtered ? "No insights match these filters" : "No insights yet"}
+          body={filtered
             ? "Clear the filters to see every insight."
             : "Insights appear when an agent runs (see Agents), a QC inspection flags a defect or a production rule finds something."}
         />
@@ -135,6 +152,7 @@ export default function InsightsPage() {
               );
             })}
           </div>
+          {total > PAGE && <div className="mt-4 surface"><Pagination page={page} pageSize={PAGE} total={total} onPage={setPage} /></div>}
         </>
       )}
     </div>

@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Access;
@@ -42,13 +43,16 @@ public sealed class MedicalEmergencyService : IMedicalEmergencyService
         new(e.Id, e.Reference, e.FactoryId, w, e.PersonDescription, e.LineId, e.Location, e.EmergencyType, e.Severity, e.Status, e.ReportedAt, e.ReportedByEmail, e.ResponderEmail,
             e.AcknowledgedAt is { } a ? (int)Math.Round((a - e.ReportedAt).TotalMinutes) : null);
 
-    public async Task<AccessResult<MedPage<MedEmergencyListItem>>> EmergenciesAsync(AccessContext caller, Guid? factoryId, string? status, bool activeOnly, int page, int pageSize, CancellationToken ct)
+    public async Task<AccessResult<MedPage<MedEmergencyListItem>>> EmergenciesAsync(AccessContext caller, Guid? factoryId, string? status, bool activeOnly, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<MedPage<MedEmergencyListItem>>();
         var (p, size) = Paging(page, pageSize);
         var q = Visible(caller, factoryId);
         if (activeOnly) q = q.Where(e => MedicalRules.ActiveEmergencyStatuses.Contains(e.Status));
         if (MedicalRules.Norm(status) is { } st) q = q.Where(e => e.Status == st);
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) q = q.Where(x => x.ReportedAt >= since);
+        if (days.Before is { } before) q = q.Where(x => x.ReportedAt < before);
         var total = await q.CountAsync(ct);
         var items = await ItemsAsync(q.OrderByDescending(e => e.ReportedAt).Skip((p - 1) * size).Take(size), ct);
         return AccessResult<MedPage<MedEmergencyListItem>>.Ok(new MedPage<MedEmergencyListItem>(items, p, size, total));
@@ -385,13 +389,16 @@ public sealed class MedicalEmergencyService : IMedicalEmergencyService
 
     private IQueryable<HospitalReferral> VisibleReferrals(AccessContext c, Guid? factoryId) => InScope(Db.HospitalReferrals.AsNoTracking(), c, factoryId);
 
-    public async Task<AccessResult<MedPage<MedReferralListItem>>> ReferralsAsync(AccessContext caller, Guid? factoryId, string? status, Guid? workerId, int page, int pageSize, CancellationToken ct)
+    public async Task<AccessResult<MedPage<MedReferralListItem>>> ReferralsAsync(AccessContext caller, Guid? factoryId, string? status, Guid? workerId, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<MedPage<MedReferralListItem>>();
         var (p, size) = Paging(page, pageSize);
         var q = VisibleReferrals(caller, factoryId);
         if (MedicalRules.Norm(status) is { } st) q = st == "OPEN" ? q.Where(r => r.Status != "CLOSED" && r.Status != "CANCELLED") : q.Where(r => r.Status == st);
         if (workerId is { } w) q = q.Where(r => r.WorkerId == w);
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) q = q.Where(x => x.CreatedAt >= since);
+        if (days.Before is { } before) q = q.Where(x => x.CreatedAt < before);
         var total = await q.CountAsync(ct);
         var items = await MedicalQueries.ReferralItemsAsync(_m, q.OrderByDescending(r => r.CreatedAt).Skip((p - 1) * size).Take(size), ct);
         return AccessResult<MedPage<MedReferralListItem>>.Ok(new MedPage<MedReferralListItem>(items, p, size, total));

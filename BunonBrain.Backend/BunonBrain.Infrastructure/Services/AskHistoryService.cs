@@ -1,3 +1,5 @@
+using BunonBrain.Application.History;
+using BunonBrain.Infrastructure.Production;
 using System.Text.Json;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Ask;
@@ -11,13 +13,12 @@ namespace BunonBrain.Infrastructure.Services;
 /// <summary>
 /// Saved Ask BunonBrain chats (<c>ask_conversations</c> / <c>ask_messages</c>).
 /// Each query filters by the owner, so another user's chat is "not found".
-/// Bounded: at most <see cref="MaxConversationsPerUser"/> chats per user (the
-/// oldest are removed) and <see cref="MaxMessagesPerConversation"/> questions per
-/// chat (a full chat continues in a new one).
+/// Chats are kept until their owner deletes them; one holds at most
+/// <see cref="MaxMessagesPerConversation"/> questions (a full chat continues in a
+/// new one). Older chats are reached with search, dates and the paging cursor.
 /// </summary>
 public sealed class AskHistoryService : IAskHistoryService
 {
-    public const int MaxConversationsPerUser = 100;
     public const int MaxMessagesPerConversation = 200;
     public const int MaxListLimit = 100;
 
@@ -39,15 +40,14 @@ public sealed class AskHistoryService : IAskHistoryService
                 conversation = null;
         }
 
-        var created = conversation is null;
-        if (created)
+        if (conversation is null)
         {
             conversation = new AskConversation { UserId = userId, Title = Title(question), CreatedAt = now, UpdatedAt = now };
             _db.AskConversations.Add(conversation);
         }
         else
         {
-            conversation!.UpdatedAt = now;
+            conversation.UpdatedAt = now;
         }
 
         var message = new AskMessage
@@ -65,20 +65,41 @@ public sealed class AskHistoryService : IAskHistoryService
         _db.AskMessages.Add(message);
         await _db.SaveChangesAsync(ct);
 
-        if (created) await TrimAsync(userId, ct);
         return (conversation.Id, message.Id);
     }
 
-    public async Task<IReadOnlyList<AskConversationSummary>> ListAsync(Guid userId, int limit, CancellationToken ct) =>
-        await _db.AskConversations.AsNoTracking()
-            .Where(c => c.UserId == userId)
-            .OrderByDescending(c => c.UpdatedAt)
-            .Take(Math.Clamp(limit, 1, MaxListLimit))
+    public async Task<IReadOnlyList<AskConversationSummary>> ListAsync(Guid userId, AskHistoryQuery query, CancellationToken ct)
+    {
+        var chats = _db.AskConversations.AsNoTracking().Where(c => c.UserId == userId);
+        if (!string.IsNullOrWhiteSpace(query.Q))
+        {
+            var pattern = "%" + ProductionSupport.EscapeLike(query.Q.Trim()) + "%";
+            chats = chats.Where(c => EF.Functions.ILike(c.Title, pattern, "\\")
+                || c.Messages.Any(m => EF.Functions.ILike(m.Question, pattern, "\\") || EF.Functions.ILike(m.Answer, pattern, "\\")));
+        }
+        // A chat belongs to every day something was asked in it.
+        var days = HistoryWindow.Of(query.From, query.To);
+        if (days.From is not null || days.Before is not null)
+        {
+            var (since, until) = (days.From ?? DateTimeOffset.MinValue, days.Before ?? DateTimeOffset.MaxValue);
+            chats = chats.Where(c => c.Messages.Any(m => m.CreatedAt >= since && m.CreatedAt < until));
+        }
+        if (query.Before is { } cursor)
+        {
+            var last = await _db.AskConversations.AsNoTracking().Where(c => c.Id == cursor && c.UserId == userId)
+                .Select(c => (DateTimeOffset?)c.UpdatedAt).FirstOrDefaultAsync(ct);
+            if (last is not { } at) return Array.Empty<AskConversationSummary>();
+            chats = chats.Where(c => c.UpdatedAt < at || (c.UpdatedAt == at && c.Id.CompareTo(cursor) < 0));
+        }
+        return await chats
+            .OrderByDescending(c => c.UpdatedAt).ThenByDescending(c => c.Id)
+            .Take(Math.Clamp(query.Limit, 1, MaxListLimit))
             .Select(c => new AskConversationSummary(
                 c.Id, c.Title, c.CreatedAt, c.UpdatedAt,
                 c.Messages.Count,
                 c.Messages.OrderByDescending(m => m.CreatedAt).Select(m => m.Question).FirstOrDefault()))
             .ToListAsync(ct);
+    }
 
     public async Task<AskConversationDetail?> GetAsync(Guid userId, Guid conversationId, CancellationToken ct)
     {
@@ -112,18 +133,5 @@ public sealed class AskHistoryService : IAskHistoryService
     {
         try { return JsonSerializer.Deserialize<List<CitationDto>>(json, Json) ?? new List<CitationDto>(); }
         catch (JsonException) { return Array.Empty<CitationDto>(); }
-    }
-
-    /// <summary>Keep only the user's newest chats.</summary>
-    private async Task TrimAsync(Guid userId, CancellationToken ct)
-    {
-        var stale = await _db.AskConversations
-            .Where(c => c.UserId == userId)
-            .OrderByDescending(c => c.UpdatedAt)
-            .Skip(MaxConversationsPerUser)
-            .Select(c => c.Id)
-            .ToListAsync(ct);
-        if (stale.Count > 0)
-            await _db.AskConversations.Where(c => stale.Contains(c.Id)).ExecuteDeleteAsync(ct);
     }
 }

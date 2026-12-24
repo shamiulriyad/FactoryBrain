@@ -29,7 +29,7 @@ export const merchPaths = {
   overview: (factoryId?: string) => `${BASE}/overview${query({ factoryId })}`,
   orders: (f: MerchOrderFilters) => `${BASE}/orders${query({ ...f, q: f.q?.trim(), buyer: f.buyer?.trim() })}`,
   order: (id: string) => `${BASE}/orders/${encodeURIComponent(id)}`,
-  documents: (p: { q?: string; status?: string; type?: string; orderId?: string; page?: number; pageSize?: number; factoryId?: string }) => `${BASE}/documents${query(p)}`,
+  documents: (p: { q?: string; status?: string; type?: string; orderId?: string; from?: string; to?: string; page?: number; pageSize?: number; factoryId?: string }) => `${BASE}/documents${query(p)}`,
   document: (id: string) => `${BASE}/documents/${encodeURIComponent(id)}`,
   version: (id: string) => `${BASE}/versions/${encodeURIComponent(id)}`
 };

@@ -53,10 +53,12 @@ public interface IIotQueryService
     Task<PagedResult<MachineDto>> MachinesAsync(AccessContext caller, IotFilter filter, CancellationToken ct);
     Task<AccessResult<MachineDetailDto>> MachineAsync(AccessContext caller, Guid machineId, string? source, CancellationToken ct);
     Task<AccessResult<PagedResult<StateTransitionDto>>> StateHistoryAsync(AccessContext caller, IotFilter filter, CancellationToken ct);
+    /// <summary>Telemetry per day, however old (raw messages plus the kept daily summaries). Default: the last 30 days.</summary>
+    Task<AccessResult<TelemetryDaysDto>> TelemetryDaysAsync(AccessContext caller, Guid machineId, Guid? deviceId, string? source, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<PagedResult<TelemetryDto>>> TelemetryAsync(AccessContext caller, Guid machineId, IotFilter filter, CancellationToken ct);
     Task<PagedResult<CounterEventDto>> CounterEventsAsync(AccessContext caller, IotFilter filter, CancellationToken ct);
     Task<ProductionReportDto> ProductionAsync(AccessContext caller, IotFilter filter, CancellationToken ct);
-    Task<PagedResult<ProductionCorrectionDto>> CorrectionsAsync(AccessContext caller, IotFilter filter, CancellationToken ct);
+    Task<PagedResult<ProductionCorrectionDto>> CorrectionsAsync(AccessContext caller, IotFilter filter, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<IReadOnlyList<DeviceIotDto>> DevicesAsync(AccessContext caller, IotFilter filter, CancellationToken ct);
     Task<AccessResult<DeviceIotDto>> DeviceAsync(AccessContext caller, Guid deviceId, CancellationToken ct);
     IotBridgeStatusDto Bridge();

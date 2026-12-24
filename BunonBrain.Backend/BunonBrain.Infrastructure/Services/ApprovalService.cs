@@ -1,3 +1,5 @@
+using BunonBrain.Application.History;
+using BunonBrain.Infrastructure.Production;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Approvals;
@@ -42,16 +44,38 @@ public sealed class ApprovalService : IApprovalService
         }
     }
 
-    public async Task<ApprovalListResponse> ListAsync(AccessContext caller, string status, int limit, CancellationToken ct)
+    public async Task<ApprovalListResponse> ListAsync(AccessContext caller, ApprovalQuery query, CancellationToken ct)
     {
-        if (!TryParseStatus(status, out var stage))
-            throw new ArgumentException($"unknown status '{status}'", nameof(status));
-        limit = Math.Clamp(limit, 1, MaxListLimit);
+        if (!TryParseStatus(query.Status, out var stage))
+            throw new ArgumentException($"unknown status '{query.Status}'", nameof(query));
+        var limit = Math.Clamp(query.Limit, 1, MaxListLimit);
+        var page = Math.Max(1, query.Page);
 
         var scope = OpsScope.Approvals(_db, caller);
         var q = scope;
         if (stage is { } s) q = q.Where(a => a.Stage == s);
-        var rows = await q.OrderByDescending(a => a.CreatedAt).Take(limit).ToListAsync(ct);
+        if (Enum.TryParse<RiskTier>(query.Risk?.Trim(), ignoreCase: true, out var risk) && Enum.IsDefined(risk)) q = q.Where(a => a.RiskTier == risk);
+        if (!string.IsNullOrWhiteSpace(query.AgentId))
+        {
+            var agent = query.AgentId.Trim();
+            q = q.Where(a => _db.Insights.Any(i => i.Id == a.InsightId && i.AgentId == agent));
+        }
+        if (!string.IsNullOrWhiteSpace(query.Q))
+        {
+            var pattern = "%" + ProductionSupport.EscapeLike(query.Q.Trim()) + "%";
+            q = q.Where(a => EF.Functions.ILike(a.Title, pattern, "\\") || EF.Functions.ILike(a.Id, pattern, "\\") || EF.Functions.ILike(a.InsightId, pattern, "\\")
+                || _db.Insights.Any(i => i.Id == a.InsightId && (EF.Functions.ILike(i.Finding, pattern, "\\") || EF.Functions.ILike(i.AgentLabel, pattern, "\\")
+                    || EF.Functions.ILike(i.Recommendation.Title, pattern, "\\"))));
+        }
+        var days = HistoryWindow.Of(query.From, query.To);
+        if (days.FromUtc is { } since) q = q.Where(a => a.CreatedAt >= since);
+        if (days.BeforeUtc is { } before) q = q.Where(a => a.CreatedAt < before);
+
+        var total = await q.CountAsync(ct);
+        var ordered = string.Equals(query.Sort, "risk", StringComparison.OrdinalIgnoreCase)
+            ? q.OrderBy(a => a.RiskTier == RiskTier.High ? 0 : a.RiskTier == RiskTier.Medium ? 1 : 2).ThenByDescending(a => a.CreatedAt).ThenBy(a => a.Id)
+            : q.OrderByDescending(a => a.CreatedAt).ThenBy(a => a.Id);
+        var rows = await ordered.Skip((page - 1) * limit).Take(limit).ToListAsync(ct);
 
         var insightIds = rows.Select(r => r.InsightId).Distinct().ToList();
         var insights = await _db.Insights.AsNoTracking()
@@ -62,7 +86,7 @@ public sealed class ApprovalService : IApprovalService
         // Excel AI allocation proposals carry what approving them creates (D-3).
         var proposals = await _excelAi.ForApprovalsAsync(rows.Select(r => r.Id).ToList(), ct);
         return new ApprovalListResponse(pending,
-            rows.Select(r => ToDto(r, insights.GetValueOrDefault(r.InsightId), proposals.GetValueOrDefault(r.Id))).ToList());
+            rows.Select(r => ToDto(r, insights.GetValueOrDefault(r.InsightId), proposals.GetValueOrDefault(r.Id))).ToList(), total, page, limit);
     }
 
     public async Task<ApprovalDecisionResult> DecideAsync(

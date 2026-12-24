@@ -310,6 +310,8 @@ namespace BunonBrain.Infrastructure.Migrations
 
                     b.HasIndex("Stage");
 
+                    b.HasIndex("FactoryId", "CreatedAt");
+
                     b.HasIndex("FactoryId", "Stage");
 
                     b.ToTable("approvals", (string)null);
@@ -463,6 +465,8 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.HasIndex("SessionId");
 
                     b.HasIndex("WorkerId");
+
+                    b.HasIndex("FactoryId", "RequestedAt");
 
                     b.HasIndex("FactoryId", "Status");
 
@@ -887,6 +891,8 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.HasIndex("OccurredAt");
 
                     b.HasIndex("EntityType", "EntityId");
+
+                    b.HasIndex("FactoryId", "OccurredAt");
 
                     b.ToTable("audit_log", (string)null);
                 });
@@ -5004,6 +5010,8 @@ namespace BunonBrain.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedAt");
+
                     b.HasIndex("Kind");
 
                     b.HasIndex("Status", "CreatedAt");
@@ -6143,6 +6151,112 @@ namespace BunonBrain.Infrastructure.Migrations
                             t.HasCheckConstraint("CK_machine_telemetry_source", "\"SourceType\" IN ('REAL','SIMULATED')");
 
                             t.HasCheckConstraint("CK_machine_telemetry_transport", "\"Transport\" IN ('MQTT','HTTP','SIMULATOR')");
+                        });
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.MachineTelemetryDay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("CurrentCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<double?>("CurrentMax")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("CurrentMin")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("CurrentSum")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("ErrorMessages")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("FactoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("FirstAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<DateTimeOffset>("LastAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<Guid?>("MachineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Messages")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("PowerCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<double?>("PowerMax")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("PowerMin")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("PowerSum")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<long>("TemperatureCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<double?>("TemperatureMax")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("TemperatureMin")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("TemperatureSum")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<long>("VibrationCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<double?>("VibrationMax")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("VibrationMin")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("VibrationSum")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactoryId");
+
+                    b.HasIndex("MachineId", "Day");
+
+                    b.HasIndex("DeviceId", "MachineId", "Day", "SourceType")
+                        .IsUnique()
+                        .HasDatabaseName("UX_machine_telemetry_daily");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("DeviceId", "MachineId", "Day", "SourceType"), false);
+
+                    b.ToTable("machine_telemetry_daily", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_machine_telemetry_daily_source", "\"SourceType\" IN ('REAL','SIMULATED')");
                         });
                 });
 
@@ -9701,6 +9815,8 @@ namespace BunonBrain.Infrastructure.Migrations
 
                     b.HasIndex("OrderId");
 
+                    b.HasIndex("FactoryId", "DetectedAt");
+
                     b.HasIndex("FactoryId", "Status", "Severity");
 
                     b.ToTable("production_exceptions", null, t =>
@@ -11075,6 +11191,8 @@ namespace BunonBrain.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_rfid_read_events_FactoryId_IdempotencyKey");
 
+                    b.HasIndex("FactoryId", "OccurredAt");
+
                     b.HasIndex("MappingId", "OccurredAt");
 
                     b.HasIndex("WorkerId", "OccurredAt");
@@ -11681,6 +11799,8 @@ namespace BunonBrain.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("FactoryId");
+
+                    b.HasIndex("UserId", "CreatedAt");
 
                     b.HasIndex("UserId", "ReadAt", "CreatedAt");
 
@@ -13651,6 +13771,21 @@ namespace BunonBrain.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("BunonBrain.Domain.Entities.MachineTelemetry", b =>
+                {
+                    b.HasOne("BunonBrain.Domain.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BunonBrain.Domain.Entities.Factory", null)
+                        .WithMany()
+                        .HasForeignKey("FactoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BunonBrain.Domain.Entities.MachineTelemetryDay", b =>
                 {
                     b.HasOne("BunonBrain.Domain.Entities.Device", null)
                         .WithMany()

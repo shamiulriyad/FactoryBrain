@@ -44,7 +44,7 @@ const q = (p: Record<string, string | number | undefined>) => {
 
 export const inboxPaths = {
   mailboxes: (factoryId?: string) => `${BASE}/mailboxes${q({ factoryId })}`,
-  messages: (p: { factoryId?: string; status?: string; category?: string; q?: string; page?: number; pageSize?: number }) => `${BASE}/messages${q(p)}`,
+  messages: (p: { factoryId?: string; status?: string; category?: string; q?: string; from?: string; to?: string; page?: number; pageSize?: number }) => `${BASE}/messages${q(p)}`,
   message: (id: string) => `${BASE}/messages/${encodeURIComponent(id)}`,
   attachment: (id: string) => `${BASE}/attachments/${encodeURIComponent(id)}`
 };

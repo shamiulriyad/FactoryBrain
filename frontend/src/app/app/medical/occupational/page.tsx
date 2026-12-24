@@ -25,6 +25,7 @@ import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { OCCUPATIONAL_KINDS, OCCUPATIONAL_SEVERITIES, OCCUPATIONAL_STATUSES, label, medApi, type MedOccupationalListItem, type MedOccupationalTrends, type MedOrg, type MedPage, type MedWorker } from "@/lib/medical";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 const BASE = `${MED}/occupational`;
 type Tab = "incidents" | "trends";
@@ -53,12 +54,13 @@ function Occupational() {
 
 function Incidents({ s }: { s: ReturnType<typeof useMedScope> }) {
   const [open, setOpen] = useState(false);
-  const list = useResource<MedPage<MedOccupationalListItem>>(medApi.occupationalPath({ factoryId: s.factoryId, kind: s.q.get("kind"), status: s.q.get("status"), page: s.q.page, pageSize: 25 }));
+  const list = useResource<MedPage<MedOccupationalListItem>>(medApi.occupationalPath({ factoryId: s.factoryId, kind: s.q.get("kind"), status: s.q.get("status"), from: s.q.get("from"), to: s.q.get("to"), page: s.q.page, pageSize: 25 }));
   return (
     <Panel flush title="Incidents" right={<Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setOpen(true)} data-testid="incident-new">Record incident</Button>}>
       <div className="flex flex-wrap gap-3 p-3 border-b border-border-subtle">
         <FilterSelect label="Kind" value={s.q.get("kind")} onChange={(v) => s.q.set({ kind: v })}><Options values={OCCUPATIONAL_KINDS} empty="All" /></FilterSelect>
         <FilterSelect label="Status" value={s.q.get("status")} onChange={(v) => s.q.set({ status: v })}><Options values={OCCUPATIONAL_STATUSES} empty="All" /></FilterSelect>
+            <HistoryRange from={s.q.get("from")} to={s.q.get("to")} onChange={(d) => s.q.set(d)} />
       </div>
       <Loaded res={list}>
         {(p) => (

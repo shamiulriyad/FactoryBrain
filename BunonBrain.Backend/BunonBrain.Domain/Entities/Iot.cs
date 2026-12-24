@@ -185,6 +185,44 @@ public class MachineTelemetry
 }
 
 /// <summary>
+/// A day of a sensor's telemetry after its raw messages passed the retention period: how many
+/// there were and the count, sum, lowest and highest of each measure. Written in the same
+/// statement that removes the raw rows, so a message is always in exactly one of the two.
+/// </summary>
+public class MachineTelemetryDay
+{
+    public long Id { get; set; }
+    public Guid FactoryId { get; set; }
+    public Guid DeviceId { get; set; }
+    public Guid? MachineId { get; set; }
+    /// <summary>Calendar day in the factory's time zone.</summary>
+    public DateOnly Day { get; set; }
+    public string SourceType { get; set; } = default!;
+    public long Messages { get; set; }
+    /// <summary>Messages that carried an error code.</summary>
+    public long ErrorMessages { get; set; }
+    public long PowerCount { get; set; }
+    public double? PowerSum { get; set; }
+    public double? PowerMin { get; set; }
+    public double? PowerMax { get; set; }
+    public long CurrentCount { get; set; }
+    public double? CurrentSum { get; set; }
+    public double? CurrentMin { get; set; }
+    public double? CurrentMax { get; set; }
+    public long TemperatureCount { get; set; }
+    public double? TemperatureSum { get; set; }
+    public double? TemperatureMin { get; set; }
+    public double? TemperatureMax { get; set; }
+    public long VibrationCount { get; set; }
+    public double? VibrationSum { get; set; }
+    public double? VibrationMin { get; set; }
+    public double? VibrationMax { get; set; }
+    public DateTimeOffset FirstAt { get; set; }
+    public DateTimeOffset LastAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+/// <summary>
 /// One message of a production counter, with what it was counted as.
 /// Append-only and stored once per idempotency key; corrections are separate
 /// rows (<see cref="ProductionCorrection"/>).

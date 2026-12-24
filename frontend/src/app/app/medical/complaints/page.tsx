@@ -23,6 +23,7 @@ import { MED, NoFactory, Options, StatusBadge, WorkerCell, WorkerPicker, fmtTime
 import { useResource } from "@/lib/useResource";
 import { P } from "@/lib/access";
 import { COMPLAINT_KINDS, COMPLAINT_STATUSES, PRIORITIES, label, medApi, type MedComplaintListItem, type MedPage, type MedWorker } from "@/lib/medical";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 const BASE = `${MED}/complaints`;
 
@@ -37,7 +38,7 @@ export default function ComplaintsPage() {
 function Complaints() {
   const s = useMedScope(BASE);
   const [open, setOpen] = useState(false);
-  const list = useResource<MedPage<MedComplaintListItem>>(s.ready ? medApi.complaintsPath({ factoryId: s.factoryId, status: s.q.get("status"), kind: s.q.get("kind"), page: s.q.page, pageSize: 25 }) : null);
+  const list = useResource<MedPage<MedComplaintListItem>>(s.ready ? medApi.complaintsPath({ factoryId: s.factoryId, status: s.q.get("status"), kind: s.q.get("kind"), from: s.q.get("from"), to: s.q.get("to"), page: s.q.page, pageSize: 25 }) : null);
   return (
     <div className="page" data-testid="medical-complaints">
       <PageHeader eyebrow="Medical centre" title="Healthcare complaints" description="Complaints about the medical service, requests for medical or welfare help, and feedback."
@@ -47,6 +48,7 @@ function Complaints() {
           <div className="flex flex-wrap gap-3 p-3 border-b border-border-subtle">
             <FilterSelect label="Status" value={s.q.get("status")} onChange={(v) => s.q.set({ status: v })}><Options values={COMPLAINT_STATUSES} empty="All" /></FilterSelect>
             <FilterSelect label="Kind" value={s.q.get("kind")} onChange={(v) => s.q.set({ kind: v })}><Options values={COMPLAINT_KINDS} empty="All" /></FilterSelect>
+            <HistoryRange from={s.q.get("from")} to={s.q.get("to")} onChange={(d) => s.q.set(d)} />
           </div>
           <Loaded res={list}>
             {(p) => (

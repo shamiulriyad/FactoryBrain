@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Globalization;
 using System.Text;
 using BunonBrain.Application.Access;
@@ -67,7 +68,7 @@ public sealed partial class AttendanceService
         return AccessResult<CorrectionDto>.Created((await _support.CorrectionDtosAsync(new[] { c }, ct))[0]);
     }
 
-    public async Task<PagedResult<CorrectionDto>> CorrectionsAsync(AccessContext caller, Guid? factoryId, string? status, int page, int pageSize, CancellationToken ct)
+    public async Task<PagedResult<CorrectionDto>> CorrectionsAsync(AccessContext caller, Guid? factoryId, string? status, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
@@ -75,6 +76,9 @@ public sealed partial class AttendanceService
         var rows = _db.AttendanceCorrections.AsNoTracking().Where(c => workers.Contains(c.WorkerId));
         if (factoryId is { } f) rows = rows.Where(c => c.FactoryId == f);
         if (!string.IsNullOrWhiteSpace(status)) rows = rows.Where(c => c.Status == status.Trim());
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) rows = rows.Where(x => x.RequestedAt >= since);
+        if (days.Before is { } before) rows = rows.Where(x => x.RequestedAt < before);
         var total = await rows.CountAsync(ct);
         var list = await rows.OrderByDescending(c => c.Status == CorrectionStatuses.Pending).ThenByDescending(c => c.RequestedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         return new PagedResult<CorrectionDto>(await _support.CorrectionDtosAsync(list, ct), page, pageSize, total);
@@ -309,10 +313,13 @@ public sealed partial class AttendanceService
 
     // ─── Reports ───────────────────────────────────────────────────────────
 
+    /// <summary>A whole year, leap years included.</summary>
+    public const int MaxReportDays = 366;
+
     public async Task<AccessResult<AttendanceReportDto>> ReportAsync(AccessContext caller, Guid? factoryId, string? lineId, Guid? departmentId, DateOnly from, DateOnly to, CancellationToken ct)
     {
         if (to < from) return AccessResult<AttendanceReportDto>.Invalid("invalid_period", "The end date can't be before the start date.");
-        if (to.DayNumber - from.DayNumber > 92) return AccessResult<AttendanceReportDto>.Invalid("period_too_long", "A report covers at most 93 days.");
+        if (to.DayNumber - from.DayNumber + 1 > MaxReportDays) return AccessResult<AttendanceReportDto>.Invalid("period_too_long", $"A report covers at most {MaxReportDays} days.");
         var sessions = _support.Sessions(caller).Where(s => s.WorkDate >= from && s.WorkDate <= to);
         if (factoryId is { } f) sessions = sessions.Where(s => s.FactoryId == f);
         if (!string.IsNullOrWhiteSpace(lineId)) sessions = sessions.Where(s => s.LineId == lineId.Trim());
@@ -327,11 +334,12 @@ public sealed partial class AttendanceService
             .Where(o => workerIds.Contains(o.WorkerId) && o.WorkDate >= from && o.WorkDate <= to
                         && (o.Status == OvertimeStatuses.Approved || o.Status == OvertimeStatuses.InProgress || o.Status == OvertimeStatuses.Completed))
             .Select(o => new { o.WorkerId, o.ApprovedMinutes, o.ActualMinutes, o.PayableMinutes }).ToListAsync(ct);
+        var overtimeOf = ot.ToLookup(x => x.WorkerId);
         var names = await _support.WorkerNamesAsync(workerIds, ct);
         var report = rows.GroupBy(r => r.WorkerId).Select(g =>
         {
             var (code, name) = names.GetValueOrDefault(g.Key, ("?", "Unknown worker"));
-            var o = ot.Where(x => x.WorkerId == g.Key).ToList();
+            var o = overtimeOf[g.Key].ToList();
             return new AttendanceReportRow(g.Key, code, name, g.Select(x => x.LineId).LastOrDefault(x => x is not null), g.Count(),
                 g.Where(x => x.CheckInAt != null).Select(x => x.WorkDate).Distinct().Count(),
                 g.Count(x => x.IsLate), g.Sum(x => x.LateMinutes), g.Count(x => x.IsEarlyDeparture), g.Sum(x => x.EarlyDepartureMinutes),

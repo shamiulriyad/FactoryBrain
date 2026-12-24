@@ -127,6 +127,7 @@ public class ApprovalRequestConfiguration : IEntityTypeConfiguration<ApprovalReq
         b.Property(x => x.DecidedAt).HasColumnType("timestamptz");
         b.Property(x => x.DecidedByEmail).HasMaxLength(256);
         b.Property(x => x.DecisionReason).HasMaxLength(1000);
+        b.HasIndex(x => new { x.FactoryId, x.CreatedAt });
         b.HasIndex(x => x.Stage);
         b.HasIndex(x => new { x.FactoryId, x.Stage });
         b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Restrict);
@@ -151,6 +152,7 @@ public class AuditLogEntryConfiguration : IEntityTypeConfiguration<AuditLogEntry
         b.Property(x => x.ToState).HasMaxLength(256);
         b.Property(x => x.Reason).HasMaxLength(1000);
         b.Property(x => x.TraceId).HasMaxLength(128);
+        b.HasIndex(x => new { x.FactoryId, x.OccurredAt });
         b.HasIndex(x => new { x.EntityType, x.EntityId });
         b.HasIndex(x => x.OccurredAt);
         b.HasIndex(x => x.ActorUserId);

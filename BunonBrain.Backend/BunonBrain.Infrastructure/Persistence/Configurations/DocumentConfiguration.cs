@@ -161,6 +161,7 @@ public class UserNotificationConfiguration : IEntityTypeConfiguration<UserNotifi
         b.Property(x => x.EntityType).HasMaxLength(48);
         b.Property(x => x.EntityId).HasMaxLength(64);
         b.Property(x => x.DedupKey).HasMaxLength(300);
+        b.HasIndex(x => new { x.UserId, x.CreatedAt });
         b.HasIndex(new[] { nameof(UserNotification.UserId), nameof(UserNotification.DedupKey) }, "UX_user_notifications_dedup")
             .IsUnique().HasFilter("\"DedupKey\" IS NOT NULL");
         b.HasIndex(x => new { x.UserId, x.ReadAt, x.CreatedAt });

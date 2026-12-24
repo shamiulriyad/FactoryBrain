@@ -20,6 +20,7 @@ import { useToast } from "@/components/ui/Toast";
 import { DataTable } from "@/components/analytics/shared";
 import { FormError, ModalFooter, OrderStatusBadge, PL, useSubmit, type PlanningScope } from "@/components/planning/shared";
 import { SearchBox } from "@/components/attendance/shared";
+import { HistoryRange } from "@/components/history/HistoryRange";
 import { announceDataChanged, useOnDataChanged, useResource } from "@/lib/useResource";
 import { ORDER_STATUS_TEXT, PRIORITIES, planningApi, num, type Paged } from "@/lib/planning";
 import type { ProductionOrder, ProductionOrderListItem, ProductionStyle } from "@/services/contracts";
@@ -33,7 +34,7 @@ export function OrdersView({ scope }: { scope: PlanningScope }) {
   const search = q.get("q");
   const [creating, setCreating] = useState(false);
   const styles = useResource<ProductionStyle[]>(planningApi.styles);
-  const res = useResource<Paged<ProductionOrderListItem>>(planningApi.orders({ factoryId, q: search, status, priority, page: q.page, pageSize: 25, sort: "priority" }));
+  const res = useResource<Paged<ProductionOrderListItem>>(planningApi.orders({ factoryId, q: search, status, priority, dueFrom: q.get("dueFrom"), dueTo: q.get("dueTo"), page: q.page, pageSize: 25, sort: "priority" }));
   useOnDataChanged(() => void res.reload());
   const canManage = ctx.capabilities.manageOrders;
   const d = res.data;
@@ -49,12 +50,13 @@ export function OrdersView({ scope }: { scope: PlanningScope }) {
         <FilterSelect label="Priority" value={priority} onChange={(v) => q.set({ priority: v || null })}>
           <option value="">All</option>{PRIORITIES.map((p) => <option key={p} value={p}>{p.charAt(0) + p.slice(1).toLowerCase()}</option>)}
         </FilterSelect>
+        <HistoryRange from={q.get("dueFrom")} to={q.get("dueTo")} onChange={(d) => q.set({ dueFrom: d.from, dueTo: d.to })} label="Delivery" testId="orders-due-range" />
         {canManage && <Button className="ml-auto" variant="primary" iconLeft={<Plus size={14} />} onClick={() => setCreating(true)} data-testid="order-new">New order</Button>}
       </div>
       {res.error && !d ? <ErrorState title="Could not load orders" body={res.error.message} retryLabel="Try again" onRetry={() => void res.reload()} />
         : !d ? <SkeletonRows rows={6} />
         : d.items.length === 0 ? (
-          <div className="surface"><EmptyState icon={<ClipboardList size={20} />} title={search || status || priority ? "No orders match" : "No production orders yet"}
+          <div className="surface"><EmptyState icon={<ClipboardList size={20} />} title={search || status || priority || q.get("dueFrom") || q.get("dueTo") ? "No orders match" : "No production orders yet"}
             body={canManage ? "Register an order, then allocate it to production lines." : "Orders registered by planners appear here."} /></div>
         ) : (
           <Panel flush ariaLabel="Production orders">

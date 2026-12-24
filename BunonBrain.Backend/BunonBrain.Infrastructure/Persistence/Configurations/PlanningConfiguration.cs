@@ -272,6 +272,7 @@ public class ProductionExceptionConfiguration : IEntityTypeConfiguration<Product
         b.Property(x => x.ResolvedByEmail).HasMaxLength(256);
         b.Property(x => x.ResolutionNote).HasMaxLength(500);
         b.Property(x => x.Version).IsRowVersion();
+        b.HasIndex(x => new { x.FactoryId, x.DetectedAt });
         b.HasIndex(x => x.DedupeKey).IsUnique().HasFilter("\"Status\" <> 'RESOLVED'").HasDatabaseName(OpenIndex);
         b.HasIndex(x => new { x.FactoryId, x.Status, x.Severity });
         b.HasIndex(x => x.OrderId);

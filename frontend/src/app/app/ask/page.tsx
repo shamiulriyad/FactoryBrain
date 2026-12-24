@@ -37,6 +37,9 @@ import type {
   RagServiceStatus,
 } from "@/services/contracts";
 import type { AskAnswer } from "@/services/types";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { SearchBox } from "@/components/attendance/shared";
+import { useOlder } from "@/lib/useOlder";
 
 const MAX_QUERY = 2000;
 /** While the RAG service is not ready: how often to re-check, and for how long. */
@@ -57,6 +60,9 @@ type MessageView = AskMessage & {
   notice?: string | null;
 };
 
+/** Chats per request; older ones load on demand. */
+const CHATS_PAGE = 50;
+
 type RagState = "checking" | "ready" | "waking" | "down";
 
 export default function AskPage() {
@@ -75,7 +81,16 @@ export default function AskPage() {
   // Set when this page itself created the chat in the URL, so it isn't re-fetched.
   const createdHere = useRef<string | null>(null);
 
-  const chats = useResource<AskConversationSummary[]>("/api/ask/conversations");
+  const [find, setFind] = useState({ q: "", from: "", to: "" });
+  const chatsPath = useMemo(() => {
+    const s = new URLSearchParams({ limit: String(CHATS_PAGE) });
+    if (find.q) s.set("q", find.q);
+    if (find.from) s.set("from", find.from);
+    if (find.to) s.set("to", find.to);
+    return `/api/ask/conversations?${s}`;
+  }, [find]);
+  const chats = useResource<AskConversationSummary[]>(chatsPath);
+  const older = useOlder(chatsPath, chats.data, CHATS_PAGE);
 
   // Whose documents to search. Someone with one company always searches it (plus the
   // shared library); someone who reaches several picks one, or the shared library alone.
@@ -186,6 +201,7 @@ export default function AskPage() {
     try {
       await apiJson<void>(`/api/ask/conversations/${c.id}`, { method: "DELETE" });
       if (c.id === activeId) newChat();
+      older.remove(c.id);
       void chats.reload();
     } catch (e) {
       window.alert(`The chat could not be deleted: ${errorMessage(e)}`);
@@ -194,7 +210,10 @@ export default function AskPage() {
 
   const history = (
     <HistoryList
-      chats={chats.data}
+      chats={chats.data ? older.items : null}
+      find={find}
+      onFind={setFind}
+      older={older}
       loading={chats.loading && !chats.data}
       error={chats.error ? errorMessage(chats.error) : null}
       activeId={activeId}
@@ -352,9 +371,12 @@ function RagPill({ state }: { state: RagState }) {
 }
 
 function HistoryList({
-  chats, loading, error, activeId, locale, onNew, onOpen, onDelete,
+  chats, find, onFind, older, loading, error, activeId, locale, onNew, onOpen, onDelete,
 }: {
   chats: AskConversationSummary[] | null;
+  find: { q: string; from: string; to: string };
+  onFind: (f: { q: string; from: string; to: string }) => void;
+  older: { hasMore: boolean; loading: boolean; error: string | null; loadOlder: () => Promise<void> };
   loading: boolean;
   error: string | null;
   activeId: string | null;
@@ -371,6 +393,13 @@ function HistoryList({
         </Button>
       </div>
       <p className="px-4 pt-3 pb-1 eyebrow flex items-center gap-1.5"><History size={12} /> Your chats</p>
+      <div className="px-3 pb-2 space-y-2">
+        <SearchBox value={find.q} onChange={(q) => onFind({ ...find, q })} placeholder="Search your chats" label="Search your chats" testId="ask-history-search" />
+        <details>
+          <summary className="cursor-pointer text-caption text-fg-tertiary hover:text-fg-primary">{find.from || find.to ? "Dates chosen" : "Choose dates"}</summary>
+          <div className="pt-2"><HistoryRange from={find.from} to={find.to} onChange={(d) => onFind({ ...find, ...d })} testId="ask-history-range" /></div>
+        </details>
+      </div>
       <div className="flex-1 overflow-y-auto px-2 pb-3" data-testid="ask-history">
         {loading ? (
           <div className="space-y-2 p-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-11 w-full" />)}</div>
@@ -378,7 +407,9 @@ function HistoryList({
           <p className="px-2 py-3 text-caption text-[var(--risk-high)]">Could not load your chats: {error}</p>
         ) : !chats?.length ? (
           <p className="px-2 py-3 text-caption text-fg-tertiary">
-            No chats yet. Your questions and answers are saved here, so you can open them again later on any device.
+            {find.q || find.from || find.to
+              ? "No chat matches this search."
+              : "No chats yet. Your questions and answers are saved here, so you can open them again later on any device."}
           </p>
         ) : (
           <ul className="space-y-0.5">
@@ -409,6 +440,12 @@ function HistoryList({
               </li>
             ))}
           </ul>
+        )}
+        {!loading && !error && older.error && <p className="px-2 py-2 text-caption text-[var(--risk-high)]">{older.error}</p>}
+        {!loading && !error && older.hasMore && (
+          <Button variant="ghost" size="sm" className="w-full justify-center mt-1" disabled={older.loading} onClick={() => void older.loadOlder()} data-testid="ask-history-older">
+            {older.loading ? "Loading…" : "Load older chats"}
+          </Button>
         )}
       </div>
     </div>

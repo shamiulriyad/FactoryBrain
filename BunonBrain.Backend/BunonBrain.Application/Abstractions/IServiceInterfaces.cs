@@ -18,6 +18,12 @@ using BunonBrain.Application.Dtos.Settings;
 
 namespace BunonBrain.Application.Abstractions.Interfaces;
 
+/// <param name="Q">Text in the title, a question or an answer.</param>
+/// <param name="From">First day (factory time) something was asked in the chat.</param>
+/// <param name="To">Last such day.</param>
+/// <param name="Before">Id of the last chat already loaded: the next page starts after it.</param>
+public sealed record AskHistoryQuery(int Limit = 50, string? Q = null, DateOnly? From = null, DateOnly? To = null, Guid? Before = null);
+
 /// <summary>
 /// Saved Ask BunonBrain chats. Every method is scoped to one user: a chat of
 /// someone else behaves exactly like one that doesn't exist.
@@ -31,8 +37,8 @@ public interface IAskHistoryService
     Task<(Guid ConversationId, Guid MessageId)> AppendAsync(
         Guid userId, Guid? conversationId, string question, AskAnswerResponse answer, CancellationToken ct);
 
-    /// <summary>The user's chats, most recent first.</summary>
-    Task<IReadOnlyList<AskConversationSummary>> ListAsync(Guid userId, int limit, CancellationToken ct);
+    /// <summary>The user's chats, most recent first; older ones follow with <see cref="AskHistoryQuery.Before"/>.</summary>
+    Task<IReadOnlyList<AskConversationSummary>> ListAsync(Guid userId, AskHistoryQuery query, CancellationToken ct);
 
     Task<AskConversationDetail?> GetAsync(Guid userId, Guid conversationId, CancellationToken ct);
 
@@ -52,8 +58,8 @@ public interface IAskService
 /// </summary>
 public interface IApprovalService
 {
-    /// <param name="status"><c>pending</c> (default) | <c>approved</c> | <c>rejected</c> | <c>all</c>.</param>
-    Task<ApprovalListResponse> ListAsync(AccessContext caller, string status, int limit, CancellationToken ct);
+    /// <param name="query">Status: <c>pending</c> (default) | <c>approved</c> | <c>rejected</c> | <c>all</c>.</param>
+    Task<ApprovalListResponse> ListAsync(AccessContext caller, ApprovalQuery query, CancellationToken ct);
     Task<ApprovalDecisionResult> DecideAsync(AccessContext caller, string id, bool approve, string? reason, ApprovalActor actor, string? traceId, CancellationToken ct);
     Task<IReadOnlyList<AuditEntryDto>> AuditAsync(string? entityType, string? entityId, int limit, CancellationToken ct);
 }
@@ -385,7 +391,7 @@ public interface IOperationsViewService
 {
     /// <param name="stage">Wire stage (<c>suggested</c>, <c>pending_approval</c>, …) or null for all.</param>
     /// <param name="risk"><c>low</c>, <c>medium</c>, <c>high</c> or null for all.</param>
-    Task<InsightListResponse> InsightsAsync(AccessContext caller, string? agentId, string? risk, string? stage, int limit, CancellationToken ct);
+    Task<InsightListResponse> InsightsAsync(AccessContext caller, InsightQuery query, CancellationToken ct);
     Task<InsightDto?> InsightAsync(AccessContext caller, string id, CancellationToken ct);
     Task<AccessResult<FloorStatusResponse>> FloorStatusAsync(AccessContext caller, Guid factoryId, CancellationToken ct);
     Task<AccessResult<BrainGraphResponse>> BrainGraphAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);

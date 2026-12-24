@@ -23,6 +23,7 @@ import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { PRESCRIPTION_STATUSES, medApi, type MedPage, type MedPrescriptionListItem, type MedWorker } from "@/lib/medical";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 const BASE = `${MED}/prescriptions`;
 
@@ -38,15 +39,16 @@ function Prescriptions() {
   const s = useMedScope(BASE);
   const canDraft = useCan(P.MedicalRecordsManage, P.MedicalPrescribe);
   const [open, setOpen] = useState(false);
-  const list = useResource<MedPage<MedPrescriptionListItem>>(s.ready ? medApi.prescriptionsPath({ factoryId: s.factoryId, status: s.q.get("status"), page: s.q.page, pageSize: 25 }) : null);
+  const list = useResource<MedPage<MedPrescriptionListItem>>(s.ready ? medApi.prescriptionsPath({ factoryId: s.factoryId, status: s.q.get("status"), from: s.q.get("from"), to: s.q.get("to"), page: s.q.page, pageSize: 25 }) : null);
   return (
     <div className="page" data-testid="medical-prescriptions">
       <PageHeader eyebrow="Medical centre" title="Prescriptions" description="Drafted by the medical team, finalised by a prescriber, dispensed by the medicine store."
         actions={<>{s.picker}{canDraft && <Button variant="primary" iconLeft={<Plus size={14} />} onClick={() => setOpen(true)} data-testid="rx-new">New prescription</Button>}</>} meta={<PrivacyNote />} />
       {s.noFactory ? <NoFactory /> : (
         <Panel flush>
-          <div className="p-3 border-b border-border-subtle">
+          <div className="flex flex-wrap items-center gap-3 p-3 border-b border-border-subtle">
             <FilterSelect label="Status" value={s.q.get("status")} onChange={(v) => s.q.set({ status: v })}><Options values={PRESCRIPTION_STATUSES} empty="All" /></FilterSelect>
+            <HistoryRange from={s.q.get("from")} to={s.q.get("to")} onChange={(d) => s.q.set(d)} />
           </div>
           <Loaded res={list}>
             {(p) => (

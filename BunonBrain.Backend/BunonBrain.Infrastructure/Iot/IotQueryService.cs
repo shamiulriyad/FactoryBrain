@@ -23,7 +23,7 @@ namespace BunonBrain.Infrastructure.Iot;
 /// </summary>
 public sealed class IotQueryService : IIotQueryService
 {
-    public const int MaxRangeDays = 93;
+    public const int MaxRangeDays = 366;
     public const int MaxHourlyDays = 3;
 
     public const string SeparationNote =
@@ -245,6 +245,26 @@ public sealed class IotQueryService : IIotQueryService
         return AccessResult<PagedResult<StateTransitionDto>>.Ok(new PagedResult<StateTransitionDto>(await TransitionDtosAsync(rows, ct), page, size, total));
     }
 
+    public async Task<AccessResult<TelemetryDaysDto>> TelemetryDaysAsync(AccessContext caller, Guid machineId, Guid? deviceId, string? source, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var factoryId = await IotQueries.MachinesInScope(_db, caller).Where(m => m.Id == machineId).Select(m => (Guid?)m.FactoryId).FirstOrDefaultAsync(ct);
+        if (factoryId is not { } fid) return AccessResult<TelemetryDaysDto>.NotFound("machine_not_found", "Machine not found.");
+        var cal = await IotQueries.CalendarAsync(_db, fid, ct);
+        var end = to ?? DateOnly.FromDateTime(cal.Local(DateTimeOffset.UtcNow));
+        var start = from ?? end.AddDays(-29);
+        if (end < start) return AccessResult<TelemetryDaysDto>.Invalid("invalid_period", "The end date can't be before the start date.");
+        if (end.DayNumber - start.DayNumber + 1 > MaxRangeDays) return AccessResult<TelemetryDaysDto>.Invalid("period_too_long", $"At most {MaxRangeDays} days at a time.");
+        var type = IotQueries.SourceOf(source);
+        var rows = await TelemetryHistory.DaysAsync(_db, machineId, deviceId, type, start, end, await TelemetryHistory.ZonesAsync(_db, fid, ct), ct);
+        return AccessResult<TelemetryDaysDto>.Ok(new TelemetryDaysDto(machineId, start, end, cal.TimeZone.Id, type, _options.TelemetryRetentionDays,
+            rows.Select(r => new TelemetryDayDto(r.Day, r.Summarised, r.Messages, r.ErrorMessages,
+                Stat(r.PowerCount, r.PowerSum, r.PowerMin, r.PowerMax), Stat(r.CurrentCount, r.CurrentSum, r.CurrentMin, r.CurrentMax),
+                Stat(r.TemperatureCount, r.TemperatureSum, r.TemperatureMin, r.TemperatureMax), Stat(r.VibrationCount, r.VibrationSum, r.VibrationMin, r.VibrationMax))).ToList()));
+
+        static TelemetryStat? Stat(long n, double? sum, double? min, double? max) =>
+            n == 0 || sum is null ? null : new TelemetryStat(Math.Round(sum.Value / n, 2), min ?? 0, max ?? 0, n);
+    }
+
     public async Task<AccessResult<PagedResult<TelemetryDto>>> TelemetryAsync(AccessContext caller, Guid machineId, IotFilter f, CancellationToken ct)
     {
         if (!await IotQueries.MachinesInScope(_db, caller).AnyAsync(m => m.Id == machineId, ct))
@@ -287,12 +307,14 @@ public sealed class IotQueryService : IIotQueryService
         return new PagedResult<CounterEventDto>(await CounterDtosAsync(rows, ct), page, size, total);
     }
 
-    public async Task<PagedResult<ProductionCorrectionDto>> CorrectionsAsync(AccessContext caller, IotFilter f, CancellationToken ct)
+    public async Task<PagedResult<ProductionCorrectionDto>> CorrectionsAsync(AccessContext caller, IotFilter f, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var q = IotQueries.CorrectionsInScope(_db, caller).Where(c => c.SourceType == IotQueries.SourceOf(f.Source));
         if (f.FactoryId is { } fid) q = q.Where(c => c.FactoryId == fid);
         if (!string.IsNullOrWhiteSpace(f.LineId)) { var l = f.LineId.Trim(); q = q.Where(c => c.LineId == l); }
         if (f.MachineId is { } m) q = q.Where(c => c.MachineId == m);
+        if (from is { } first) q = q.Where(c => c.ProductionDate >= first);
+        if (to is { } last) q = q.Where(c => c.ProductionDate <= last);
         var page = Math.Max(1, f.Page);
         var size = Math.Clamp(f.PageSize, 1, 200);
         var total = await q.CountAsync(ct);
@@ -442,10 +464,11 @@ public sealed class IotQueryService : IIotQueryService
                 .Where(e => e.MachineId != null && ids.Contains(e.MachineId.Value) && e.SourceType == source && e.OccurredAt >= from && e.OccurredAt < to)
                 .GroupBy(e => e.MachineId!.Value).Select(g => new { g.Key, N = g.Sum(x => (long)x.Pieces) }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
         var names = await NamesAsync(Array.Empty<string>(), machines.Select(m => m.WorkstationId), Array.Empty<Guid?>(), ct);
+        var changes = inRange.ToLookup(t => t.MachineId, t => (t.OccurredAt, t.ToState));
+        var startStates = before.ToDictionary(b => b.MachineId, b => b.ToState);
         return machines.Select(m =>
         {
-            var start = before.FirstOrDefault(b => b.MachineId == m.Id)?.ToState;
-            var totals = IotMetrics.Durations(start, inRange.Where(t => t.MachineId == m.Id).Select(t => (t.OccurredAt, t.ToState)), from, to);
+            var totals = IotMetrics.Durations(startStates.GetValueOrDefault(m.Id), changes[m.Id], from, to);
             var n = withPieces ? pieces!.GetValueOrDefault(m.Id) : 0;
             var ws = names.WsRow(m.WorkstationId);
             return new MachineMetricsDto(m.Id, m.Code, ws is null ? null : names.Line(ws.LineId), ws is null ? null : new MonRef(ws.Id, ws.Code, ws.Name), n,

@@ -33,12 +33,13 @@ import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
 import type { RiskTier } from "@/services/types";
 import type { AuditEntry } from "@/services/contracts";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 
 type FilterAgent = string | "all";
 type FilterRisk = RiskTier | "all";
 type SortKey = "risk" | "recency";
 
-const RISK_RANK: Record<RiskTier, number> = { high: 0, medium: 1, low: 2 };
 const MAX_REASON = 1000;
 const PAGE_SIZE = 20;
 /** The API returns at most 200 items per request (ApprovalService.MaxListLimit). */
@@ -76,6 +77,18 @@ export default function ApprovalsPage() {
   const [statusFilter, setStatusFilter] = useState<ApprovalFilter>(() => (search?.get("focus") ? "all" : "pending"));
   const [sortKey, setSortKey] = useState<SortKey>("risk");
   const [query, setQuery] = useState("");
+  const [term, setTerm] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [agents, setAgents] = useState<{ id: string; label: string }[]>([]);
+  const latest = useRef(0);
+  useEffect(() => {
+    const id = setTimeout(() => setTerm(query.trim()), 300);
+    return () => clearTimeout(id);
+  }, [query]);
+  // Every filter runs on the server, over the whole history: start again from its first page.
+  useEffect(() => setPage(1), [statusFilter, agentFilter, riskFilter, sortKey, term, range]);
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -87,19 +100,32 @@ export default function ApprovalsPage() {
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const load = useCallback(async () => {
+    const request = ++latest.current;
     setRefreshing(true);
     try {
-      const list = await fetchApprovals(statusFilter, FETCH_LIMIT);
+      const list = await fetchApprovals(statusFilter, FETCH_LIMIT, {
+        q: term, risk: riskFilter === "all" ? "" : riskFilter, agentId: agentFilter === "all" ? "" : agentFilter,
+        from: range.from, to: range.to, sort: sortKey === "risk" ? "risk" : "newest", page
+      });
+      if (request !== latest.current) return;
       setRows(list.items);
+      setTotal(list.total);
       setPendingCount(list.pendingCount);
       setLoadError(null);
+      setAgents((known) => {
+        const seen = new Map(known.map((a) => [a.id, a.label] as const));
+        for (const a of list.items) { const ins = approvalInsight(a); if (!seen.has(ins.agentId)) seen.set(ins.agentId, ins.agentLabel); }
+        return seen.size === known.length ? known : Array.from(seen, ([id, label]) => ({ id, label }));
+      });
     } catch (e) {
-      setLoadError(errorMessage(e));
+      if (request === latest.current) setLoadError(errorMessage(e));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === latest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [statusFilter]);
+  }, [statusFilter, term, riskFilter, agentFilter, range, sortKey, page]);
 
   useEffect(() => {
     setLoading(true);
@@ -117,45 +143,25 @@ export default function ApprovalsPage() {
     return () => clearInterval(id);
   }, [load]);
 
+  const soughtFocus = useRef<string | null>(null);
   // Honor ?focus=<approval id or insight id> deep links.
   useEffect(() => {
     const f = search?.get("focus");
     if (!f || rows.length === 0) return;
     const match = rows.find((r) => r.id === f || r.insightId === f);
-    if (!match) return;
+    if (!match) {
+      // Older than the first page: look it up in the whole history.
+      if (soughtFocus.current !== f) { soughtFocus.current = f; setQuery(f); }
+      return;
+    }
     setFocusedId(match.id);
     setTimeout(() => cardRefs.current[match.id]?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
     const t2 = setTimeout(() => setFocusedId(null), 2200);
     return () => clearTimeout(t2);
   }, [search, rows]);
 
-  const items = useMemo(() => {
-    let filtered = rows.slice();
-    if (agentFilter !== "all") filtered = filtered.filter((a) => approvalInsight(a).agentId === agentFilter);
-    if (riskFilter !== "all") filtered = filtered.filter((a) => a.riskTier === riskFilter);
-    const q = query.trim().toLowerCase();
-    if (q) {
-      filtered = filtered.filter((a) => {
-        const ins = approvalInsight(a);
-        return [a.title, ins.finding, ins.recommendation.title, ins.agentLabel, a.id]
-          .some((s) => s?.toLowerCase().includes(q));
-      });
-    }
-    filtered.sort((a, b) => {
-      if (sortKey === "risk" && RISK_RANK[a.riskTier] !== RISK_RANK[b.riskTier]) return RISK_RANK[a.riskTier] - RISK_RANK[b.riskTier];
-      return +new Date(b.createdAt) - +new Date(a.createdAt);
-    });
-    return filtered;
-  }, [rows, agentFilter, riskFilter, sortKey, query]);
-
-  const agents = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const a of rows) {
-      const ins = approvalInsight(a);
-      if (!seen.has(ins.agentId)) seen.set(ins.agentId, ins.agentLabel);
-    }
-    return Array.from(seen, ([id, label]) => ({ id, label }));
-  }, [rows]);
+  // Already filtered and sorted by the server.
+  const items = rows;
 
   /** Why this user can't decide this item, or null when they can. */
   const blockedReason = useCallback((a: ServerApproval): string | null => {
@@ -313,11 +319,12 @@ export default function ApprovalsPage() {
           <option value="risk">{t("approvals.sortRisk")}</option>
           <option value="recency">{t("approvals.sortRecency")}</option>
         </FilterSelect>
+        <HistoryRange from={range.from} to={range.to} onChange={setRange} label="Raised" testId="approvals-range" />
       </div>
 
       <p className="mt-3 text-caption text-fg-tertiary" data-testid="approvals-counts">
         {items.length} shown · {pendingCount} pending on the server
-        {rows.length >= FETCH_LIMIT && ` · showing the newest ${FETCH_LIMIT}`}
+        {total > items.length && ` · ${total} match these filters`}
       </p>
 
       {loadError && (
@@ -333,7 +340,7 @@ export default function ApprovalsPage() {
           <EmptyState
             icon={<ShieldAlert size={22} />}
             title={statusFilter === "pending" ? (t("approvals.empty") as string) : "No approvals match these filters."}
-            body={statusFilter === "pending" ? (t("approvals.emptyToday") as string) : "Change the status, risk or agent filter, or clear the search."}
+            body={statusFilter === "pending" ? (t("approvals.emptyToday") as string) : "Change the status, risk, agent or date filter, or clear the search."}
           />
         </div>
       ) : (
@@ -462,6 +469,9 @@ export default function ApprovalsPage() {
                 Show {Math.min(PAGE_SIZE, items.length - visible)} more ({items.length - visible} hidden)
               </Button>
             </div>
+          )}
+          {items.length <= visible && total > FETCH_LIMIT && (
+            <div className="surface"><Pagination page={page} pageSize={FETCH_LIMIT} total={total} onPage={(n) => { setPage(n); setVisible(PAGE_SIZE); }} /></div>
           )}
         </div>
       )}

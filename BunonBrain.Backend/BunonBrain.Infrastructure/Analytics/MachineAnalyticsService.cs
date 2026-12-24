@@ -68,21 +68,30 @@ public sealed class MachineAnalyticsService : IMachineAnalytics
         foreach (var m in inRange.Select(x => x.MachineId).Concat(before.Select(x => x.MachineId))) monitored.Add(m);
 
         var times = new Dictionary<Guid, MachineTime>();
+        var changes = inRange.ToLookup(t => t.MachineId, t => (t.OccurredAt, t.ToState));
+        var startStates = before.ToDictionary(b => b.MachineId, b => b.ToState);
         foreach (var id in monitored)
         {
-            var list = inRange.Where(t => t.MachineId == id).OrderBy(t => t.OccurredAt).Select(t => (t.OccurredAt, t.ToState)).ToList();
-            var start = before.Where(b => b.MachineId == id).Select(b => b.ToState).FirstOrDefault();
+            var list = changes[id].OrderBy(t => t.OccurredAt).ToList();
+            var start = startStates.GetValueOrDefault(id);
             var total = MachineAvailability.From(IotMetrics.Durations(start, list, from, to));
             var errors = list.Count(t => t.ToState == MachineStates.Error);
             var days = new Dictionary<DateOnly, (MachineAvailability, int)>();
             if (perDay)
+            {
+                // Days and changes both run forward, so each change is looked at once however long the period is.
+                var (next, state) = (0, start);
                 foreach (var d in ctx.Period.Dates())
                 {
                     var (a, b) = ctx.Period.Day(d, ctx.Zone, ctx.Now);
                     if (b <= a) continue;
-                    var state = list.LastOrDefault(t => t.OccurredAt <= a) is { ToState: { } s } ? s : start;
-                    days[d] = (MachineAvailability.From(IotMetrics.Durations(state, list, a, b)), list.Count(t => t.ToState == MachineStates.Error && t.OccurredAt > a && t.OccurredAt <= b));
+                    for (; next < list.Count && list[next].OccurredAt <= a; next++) state = list[next].ToState;
+                    var end = next;
+                    while (end < list.Count && list[end].OccurredAt <= b) end++;
+                    var ofDay = list.GetRange(next, end - next);
+                    days[d] = (MachineAvailability.From(IotMetrics.Durations(state, ofDay, a, b)), ofDay.Count(t => t.ToState == MachineStates.Error));
                 }
+            }
             times[id] = new MachineTime(id, total, errors, days);
         }
         return (monitored, times);

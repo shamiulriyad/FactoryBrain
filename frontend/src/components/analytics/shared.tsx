@@ -21,13 +21,15 @@ import { P, type PagedResult } from "@/lib/access";
 import { cn } from "@/lib/cn";
 import { BLUE, Columns, LIME, RangeToggle, TRACK, TrendLines } from "@/components/charts/kit";
 import { dhaka, dhakaToday, qs } from "@/lib/monitoring";
+import { MODULE_PERMS } from "@/lib/moduleAnalytics";
 import { KIND_LABEL, kpiText, type AnalyticsScope, type Kpi, type MetricDefinition, type TrendPoint } from "@/lib/analytics";
 
 export const AN = "/app/analytics";
 
-const SECTIONS: { href: string; label: string; perms: string[]; exact?: boolean }[] = [
-  { href: AN, label: "Factory overview", perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView], exact: true },
-  { href: `${AN}/production`, label: "Production", perms: [P.ProductionView, P.MonitoringView] },
+const SECTIONS: { href: string; label: string; perms: string[]; exact?: boolean; also?: string }[] = [
+  { href: AN, label: "System overview", perms: MODULE_PERMS, exact: true, also: `${AN}/modules` },
+  { href: `${AN}/factory`, label: "Factory overview", perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView] },
+  { href: `${AN}/production`, label: "Production counters", perms: [P.ProductionView, P.MonitoringView] },
   { href: `${AN}/workforce`, label: "Workforce", perms: [P.AttendanceView, P.OvertimeView, P.WorkersView] },
   { href: `${AN}/machines`, label: "Machine performance", perms: [P.MonitoringView, P.DevicesView, P.ProductionView] },
   { href: `${AN}/activity`, label: "AI activity insights", perms: [P.MonitoringView] },
@@ -35,7 +37,7 @@ const SECTIONS: { href: string; label: string; perms: string[]; exact?: boolean 
   { href: `${AN}/reports`, label: "Reports & exports", perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView] }
 ];
 
-export const ANALYTICS_PERMS = SECTIONS[0].perms;
+export const ANALYTICS_PERMS = SECTIONS[1].perms;
 
 function Tab({ s, active }: { s: (typeof SECTIONS)[number]; active: boolean }) {
   const allowed = useCan(...s.perms);
@@ -52,7 +54,7 @@ export function AnalyticsTabs() {
   const search = params ? `?${params}` : "";
   return (
     <nav aria-label="Analytics sections" className="mb-4 flex gap-1 overflow-x-auto border-b border-border-subtle" data-testid="analytics-tabs">
-      {SECTIONS.map((s) => <Tab key={s.href} s={{ ...s, href: `${s.href}${search}` }} active={s.exact ? path === s.href : path.startsWith(s.href)} />)}
+      {SECTIONS.map((s) => <Tab key={s.href} s={{ ...s, href: `${s.href}${search}` }} active={(s.exact ? path === s.href : path.startsWith(s.href)) || (!!s.also && path.startsWith(s.also))} />)}
     </nav>
   );
 }

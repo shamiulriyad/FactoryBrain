@@ -45,3 +45,17 @@ public interface IAnalyticsReports
     /// <summary>CSV or PDF of a report; audited.</summary>
     Task<AccessResult<ReportFile>> ExportAsync(AccessContext caller, string type, string format, AnalyticsFilter filter, string? traceId, CancellationToken ct);
 }
+
+/// <summary>The module analytics pages: one shape for every module, each guarded by its module's own permissions and scope.</summary>
+public interface IModuleAnalytics
+{
+    /// <summary>The modules the caller may open, in menu order.</summary>
+    IReadOnlyList<ModuleDefinition> Catalog(AccessContext caller);
+    Task<AccessResult<ModuleFilterOptions>> OptionsAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
+    Task<AccessResult<ModuleAnalyticsDto>> ModuleAsync(AccessContext caller, string module, ModuleFilter filter, CancellationToken ct);
+    Task<AccessResult<ModuleRecordsDto>> RecordsAsync(AccessContext caller, string module, string kind, ModuleFilter filter, int page, int pageSize, CancellationToken ct);
+    /// <summary>The headline figures of every module the caller may open.</summary>
+    Task<AccessResult<SystemAnalyticsDto>> SummaryAsync(AccessContext caller, ModuleFilter filter, CancellationToken ct);
+    /// <summary>A module page as a CSV or PDF file (audited).</summary>
+    Task<AccessResult<ReportFile>> ExportAsync(AccessContext caller, string module, string? format, ModuleFilter filter, string? traceId, CancellationToken ct);
+}

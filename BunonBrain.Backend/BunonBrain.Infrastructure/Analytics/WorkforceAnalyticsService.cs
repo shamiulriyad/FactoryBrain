@@ -66,7 +66,11 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
     /// groups, the empty-workstation count and the camera-AI concepts are left out.
     /// Every figure that is returned is the same as in the full build.
     /// </param>
-    internal async Task<WorkforceAnalyticsDto> BuildAsync(AnalyticsContext ctx, CancellationToken ct, bool summary = false)
+    /// <param name="recordedDaysOnly">
+    /// The groups leave out scheduled days on which nobody at all checked in (attendance wasn't recorded),
+    /// as the module analytics do in their headline. Off by default: the workforce page counts every scheduled day.
+    /// </param>
+    internal async Task<WorkforceAnalyticsDto> BuildAsync(AnalyticsContext ctx, CancellationToken ct, bool summary = false, bool recordedDaysOnly = false)
     {
         var warnings = ctx.CommonWarnings().ToList();
         var canAttendance = ctx.Can(AnalyticsSections.Attendance);
@@ -206,6 +210,11 @@ public sealed class WorkforceAnalyticsService : IWorkforceAnalytics
         // ── Groups ──
         var schedStarted = schedule.Where(s => ctx.Now > s.ShiftStartUtc.AddMinutes(s.LateGraceMinutes)).ToList();
         var presentSet = sessionKeys.Where((_, i) => sessions[i].CheckedIn).Select(k => (k.WorkerId, k.Date)).ToHashSet();
+        if (recordedDaysOnly)
+        {
+            var recorded = schedStarted.Where(s => presentSet.Contains((s.WorkerId, s.Date))).Select(s => s.Date).ToHashSet();
+            schedStarted = schedStarted.Where(s => recorded.Contains(s.Date)).ToList();
+        }
         var workerDept = workers.ToDictionary(w => w.Id, w => w.DepartmentId);
         var workerLine = workers.ToDictionary(w => w.Id, w => w.LineId);
         var today = ctx.Period.To;

@@ -34,6 +34,7 @@ import { Stethoscope, HeartPulse, Siren, Pill, Ambulance, CalendarClock, Clipboa
 import { FileSpreadsheet } from "lucide-react";
 import { P } from "@/lib/access";
 import { EXCEL_AI_ENABLED } from "@/lib/excelAi";
+import { MODULE_PERMS } from "@/lib/moduleAnalytics";
 
 /** Which live count a badge shows. */
 export type BadgeSource = "alerts" | "approvals";
@@ -92,7 +93,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "documents", labelKey: "nav.documents", href: "/app/documents", icon: FileStack, perms: [P.DocumentsView, P.DocumentsMonitor], keywords: "documents documentation paperwork report reports form forms approval approve reject submit review grn requisition issue note invoice packing list shipment aql capa inspection attendance overtime leave payroll bom costing po purchase order compliance audit safety training maintenance device log upload ocr extract archive version" },
       { id: "inbox", labelKey: "nav.inbox", href: "/app/inbox", icon: Mail, perms: [P.InboxView, P.InboxManage], keywords: "email mail inbox imap buyer supplier bank attachment po pi lc bill message" },
       { id: "inventory", labelKey: "nav.inventory", href: "/app/inventory", icon: Box, perms: [P.InventoryView], keywords: "store stock fabric accessories trims warehouse inventory balance ledger grn issue reorder" },
-      { id: "analytics", labelKey: "nav.analytics", href: "/app/analytics", icon: ChartNoAxesCombined, perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView], keywords: "analytics kpi dashboard overview production output trend line shift machine uptime downtime attendance workforce overtime ai activity insights bottleneck coverage" },
+      { id: "analytics", labelKey: "nav.analytics", href: "/app/analytics", icon: ChartNoAxesCombined, perms: [...new Set([...MODULE_PERMS, P.OvertimeView, P.ReportsView])], keywords: "analytics system modules forecast estimate comparison quality planning finance procurement compliance documents audit kpi dashboard overview production output trend line shift machine uptime downtime attendance workforce overtime ai activity insights bottleneck coverage" },
       // Behind NEXT_PUBLIC_EXCEL_AI_ENABLED (and EXCEL_AI_ENABLED on the API).
       ...(EXCEL_AI_ENABLED ? [{ id: "excel-ai", labelKey: "nav.excelAi", href: "/app/excel-ai", icon: FileSpreadsheet, perms: [P.ExcelAiView], keywords: "excel xlsx csv sheet spreadsheet upload analyse analysis allocate allocation capacity reconcile simulate what-if scenario chart pivot export ai assistant agent chat" } satisfies NavItem] : []),
       { id: "reports", labelKey: "nav.reports", href: "/app/analytics/reports", icon: BarChart3, perms: [P.ProductionView, P.MonitoringView, P.DevicesView, P.AttendanceView, P.OvertimeView, P.WorkersView, P.ReportsView], keywords: "report export summary csv pdf daily weekly monthly" },
@@ -216,7 +217,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   ProductionSupervisor: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "alerts", "floor-board"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "qc", "excel-ai"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "qc", "analytics", "excel-ai"] },
     { id: "people", labelKey: "sidebar.people", items: ["assignments", "attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask"] },
     { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
@@ -238,29 +239,29 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   DocumentController: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "inventory", "reports"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "inventory", "analytics", "reports"] },
   ],
   Merchandiser: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "planning", "inventory", "excel-ai"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "planning", "inventory", "analytics", "excel-ai"] },
   ],
   StoreOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "excel-ai"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "analytics", "excel-ai"] },
   ],
   QcOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "qc", "vision", "excel-ai"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "qc", "vision", "analytics", "excel-ai"] },
   ],
   ComplianceOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "analytics"] },
     { id: "people", labelKey: "sidebar.people", items: ["workers"] },
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-occupational", "med-reports"] },
   ],
   CommercialOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "excel-ai"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "analytics", "excel-ai"] },
   ],
   Worker: [
     { id: "mine", labelKey: "sidebar.mine", items: ["me", "me-health", "account"] },
@@ -274,12 +275,12 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   AccountsOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "inventory", "orders", "excel-ai", "reports"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "inventory", "orders", "analytics", "excel-ai", "reports"] },
     { id: "people", labelKey: "sidebar.people", items: ["workers"] },
   ],
   SecurityOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "analytics"] },
     { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
   ],
   MaintenanceOfficer: [
@@ -289,19 +290,19 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
   ],
   ProcurementOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "inventory", "planning", "excel-ai"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["documents", "inbox", "orders", "inventory", "planning", "analytics", "excel-ai"] },
   ],
   PlanningOfficer: [
     { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board"] },
-    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "qc", "documents", "excel-ai", "reports"] },
+    { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "qc", "documents", "analytics", "excel-ai", "reports"] },
     { id: "people", labelKey: "sidebar.people", items: ["attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask"] },
   ],
   MedicalAdmin: [
-    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-pharmacy", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-awareness", "med-complaints", "med-reports", "med-settings"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-pharmacy", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-awareness", "med-complaints", "med-reports", "analytics", "med-settings"] },
   ],
   Doctor: [
-    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-awareness", "med-reports", "med-settings"] },
+    { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-checkups", "med-referrals", "med-documents", "med-occupational", "med-awareness", "med-reports", "analytics", "med-settings"] },
   ],
   Nurse: [
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-visits", "med-appointments", "med-workers", "med-prescriptions", "med-pharmacy", "med-checkups", "med-documents", "med-occupational", "med-awareness", "med-settings"] },

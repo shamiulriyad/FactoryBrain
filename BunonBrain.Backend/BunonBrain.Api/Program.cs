@@ -739,6 +739,7 @@ builder.Services.AddScoped<IWorkforceAnalytics, BunonBrain.Infrastructure.Analyt
 builder.Services.AddScoped<IActivityAnalytics, BunonBrain.Infrastructure.Analytics.ActivityAnalyticsService>();
 builder.Services.AddScoped<IOperationalInsights, BunonBrain.Infrastructure.Analytics.OperationalInsightsService>();
 builder.Services.AddScoped<IAnalyticsReports, BunonBrain.Infrastructure.Analytics.AnalyticsReportService>();
+builder.Services.AddScoped<IModuleAnalytics, BunonBrain.Infrastructure.Analytics.ModuleAnalyticsService>();
 if (!builder.Environment.IsEnvironment("Testing"))
 {
     builder.Services.AddHostedService<BunonBrain.Infrastructure.Iot.MachineMonitorWorker>();

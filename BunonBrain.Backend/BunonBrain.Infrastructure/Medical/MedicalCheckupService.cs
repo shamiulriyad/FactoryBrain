@@ -32,11 +32,13 @@ public sealed class MedicalCheckupService : IMedicalCheckupService
         Db.CheckupRecords.Count(r => r.CampaignId == c.Id && (r.Result == "NEEDS_FOLLOW_UP" || r.Result == "REFER")),
         c.CreatedByEmail, c.CreatedAt, c.Version));
 
-    public async Task<AccessResult<IReadOnlyList<MedCampaignDto>>> CampaignsAsync(AccessContext caller, Guid? factoryId, string? status, CancellationToken ct)
+    public async Task<AccessResult<IReadOnlyList<MedCampaignDto>>> CampaignsAsync(AccessContext caller, Guid? factoryId, string? status, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<IReadOnlyList<MedCampaignDto>>();
         var q = InScope(Db.CheckupCampaigns.AsNoTracking(), caller, factoryId);
         if (MedicalRules.Norm(status) is { } st) q = q.Where(c => c.Status == st);
+        if (from is { } f) q = q.Where(c => c.EndDate >= f);
+        if (to is { } t) q = q.Where(c => c.StartDate <= t);
         var list = await Dtos(q.OrderByDescending(c => c.StartDate).ThenBy(c => c.Title).Take(200)).ToListAsync(ct);
         return AccessResult<IReadOnlyList<MedCampaignDto>>.Ok(list);
     }

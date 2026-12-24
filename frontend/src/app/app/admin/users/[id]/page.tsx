@@ -8,6 +8,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Ban, CheckCircle2, Copy, History, KeyRound, RefreshCw, Save, ShieldHalf, UserRound } from "lucide-react";
+import { HistoryRange, type Range } from "@/components/history/HistoryRange";
+import { qs } from "@/lib/monitoring";
+import { useOlder } from "@/lib/useOlder";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -297,21 +300,30 @@ function AccessTab({ user, onSaved }: { user: UserDetail; onSaved: (u: UserDetai
   );
 }
 
+const ACTIVITY_PAGE = 50;
+
 function ActivityTab({ userId }: { userId: string }) {
   const { locale } = useT();
-  const activity = useResource<AuditEntry[]>(`/api/users/${userId}/activity?limit=100`);
-  if (activity.loading) return <SkeletonRows rows={5} rowHeight="h-10" />;
-  if (activity.error) return <ErrorState title="Couldn't load activity" body={errorMessage(activity.error)} retryLabel="Try again" onRetry={() => void activity.reload()} />;
-  if (!activity.data?.length) return <EmptyState icon={<History size={18} />} title="No activity yet" body="Sign-ins and changes to this account appear here." />;
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
+  const path = `/api/users/${userId}/activity${qs({ limit: ACTIVITY_PAGE, ...range })}`;
+  const activity = useResource<AuditEntry[]>(path);
+  const older = useOlder(path, activity.data, ACTIVITY_PAGE);
+  const chosen = Boolean(range.from || range.to);
   return (
     <Panel title="Activity" subtitle="Sign-ins and every change made by or to this account (newest first)." icon={<History size={14} />} flush>
+      <div className="p-3 border-b border-border-subtle"><HistoryRange from={range.from} to={range.to} onChange={setRange} testId="user-activity-range" /></div>
+      {activity.loading ? <div className="p-4"><SkeletonRows rows={5} rowHeight="h-10" /></div>
+        : activity.error && !activity.data ? <ErrorState className="m-4" title="Couldn't load activity" body={errorMessage(activity.error)} retryLabel="Try again" onRetry={() => void activity.reload()} />
+        : older.items.length === 0 ? <EmptyState className="m-4" icon={<History size={18} />} title={chosen ? "No activity in this period" : "No activity yet"} body={chosen ? "Choose other dates to see more." : "Sign-ins and changes to this account appear here."} />
+        : (
+      <>
       <div className="overflow-x-auto">
         <table className="data-table" data-testid="user-activity">
           <thead>
             <tr><th>When</th><th>Action</th><th>By</th><th>Change</th></tr>
           </thead>
           <tbody>
-            {activity.data.map((e) => (
+            {older.items.map((e) => (
               <tr key={e.id}>
                 <td className="whitespace-nowrap text-caption">{formatDateTime(e.occurredAt, locale)}</td>
                 <td><Badge tone={/deactivated/.test(e.action) ? "danger" : /created|activated/.test(e.action) ? "success" : /role|scope|password/.test(e.action) ? "warning" : "neutral"}><code className="font-mono">{e.action}</code></Badge></td>
@@ -325,6 +337,14 @@ function ActivityTab({ userId }: { userId: string }) {
           </tbody>
         </table>
       </div>
+        {older.error && <p className="px-4 py-2 text-caption text-risk-high">{older.error}</p>}
+        {older.hasMore && (
+          <div className="p-3 flex justify-center border-t border-border-subtle">
+            <Button size="sm" variant="secondary" disabled={older.loading} onClick={() => void older.loadOlder()} data-testid="user-activity-older">{older.loading ? "Loading…" : "Load older entries"}</Button>
+          </div>
+        )}
+      </>
+        )}
     </Panel>
   );
 }

@@ -58,13 +58,13 @@ public class DocumentsController : ControllerBase
 
     [HttpGet("ai-usage")]
     [RequirePermission(Permissions.DocumentsControl)]
-    public async Task<IActionResult> Usage([FromQuery] Guid? factoryId, [FromQuery] int? days, CancellationToken ct) =>
-        AccessResults.From(this, await _docs.UsageAsync(this.Caller(), factoryId, days ?? 30, ct));
+    public async Task<IActionResult> Usage([FromQuery] Guid? factoryId, [FromQuery] int? days, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        AccessResults.From(this, await _docs.UsageAsync(this.Caller(), factoryId, days ?? 30, from, to, ct));
 
     [HttpGet("schedule-runs")]
     [RequirePermission(Permissions.DocumentsControl, Permissions.DocumentsMonitor)]
-    public async Task<IActionResult> ScheduleRuns([FromQuery] Guid? factoryId, [FromQuery] int? days, CancellationToken ct) =>
-        AccessResults.From(this, await _docs.ScheduleRunsAsync(this.Caller(), factoryId, days ?? 30, ct));
+    public async Task<IActionResult> ScheduleRuns([FromQuery] Guid? factoryId, [FromQuery] int? days, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        AccessResults.From(this, await _docs.ScheduleRunsAsync(this.Caller(), factoryId, days ?? 30, from, to, ct));
 
     [HttpGet("lookup")]
     [RequirePermission(Permissions.DocumentsView)]

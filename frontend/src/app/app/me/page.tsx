@@ -6,6 +6,10 @@
 
 import Link from "next/link";
 import { CalendarClock, History, IdCard, MapPin } from "lucide-react";
+import { AssignmentPeriod } from "@/components/assignments/AssignmentPeriod";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { qs } from "@/lib/monitoring";
+import { useState } from "react";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -18,7 +22,6 @@ import { isDemoSession, useAuthStore } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { formatDay, type Worker } from "@/lib/workers";
 import { WorkerAvatar, WorkerStatusBadge } from "@/components/workers/shared";
-import { AssignmentHistoryTable } from "@/components/assignments/shared";
 import { NOT_PRESENCE_NOTE, type Assignment } from "@/lib/assignments";
 import { OvertimeTable, SessionTable } from "@/components/attendance/shared";
 import { clock, minutes, shiftWindow, type WorkerAttendance } from "@/lib/attendance";
@@ -81,9 +84,13 @@ function Mine() {
 
 /** The signed-in worker's own shift, recent attendance, breaks and overtime (GET /api/attendance/me). */
 function MyAttendance() {
-  const mine = useResource<WorkerAttendance>("/api/attendance/me");
+  // Without dates the server answers with the last 30 days.
+  const [range, setRange] = useState({ from: "", to: "" });
+  const chosen = Boolean(range.from || range.to);
+  const mine = useResource<WorkerAttendance>(`/api/attendance/me${qs(range)}`);
   return (
     <Panel title="Attendance, shift & breaks" icon={<CalendarClock size={14} />} testId="my-attendance" flush>
+      <div className="p-3 border-b border-border-subtle"><HistoryRange from={range.from} to={range.to} onChange={setRange} testId="my-attendance-range" openLabel="Newest (30 days)" /></div>
       {mine.loading ? <div className="p-4"><SkeletonRows rows={3} /></div>
         : mine.error || !mine.data ? <p className="p-4 text-caption text-fg-tertiary">{mine.error ? errorMessage(mine.error) : "No attendance yet."}</p>
         : (
@@ -91,7 +98,7 @@ function MyAttendance() {
             <div className="p-4 grid gap-3 sm:grid-cols-3 text-caption">
               <Item label="Current shift">{mine.data.currentShift ? <><span className="font-mono">{mine.data.currentShift.shift.code}</span> · {shiftWindow(mine.data.currentShift.shift)}</> : "No shift assigned"}</Item>
               <Item label="Right now">{mine.data.openSession ? `Checked in since ${clock(mine.data.openSession.checkInAt)}${mine.data.openSession.onBreak ? " (on a break)" : ""}` : "Not checked in"}</Item>
-              <Item label="Last 30 days">{`${mine.data.sessions.length} session${mine.data.sessions.length === 1 ? "" : "s"} · ${minutes(mine.data.sessions.reduce((n, x) => n + x.figures.netWorkingMinutes, 0))} worked`}</Item>
+              <Item label={chosen ? "Chosen period" : "Last 30 days"}>{`${mine.data.sessions.length} session${mine.data.sessions.length === 1 ? "" : "s"} · ${minutes(mine.data.sessions.reduce((n, x) => n + x.figures.netWorkingMinutes, 0))} worked`}</Item>
             </div>
             {mine.data.sessions.length > 0 && <SessionTable rows={mine.data.sessions} showWorker={false} testId="my-sessions" />}
             {mine.data.overtime.length > 0 && <OvertimeTable rows={mine.data.overtime} testId="my-overtime" />}
@@ -107,7 +114,7 @@ function MyAssignments() {
   if (history.loading || history.error || !history.data || history.data.length === 0) return null;
   return (
     <Panel title="My assignment history" icon={<History size={14} />} subtitle={NOT_PRESENCE_NOTE} flush>
-      <AssignmentHistoryTable rows={history.data} testId="my-assignments" />
+      <AssignmentPeriod path="/api/workers/me/assignments" all={history.data} testId="my-assignments" rangeId="my-assignments-range" />
     </Panel>
   );
 }

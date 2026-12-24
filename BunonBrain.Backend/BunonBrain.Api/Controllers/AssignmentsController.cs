@@ -78,15 +78,15 @@ public class AssignmentsController : ControllerBase
     /// <summary>GET /api/workers/{id}/assignments — a worker's full assignment timeline (id, Worker ID, or "me").</summary>
     [HttpGet("workers/{id}/assignments")]
     [RequirePermission(Permissions.WorkersView, Permissions.SelfView)]
-    public async Task<IActionResult> WorkerHistory([FromRoute] string id, CancellationToken ct)
-        => AccessResults.From(this, await _assignments.WorkerHistoryAsync(this.Caller(), id, ct));
+    public async Task<IActionResult> WorkerHistory([FromRoute] string id, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct)
+        => AccessResults.From(this, await _assignments.WorkerHistoryAsync(this.Caller(), id, from, to, ct));
 
     /// <summary>GET /api/workstations/{id}/assignments?limit — who has been assigned to this workstation.</summary>
     [HttpGet("workstations/{id}/assignments")]
     [RequirePermission(Permissions.WorkersView)]
-    public async Task<IActionResult> WorkstationHistory([FromRoute] string id, [FromQuery] int? limit, CancellationToken ct)
+    public async Task<IActionResult> WorkstationHistory([FromRoute] string id, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? limit, CancellationToken ct)
         => Guid.TryParse(id, out var gid)
-            ? AccessResults.From(this, await _assignments.WorkstationHistoryAsync(this.Caller(), gid, limit ?? 100, ct))
+            ? AccessResults.From(this, await _assignments.WorkstationHistoryAsync(this.Caller(), gid, from, to, limit ?? 100, ct))
             : AccessResults.Problem(this, 404, "Not found", "workstation_not_found", "Workstation not found.");
 
     private IActionResult NotFoundAssignment() => AccessResults.Problem(this, 404, "Not found", "assignment_not_found", "Assignment not found.");

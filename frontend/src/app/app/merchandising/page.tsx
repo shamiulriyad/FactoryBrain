@@ -215,12 +215,7 @@ function OrdersList({ factoryId, operator, onRegister }: { factoryId: string; op
           <option value="">Anything</option>
           {Object.entries(ATTENTION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </FilterSelect>
-        <label className="flex items-center gap-2 text-caption text-fg-tertiary">
-          Delivery from <input type="date" className="control !h-8 !w-auto !text-caption" value={filters.deliveryFrom ?? ""} onChange={(e) => set({ deliveryFrom: e.target.value })} data-testid="merch-filter-from" />
-        </label>
-        <label className="flex items-center gap-2 text-caption text-fg-tertiary">
-          to <input type="date" className="control !h-8 !w-auto !text-caption" value={filters.deliveryTo ?? ""} onChange={(e) => set({ deliveryTo: e.target.value })} data-testid="merch-filter-to" />
-        </label>
+        <HistoryRange from={filters.deliveryFrom ?? ""} to={filters.deliveryTo ?? ""} onChange={(d) => set({ deliveryFrom: d.from, deliveryTo: d.to })} label="Delivery" testId="merch-delivery-range" ahead />
         {filtered && <Button size="sm" variant="ghost" onClick={() => { setSearch(""); setBuyer(""); setFilters({ page: 1, pageSize: PAGE_SIZE, status: "active" }); }}>Clear</Button>}
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void res.reload()} disabled={res.refreshing} aria-label="Refresh">
           <RefreshCw size={13} className={cn(res.refreshing && "animate-spin")} />

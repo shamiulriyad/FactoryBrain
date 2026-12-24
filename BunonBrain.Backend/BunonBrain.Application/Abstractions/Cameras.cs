@@ -75,7 +75,7 @@ public interface IDeviceService
     /// <summary>Only a device that never sent anything (no heartbeats, no events).</summary>
     Task<AccessResult<bool>> DeleteAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct);
 
-    Task<AccessResult<PagedResult<DeviceHeartbeatDto>>> HeartbeatsAsync(AccessContext caller, Guid id, int page, int pageSize, CancellationToken ct);
+    Task<AccessResult<PagedResult<DeviceHeartbeatDto>>> HeartbeatsAsync(AccessContext caller, Guid id, DateTimeOffset? from, DateTimeOffset? to, int page, int pageSize, CancellationToken ct);
     Task<PagedResult<DeviceEventDto>> EventsAsync(AccessContext caller, DeviceEventQuery query, CancellationToken ct);
     Task<DeviceHealthOverviewDto> HealthAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
 }

@@ -101,19 +101,24 @@ public sealed class MedicalCareService : IMedicalCareService
 
     private static MedConsentDto ToDto(MedicalConsent c) => new(c.Id, c.Kind, c.Granted, c.Note, c.RecordedAt, c.RecordedByEmail, c.WithdrawnAt, c.WithdrawnByEmail);
 
-    private async Task<MedProfileDetail> ProfileDetailAsync(AccessContext caller, WorkerProfile w, CancellationToken ct)
+    private async Task<MedProfileDetail> ProfileDetailAsync(AccessContext caller, WorkerProfile w, CancellationToken ct, DateOnly? from = null, DateOnly? to = null)
     {
         var prof = await Db.MedicalProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.WorkerId == w.Id, ct);
         var consents = await Db.MedicalConsents.AsNoTracking().Where(x => x.WorkerId == w.Id).OrderByDescending(x => x.RecordedAt).ToListAsync(ct);
         var worker = await _m.WorkerDtoAsync(w.Id, ct);
-        var visits = await VisitItemsAsync(Db.MedicalVisits.AsNoTracking().Where(v => v.WorkerId == w.Id).OrderByDescending(v => v.ArrivedAt).Take(50), true, ct);
-        var rx = await PrescriptionItemsAsync(Db.Prescriptions.AsNoTracking().Where(x => x.WorkerId == w.Id).OrderByDescending(x => x.CreatedAt).Take(50), ct);
-        var referrals = await MedicalQueries.ReferralItemsAsync(_m, Db.HospitalReferrals.AsNoTracking().Where(x => x.WorkerId == w.Id).OrderByDescending(x => x.CreatedAt).Take(30), ct);
-        var follow = await FollowUpItemsAsync(Db.MedicalFollowUps.AsNoTracking().Where(x => x.WorkerId == w.Id).OrderByDescending(x => x.DueDate).Take(30), ct);
-        var checkups = await MedicalQueries.CheckupRecordsAsync(_m, Db.CheckupRecords.AsNoTracking().Where(x => x.WorkerId == w.Id).OrderByDescending(x => x.ScheduledOn).Take(20), true, ct);
-        var docs = await MedicalQueries.DocumentItemsAsync(_m, caller, Db.MedicalDocuments.AsNoTracking().Where(d => d.WorkerId == w.Id).OrderByDescending(d => d.CreatedAt).Take(30), ct);
+        // Without dates the newest of each kind; with dates everything of that period.
+        var days = HistoryWindow.Of(from, to);
+        var (since, before, chosen) = (days.From ?? DateTimeOffset.MinValue, days.Before ?? DateTimeOffset.MaxValue, from is not null || to is not null);
+        var (first, last) = (from ?? DateOnly.MinValue, to ?? DateOnly.MaxValue);
+        int Most(int usual) => chosen ? 500 : usual;
+        var visits = await VisitItemsAsync(Db.MedicalVisits.AsNoTracking().Where(v => v.WorkerId == w.Id && v.ArrivedAt >= since && v.ArrivedAt < before).OrderByDescending(v => v.ArrivedAt).Take(Most(50)), true, ct);
+        var rx = await PrescriptionItemsAsync(Db.Prescriptions.AsNoTracking().Where(x => x.WorkerId == w.Id && x.CreatedAt >= since && x.CreatedAt < before).OrderByDescending(x => x.CreatedAt).Take(Most(50)), ct);
+        var referrals = await MedicalQueries.ReferralItemsAsync(_m, Db.HospitalReferrals.AsNoTracking().Where(x => x.WorkerId == w.Id && x.CreatedAt >= since && x.CreatedAt < before).OrderByDescending(x => x.CreatedAt).Take(Most(30)), ct);
+        var follow = await FollowUpItemsAsync(Db.MedicalFollowUps.AsNoTracking().Where(x => x.WorkerId == w.Id && x.DueDate >= first && x.DueDate <= last).OrderByDescending(x => x.DueDate).Take(Most(30)), ct);
+        var checkups = await MedicalQueries.CheckupRecordsAsync(_m, Db.CheckupRecords.AsNoTracking().Where(x => x.WorkerId == w.Id && x.ScheduledOn >= first && x.ScheduledOn <= last).OrderByDescending(x => x.ScheduledOn).Take(Most(20)), true, ct);
+        var docs = await MedicalQueries.DocumentItemsAsync(_m, caller, Db.MedicalDocuments.AsNoTracking().Where(d => d.WorkerId == w.Id && d.CreatedAt >= since && d.CreatedAt < before).OrderByDescending(d => d.CreatedAt).Take(Most(30)), ct);
         var appts = caller.Has(Permissions.MedicalAppointmentsManage) || caller.Has(Permissions.MedicalRecordsView)
-            ? await AppointmentItemsAsync(Db.MedicalAppointments.AsNoTracking().Where(a => a.WorkerId == w.Id).OrderByDescending(a => a.CreatedAt).Take(20), ct)
+            ? await AppointmentItemsAsync(Db.MedicalAppointments.AsNoTracking().Where(a => a.WorkerId == w.Id && (a.ScheduledAt ?? a.CreatedAt) >= since && (a.ScheduledAt ?? a.CreatedAt) < before).OrderByDescending(a => a.CreatedAt).Take(Most(20)), ct)
             : new List<MedAppointmentDto>();
         return new MedProfileDetail(worker, w.FactoryId, new MedEmergencyContact(w.EmergencyContactName, w.EmergencyContactPhone, w.EmergencyContactRelation),
             prof is null ? new MedProfileDto(null, null, null, null, null, null, null, null, null, 0)
@@ -121,10 +126,10 @@ public sealed class MedicalCareService : IMedicalCareService
             consents.Select(ToDto).ToList(), visits, rx, referrals, follow, checkups, docs, appts);
     }
 
-    public async Task<AccessResult<MedProfileDetail>> ProfileAsync(AccessContext caller, Guid workerId, string? traceId, CancellationToken ct)
+    public async Task<AccessResult<MedProfileDetail>> ProfileAsync(AccessContext caller, Guid workerId, DateOnly? from, DateOnly? to, string? traceId, CancellationToken ct)
     {
         if (await _m.WorkerAsync(caller, workerId, ct) is not { } w) return NotFound<MedProfileDetail>("worker");
-        var detail = await ProfileDetailAsync(caller, w, ct);
+        var detail = await ProfileDetailAsync(caller, w, ct, from, to);
         await _m.AuditReadAsync(caller, w.FactoryId, "profile.viewed", "worker", w.Id, w.Id, $"medical profile of {w.WorkerCode}", traceId, ct);
         return AccessResult<MedProfileDetail>.Ok(detail);
     }
@@ -842,7 +847,7 @@ public sealed class MedicalCareService : IMedicalCareService
 
     // ── Self-service ───────────────────────────────────────────────────────
 
-    public async Task<AccessResult<MedSelfOverview>> SelfAsync(AccessContext caller, CancellationToken ct)
+    public async Task<AccessResult<MedSelfOverview>> SelfAsync(AccessContext caller, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var w = await _m.SelfWorkerAsync(caller, ct);
         var fallbackFactory = w?.FactoryId ?? (caller.FactoryIds.Count > 0 ? caller.FactoryIds.First() : (Guid?)null);
@@ -854,16 +859,21 @@ public sealed class MedicalCareService : IMedicalCareService
         var r = _m.StartReads(ct);
         MedicalCareService CareOn(MedicalCore m) => ReferenceEquals(m, _m) ? this : new MedicalCareService(m);
         var workerT = r.Run(m => m.WorkerDtoAsync(w.Id, ct));
-        var apptsT = r.Run(m => CareOn(m).AppointmentItemsAsync(m.Db.MedicalAppointments.AsNoTracking().Where(a => a.WorkerId == w.Id).OrderByDescending(a => a.CreatedAt).Take(20), ct));
-        var rxT = r.Run(m => m.Db.Prescriptions.AsNoTracking().Include(x => x.Items).Where(x => x.WorkerId == w.Id && x.Status != "DRAFT" && x.Status != "CANCELLED")
-            .OrderByDescending(x => x.FinalizedAt).Take(10).ToListAsync(ct));
-        var complaintsT = r.Run(m => MedicalQueries.ComplaintItemsAsync(m, m.Db.HealthcareComplaints.AsNoTracking().Where(c => c.WorkerId == w.Id && !c.IsAnonymous).OrderByDescending(c => c.CreatedAt).Take(20), ct));
+        // Without dates the newest of each kind; with dates everything of that period.
+        var days = HistoryWindow.Of(from, to);
+        var (since, before, chosen) = (days.From ?? DateTimeOffset.MinValue, days.Before ?? DateTimeOffset.MaxValue, from is not null || to is not null);
+        var (first, last) = (from ?? DateOnly.MinValue, to ?? DateOnly.MaxValue);
+        int Most(int usual) => chosen ? 300 : usual;
+        var apptsT = r.Run(m => CareOn(m).AppointmentItemsAsync(m.Db.MedicalAppointments.AsNoTracking().Where(a => a.WorkerId == w.Id && (a.ScheduledAt ?? a.CreatedAt) >= since && (a.ScheduledAt ?? a.CreatedAt) < before).OrderByDescending(a => a.CreatedAt).Take(Most(20)), ct));
+        var rxT = r.Run(m => m.Db.Prescriptions.AsNoTracking().Include(x => x.Items).Where(x => x.WorkerId == w.Id && x.Status != "DRAFT" && x.Status != "CANCELLED" && (x.FinalizedAt ?? x.CreatedAt) >= since && (x.FinalizedAt ?? x.CreatedAt) < before)
+            .OrderByDescending(x => x.FinalizedAt).Take(Most(10)).ToListAsync(ct));
+        var complaintsT = r.Run(m => MedicalQueries.ComplaintItemsAsync(m, m.Db.HealthcareComplaints.AsNoTracking().Where(c => c.WorkerId == w.Id && !c.IsAnonymous && c.CreatedAt >= since && c.CreatedAt < before).OrderByDescending(c => c.CreatedAt).Take(Most(20)), ct));
         var followT = r.Run(m => CareOn(m).FollowUpItemsAsync(m.Db.MedicalFollowUps.AsNoTracking().Where(f => f.WorkerId == w.Id && (f.Status == "PENDING" || f.Status == "SCHEDULED")).OrderBy(f => f.DueDate), ct));
         var contentT = r.Run(m => m.Db.AwarenessContent.AsNoTracking().Where(c => c.FactoryId == w.FactoryId && c.IsPublished).OrderByDescending(c => c.UpdatedAt).Take(30).ToListAsync(ct));
         var today = Today;
         var sessionsT = r.Run(m => MedicalQueries.AwarenessCampaignItemsAsync(m, m.Db.AwarenessCampaigns.AsNoTracking()
-            .Where(c => c.FactoryId == w.FactoryId && c.Status != "CANCELLED" && (c.SessionDate >= today || m.Db.AwarenessParticipation.Any(p => p.CampaignId == c.Id && p.WorkerId == w.Id)))
-            .OrderByDescending(c => c.SessionDate).Take(10), ct));
+            .Where(c => c.FactoryId == w.FactoryId && c.Status != "CANCELLED" && (c.SessionDate >= today || m.Db.AwarenessParticipation.Any(p => p.CampaignId == c.Id && p.WorkerId == w.Id)) && c.SessionDate >= first && c.SessionDate <= last)
+            .OrderByDescending(c => c.SessionDate).Take(Most(10)), ct));
         await Task.WhenAll(workerT, apptsT, rxT, complaintsT, followT, contentT, sessionsT);
         var worker = workerT.Result; var appts = apptsT.Result; var rx = rxT.Result; var complaints = complaintsT.Result;
         var follow = followT.Result; var content = contentT.Result; var sessions = sessionsT.Result;

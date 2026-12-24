@@ -36,8 +36,8 @@ public interface IAssignmentService
     Task<PagedResult<AssignmentDto>> ListAsync(AccessContext caller, AssignmentListQuery query, CancellationToken ct);
     Task<AccessResult<AssignmentDto>> GetAsync(AccessContext caller, Guid id, CancellationToken ct);
     /// <summary><paramref name="workerIdOrCode"/>: the worker's id or Worker ID (W-001).</summary>
-    Task<AccessResult<IReadOnlyList<AssignmentDto>>> WorkerHistoryAsync(AccessContext caller, string workerIdOrCode, CancellationToken ct);
-    Task<AccessResult<IReadOnlyList<AssignmentDto>>> WorkstationHistoryAsync(AccessContext caller, Guid workstationId, int limit, CancellationToken ct);
+    Task<AccessResult<IReadOnlyList<AssignmentDto>>> WorkerHistoryAsync(AccessContext caller, string workerIdOrCode, DateOnly? from, DateOnly? to, CancellationToken ct);
+    Task<AccessResult<IReadOnlyList<AssignmentDto>>> WorkstationHistoryAsync(AccessContext caller, Guid workstationId, DateOnly? from, DateOnly? to, int limit, CancellationToken ct);
     Task<AssignmentStatisticsDto> StatisticsAsync(AccessContext caller, Guid? factoryId, string? lineId, CancellationToken ct);
 
     Task<AccessResult<AssignmentDto>> CreateAsync(AccessContext caller, CreateAssignmentRequest request, string? traceId, CancellationToken ct);

@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Database, PanelRightClose, PanelRightOpen, Pencil, Plus, Settings2, Table2, Trash2, Workflow } from "lucide-react";
+import { HistoryRange, type Range } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -263,7 +265,9 @@ function RecentAnalyses({ factoryId, activeId, onSelect, sessionsKey }: {
   const { t } = useT();
   const toast = useToast();
   const [search, setSearch] = useState("");
-  const list = useResource<ExcelAiSessionPage>(excelAiPaths.sessions(factoryId, search.trim()));
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
+  const [page, setPage] = useState(1);
+  const list = useResource<ExcelAiSessionPage>(excelAiPaths.sessions(factoryId, search.trim(), { ...range, page }));
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<ExcelAiSession | null>(null);
   const [title, setTitle] = useState("");
@@ -284,7 +288,11 @@ function RecentAnalyses({ factoryId, activeId, onSelect, sessionsKey }: {
       right={<Button size="sm" variant="ghost" iconLeft={<Plus size={14} />} disabled={busy} onClick={() => run(async () => onSelect((await excelAiApi.createSession(factoryId)).session.id))} data-testid="excel-ai-new">
         {t("excelAi.context.newSession")}
       </Button>}>
-      <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("excelAi.context.search")} aria-label={t("excelAi.context.search")} className="mb-2" />
+      <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder={t("excelAi.context.search")} aria-label={t("excelAi.context.search")} className="mb-2" />
+      <details className="mb-2" data-testid="excel-ai-dates">
+        <summary className="cursor-pointer text-caption text-fg-tertiary hover:text-fg-primary">Choose dates</summary>
+        <div className="pt-2"><HistoryRange from={range.from} to={range.to} onChange={(r) => { setRange(r); setPage(1); }} label="Last used" testId="excel-ai-range" /></div>
+      </details>
       {list.error && !list.data ? <p className="text-caption text-risk-high">{errorMessage(list.error)}</p>
         : !list.data ? <Skeleton className="h-16" />
         : list.data.items.length === 0 ? <p className="text-caption text-fg-tertiary">{t("excelAi.context.recentNone")}</p>
@@ -309,6 +317,7 @@ function RecentAnalyses({ factoryId, activeId, onSelect, sessionsKey }: {
             ))}
           </ul>
         )}
+      {list.data && (list.data.total > list.data.pageSize || page > 1) && <Pagination page={page} pageSize={list.data.pageSize} total={list.data.total} onPage={setPage} />}
 
       <Modal open={!!renaming} onClose={() => setRenaming(null)} title={t("excelAi.context.rename")}
         footer={<Button disabled={busy || !title.trim()} onClick={() => renaming && run(async () => { await excelAiApi.renameSession(renaming.id, title.trim()); setRenaming(null); })}>{t("excelAi.context.rename")}</Button>}>

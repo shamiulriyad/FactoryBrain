@@ -174,12 +174,14 @@ public sealed class DeviceService : IDeviceService
         return d is null ? NotFound<DeviceDto>() : AccessResult<DeviceDto>.Ok((await DeviceQueries.ToDtosAsync(_db, new[] { d }, ct))[0]);
     }
 
-    public async Task<AccessResult<PagedResult<DeviceHeartbeatDto>>> HeartbeatsAsync(AccessContext caller, Guid id, int page, int pageSize, CancellationToken ct)
+    public async Task<AccessResult<PagedResult<DeviceHeartbeatDto>>> HeartbeatsAsync(AccessContext caller, Guid id, DateTimeOffset? from, DateTimeOffset? to, int page, int pageSize, CancellationToken ct)
     {
         if (!await DeviceQueries.InScope(_db, caller).AnyAsync(d => d.Id == id, ct)) return NotFound<PagedResult<DeviceHeartbeatDto>>();
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
         var q = _db.DeviceHeartbeats.AsNoTracking().Where(h => h.DeviceId == id);
+        if (from?.ToUniversalTime() is { } since) q = q.Where(h => h.OccurredAt >= since);
+        if (to?.ToUniversalTime() is { } until) q = q.Where(h => h.OccurredAt <= until);
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(h => h.OccurredAt).ThenByDescending(h => h.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         return AccessResult<PagedResult<DeviceHeartbeatDto>>.Ok(new PagedResult<DeviceHeartbeatDto>(rows.Select(h => new DeviceHeartbeatDto(
@@ -200,8 +202,8 @@ public sealed class DeviceService : IDeviceService
         if (DeviceEventTypes.Parse(q.EventType) is { } type) events = events.Where(x => x.e.EventType == type);
         if (DeviceMessageSources.Parse(q.Source) is { } source) events = events.Where(x => x.e.Source == source);
         if (q.Simulated is { } sim) events = events.Where(x => x.e.IsSimulated == sim);
-        if (q.From is { } from) events = events.Where(x => x.e.OccurredAt >= from);
-        if (q.To is { } to) events = events.Where(x => x.e.OccurredAt <= to);
+        if (q.From?.ToUniversalTime() is { } from) events = events.Where(x => x.e.OccurredAt >= from);
+        if (q.To?.ToUniversalTime() is { } to) events = events.Where(x => x.e.OccurredAt <= to);
         var total = await events.CountAsync(ct);
         var rows = await events.OrderByDescending(x => x.e.OccurredAt).ThenByDescending(x => x.e.Id).Skip((page - 1) * size).Take(size).ToListAsync(ct);
         return new PagedResult<DeviceEventDto>(rows.Select(x => DeviceQueries.EventDto(x.e, x.Code)).ToList(), page, size, total);

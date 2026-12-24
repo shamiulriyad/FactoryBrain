@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { ArrowRightLeft, Cog, Cpu, History, LogOut, Settings2, UserPlus, UsersRound } from "lucide-react";
+import { AssignmentPeriod } from "@/components/assignments/AssignmentPeriod";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -21,7 +22,7 @@ import { ErrorState, SkeletonRows } from "@/components/ui/Status";
 import { useToast } from "@/components/ui/Toast";
 import { Fact, useFactoryOrg } from "@/components/workers/shared";
 import {
-  AssignDialog, AssignmentHistoryTable, CapacityMeter, EndAssignmentDialog, OccupancyBadge, TransferDialog
+  AssignDialog, CapacityMeter, EndAssignmentDialog, OccupancyBadge, TransferDialog
 } from "@/components/assignments/shared";
 import { useResource } from "@/lib/useResource";
 import { apiJson, errorMessage, isApiError } from "@/lib/api";
@@ -140,7 +141,7 @@ function Details({ ws, reload }: { ws: Workstation; reload: () => Promise<void> 
             ) : history.loading ? (
               <div className="p-4"><SkeletonRows rows={3} rowHeight="h-10" /></div>
             ) : (
-              <AssignmentHistoryTable rows={history.data ?? []} showWorker showWorkstation={false} testId="ws-history" />
+              <AssignmentPeriod path={`/api/workstations/${ws.id}/assignments`} all={history.data ?? []} showWorker showWorkstation={false} testId="ws-history" rangeId="ws-history-range" />
             )}
           </Panel>
         )}

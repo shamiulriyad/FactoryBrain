@@ -9,6 +9,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CalendarDays, Plus } from "lucide-react";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, FilterSelect, Select, TextArea } from "@/components/ui/Field";
@@ -26,19 +28,20 @@ import { PLAN_STATUS_TEXT, addDays, num, planningApi, type DailyPlan, type Daily
 export function PlansView({ scope }: { scope: PlanningScope }) {
   const { q, ctx, factoryId } = scope;
   const status = q.get("status");
-  const from = q.get("from") || addDays(ctx.today, -7);
-  const to = q.get("to") || addDays(ctx.today, 14);
+  // Opens on the days around today; `period=all` marks dates cleared on purpose.
+  const cleared = q.get("period") === "all";
+  const from = q.get("from") || (cleared ? "" : addDays(ctx.today, -7));
+  const to = q.get("to") || (cleared ? "" : addDays(ctx.today, 14));
   const focus = q.get("date");
   const [creating, setCreating] = useState(false);
-  const res = useResource<Paged<DailyPlanListItem>>(planningApi.plans({ factoryId, status, from, to, pageSize: 100 }));
+  const res = useResource<Paged<DailyPlanListItem>>(planningApi.plans({ factoryId, status, from, to, page: q.page, pageSize: 50 }));
   useOnDataChanged(() => void res.reload());
   const d = res.data;
   const canPlan = ctx.capabilities.managePlans;
   return (
     <>
       <div className="surface p-3 mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-caption text-fg-secondary flex flex-col gap-1">From<Input type="date" className="h-9" value={from} onChange={(e) => q.set({ from: e.target.value || null })} /></label>
-        <label className="text-caption text-fg-secondary flex flex-col gap-1">To<Input type="date" className="h-9" value={to} onChange={(e) => q.set({ to: e.target.value || null })} /></label>
+        <HistoryRange from={from} to={to} onChange={(d) => q.set({ from: d.from || null, to: d.to || null, period: d.from && d.to ? null : "all" })} label="Plan date" testId="plans-range" ahead />
         {ctx.capabilities.seesDrafts && (
           <FilterSelect label="Status" value={status} onChange={(v) => q.set({ status: v || null })} testId="plans-status">
             <option value="">All</option>{Object.entries(PLAN_STATUS_TEXT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -59,6 +62,7 @@ export function PlansView({ scope }: { scope: PlanningScope }) {
                 p.revisionNo, p.items, num(p.totalTarget), <PlanStatusBadge key="s" status={p.status} />,
                 p.publishedAt ? `${dhaka(p.publishedAt)} · ${p.publishedByEmail}` : "—", dhaka(p.updatedAt)
               ])} />
+            <Pagination page={d.page} pageSize={d.pageSize} total={d.total} onPage={(p) => q.set({ page: String(p) }, false)} />
           </Panel>
         )}
       <NewPlanModal open={creating} onClose={() => setCreating(false)} scope={scope} plans={d?.items ?? []} />

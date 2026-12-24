@@ -7,6 +7,8 @@
 
 import { useState } from "react";
 import { HeartPulse, Siren } from "lucide-react";
+import { errorMessage } from "@/lib/api";
+import { HistoryRange, type Range } from "@/components/history/HistoryRange";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -33,23 +35,32 @@ export default function MyHealthPage() {
 }
 
 function MyHealth() {
-  const res = useResource<MedSelfOverview>(medApi.mePath);
+  const res = useResource<MedSelfOverview>(medApi.mePath());
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
+  const chosen = Boolean(range.from || range.to);
+  const past = useResource<MedSelfOverview>(chosen ? medApi.mePath(range) : null);
   const { busy, run } = useAction();
   const [dialog, setDialog] = useState<null | "emergency" | "appointment" | "complaint">(null);
   const [feedback, setFeedback] = useState<{ kind: "complaint" | "session"; id: string; title: string } | null>(null);
-  const done = () => { setDialog(null); setFeedback(null); void res.reload(); };
+  const done = () => { setDialog(null); setFeedback(null); void res.reload(); if (chosen) void past.reload(); };
 
   return (
     <div className="page page-narrow" data-testid="my-health">
       <PageHeader eyebrow="আমার স্বাস্থ্য · My health" title="আমার স্বাস্থ্য" description="ফ্যাক্টরির মেডিকেল সেন্টার: সাহায্য চান, অ্যাপয়েন্টমেন্ট নিন, আপনার ওষুধ দেখুন। Your medical information is private."
         actions={<Button variant="danger" iconLeft={<Siren size={14} />} onClick={() => setDialog("emergency")} data-testid="me-emergency">জরুরি সাহায্য · Emergency</Button>} />
       <Loaded res={res} rows={6}>
-        {(d) => (
+        {(now) => {
+          // Fallback numbers, follow-ups and health tips stay current; the records are those of the chosen period.
+          const d = chosen && past.data ? { ...now, appointments: past.data.appointments, prescriptions: past.data.prescriptions, complaints: past.data.complaints, sessions: past.data.sessions } : now;
+          return (
           <div className="space-y-4">
             {!d.worker && <Callout tone="info" title="No worker record">Your account is not linked to a worker record, so there is no medical history to show. You can still call for emergency help.</Callout>}
             <FallbackCard fallback={d.fallback} />
             {d.worker && (
               <>
+                <div className="surface p-3"><HistoryRange from={range.from} to={range.to} onChange={setRange} label="সময়কাল · Period" testId="my-health-range" openLabel="সর্বশেষ · Newest" />
+                  {chosen && past.error ? <p className="mt-2 text-caption text-risk-high">{errorMessage(past.error)}</p> : chosen && !past.data ? <p className="mt-2 text-caption text-fg-tertiary">লোড হচ্ছে… Loading…</p> : null}
+                </div>
                 <Panel title="অ্যাপয়েন্টমেন্ট · Appointments" right={<Button size="sm" variant="primary" iconLeft={<HeartPulse size={13} />} onClick={() => setDialog("appointment")} data-testid="me-appt-new">অ্যাপয়েন্টমেন্ট চাই</Button>}>
                   {d.appointments.length === 0 ? <p className="text-caption text-fg-tertiary">কোনো অ্যাপয়েন্টমেন্ট নেই। No appointment.</p> : (
                     <ul className="divide-y divide-border-subtle">
@@ -122,7 +133,8 @@ function MyHealth() {
               </Panel>
             )}
           </div>
-        )}
+          );
+        }}
       </Loaded>
       <EmergencyDialog open={dialog === "emergency"} onClose={() => setDialog(null)} onDone={done} />
       <AppointmentDialog open={dialog === "appointment"} onClose={() => setDialog(null)} onDone={done} />

@@ -46,6 +46,13 @@ public sealed class TargetService : ITargetService
         if (Clean(q.Approval) is { } ap) query = query.Where(t => t.ApprovalStatus == ap.ToUpperInvariant());
         if (q.Date is { } d)
             query = query.Where(t => t.EffectiveFrom <= d && (t.EffectiveTo == null || t.EffectiveTo >= d) && (t.ApprovalStatus == TargetApprovals.NotRequired || t.ApprovalStatus == TargetApprovals.Approved));
+        else if (q.From is not null || q.To is not null)
+        {
+            // Everything that was in force on some day of the period, replaced since or not.
+            if (q.From is { } from) query = query.Where(t => t.EffectiveTo == null || t.EffectiveTo >= from);
+            if (q.To is { } to) query = query.Where(t => t.EffectiveFrom <= to);
+            if (!q.IncludeHistory) query = query.Where(t => t.ApprovalStatus != TargetApprovals.Rejected);
+        }
         else if (!q.IncludeHistory) query = query.Where(t => !t.IsSuperseded && t.ApprovalStatus != TargetApprovals.Rejected);
         var total = await query.CountAsync(ct);
         var rows = await query.OrderBy(t => t.Level).ThenBy(t => t.LineId).ThenBy(t => t.TargetKey).ThenByDescending(t => t.Revision)

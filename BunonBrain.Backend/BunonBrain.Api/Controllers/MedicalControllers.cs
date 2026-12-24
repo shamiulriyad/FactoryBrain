@@ -56,7 +56,8 @@ public class MedicalCareController : MedicalControllerBase
 
     [HttpGet("profiles/{workerId}")]
     [RequirePermission(P.MedicalRecordsView)]
-    public Task<IActionResult> Profile([FromRoute] string workerId, CancellationToken ct) => WithId(workerId, g => _svc.ProfileAsync(this.Caller(), g, Trace, ct));
+    public Task<IActionResult> Profile([FromRoute] string workerId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        WithId(workerId, g => _svc.ProfileAsync(this.Caller(), g, from, to, Trace, ct));
 
     [HttpPut("profiles/{workerId}")]
     [RequirePermission(P.MedicalRecordsManage)]
@@ -180,7 +181,7 @@ public class MedicalCareController : MedicalControllerBase
     // The worker's own health page.
     [HttpGet("me")]
     [RequirePermission(P.SelfView)]
-    public async Task<IActionResult> Me(CancellationToken ct) => R(await _svc.SelfAsync(this.Caller(), ct));
+    public async Task<IActionResult> Me([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) => R(await _svc.SelfAsync(this.Caller(), from, to, ct));
 
     [HttpPost("me/appointments")]
     [RequirePermission(P.SelfView)]
@@ -356,7 +357,8 @@ public class MedicalCheckupController : MedicalControllerBase
 
     [HttpGet("campaigns")]
     [RequirePermission(P.MedicalCheckupsManage, P.MedicalRecordsView)]
-    public async Task<IActionResult> Campaigns([FromQuery] Guid? factoryId, [FromQuery] string? status, CancellationToken ct) => R(await _svc.CampaignsAsync(this.Caller(), factoryId, status, ct));
+    public async Task<IActionResult> Campaigns([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        R(await _svc.CampaignsAsync(this.Caller(), factoryId, status, from, to, ct));
 
     [HttpGet("campaigns/{id}")]
     [RequirePermission(P.MedicalCheckupsManage, P.MedicalRecordsView)]
@@ -508,7 +510,8 @@ public class MedicalWelfareController : MedicalControllerBase
 
     [HttpGet("awareness/sessions")]
     [RequirePermission(P.MedicalAwarenessManage)]
-    public async Task<IActionResult> Sessions([FromQuery] Guid? factoryId, CancellationToken ct) => R(await _svc.AwarenessCampaignsAsync(this.Caller(), factoryId, ct));
+    public async Task<IActionResult> Sessions([FromQuery] Guid? factoryId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        R(await _svc.AwarenessCampaignsAsync(this.Caller(), factoryId, from, to, ct));
 
     [HttpGet("awareness/sessions/{id}")]
     [RequirePermission(P.MedicalAwarenessManage)]

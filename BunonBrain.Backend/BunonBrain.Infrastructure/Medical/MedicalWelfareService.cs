@@ -69,10 +69,13 @@ public sealed class MedicalWelfareService : IMedicalWelfareService
 
     // ── Awareness sessions ─────────────────────────────────────────────────
 
-    public async Task<AccessResult<IReadOnlyList<MedAwarenessCampaignDto>>> AwarenessCampaignsAsync(AccessContext caller, Guid? factoryId, CancellationToken ct)
+    public async Task<AccessResult<IReadOnlyList<MedAwarenessCampaignDto>>> AwarenessCampaignsAsync(AccessContext caller, Guid? factoryId, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<IReadOnlyList<MedAwarenessCampaignDto>>();
-        var list = await MedicalQueries.AwarenessCampaignItemsAsync(_m, InScope(Db.AwarenessCampaigns.AsNoTracking(), caller, factoryId).OrderByDescending(c => c.SessionDate).Take(200), ct);
+        var q = InScope(Db.AwarenessCampaigns.AsNoTracking(), caller, factoryId);
+        if (from is { } f) q = q.Where(c => c.SessionDate >= f);
+        if (to is { } t) q = q.Where(c => c.SessionDate <= t);
+        var list = await MedicalQueries.AwarenessCampaignItemsAsync(_m, q.OrderByDescending(c => c.SessionDate).Take(200), ct);
         return AccessResult<IReadOnlyList<MedAwarenessCampaignDto>>.Ok(list);
     }
 

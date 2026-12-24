@@ -250,8 +250,8 @@ public class OvertimeController : ControllerBase
     [HttpGet]
     [RequirePermission(Permissions.OvertimeView, Permissions.OvertimeApprove)]
     public async Task<IActionResult> List([FromQuery] Guid? factoryId, [FromQuery] string? lineId, [FromQuery] Guid? workerId, [FromQuery] string? status,
-        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? search, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
-        => Ok(await _overtime.ListAsync(this.Caller(), new OvertimeListQuery(factoryId, lineId, workerId, status, from, to, search, page ?? 1, pageSize ?? 50), ct));
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? search, [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] bool? unconfirmed, CancellationToken ct)
+        => Ok(await _overtime.ListAsync(this.Caller(), new OvertimeListQuery(factoryId, lineId, workerId, status, from, to, search, page ?? 1, pageSize ?? 50, unconfirmed ?? false), ct));
 
     [HttpGet("{id}")]
     [RequirePermission(Permissions.OvertimeView, Permissions.OvertimeApprove, Permissions.SelfView)]

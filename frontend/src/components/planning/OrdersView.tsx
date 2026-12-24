@@ -50,7 +50,7 @@ export function OrdersView({ scope }: { scope: PlanningScope }) {
         <FilterSelect label="Priority" value={priority} onChange={(v) => q.set({ priority: v || null })}>
           <option value="">All</option>{PRIORITIES.map((p) => <option key={p} value={p}>{p.charAt(0) + p.slice(1).toLowerCase()}</option>)}
         </FilterSelect>
-        <HistoryRange from={q.get("dueFrom")} to={q.get("dueTo")} onChange={(d) => q.set({ dueFrom: d.from, dueTo: d.to })} label="Delivery" testId="orders-due-range" />
+        <HistoryRange from={q.get("dueFrom")} to={q.get("dueTo")} onChange={(d) => q.set({ dueFrom: d.from, dueTo: d.to })} label="Delivery" testId="orders-due-range" ahead />
         {canManage && <Button className="ml-auto" variant="primary" iconLeft={<Plus size={14} />} onClick={() => setCreating(true)} data-testid="order-new">New order</Button>}
       </div>
       {res.error && !d ? <ErrorState title="Could not load orders" body={res.error.message} retryLabel="Try again" onRetry={() => void res.reload()} />

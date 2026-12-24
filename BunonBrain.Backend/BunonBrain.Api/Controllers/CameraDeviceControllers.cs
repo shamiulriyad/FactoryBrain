@@ -304,17 +304,17 @@ public class DevicesController : ControllerBase
 
     [HttpGet("{id}/events")]
     [RequirePermission(Permissions.DevicesLogsView, Permissions.DevicesManage)]
-    public async Task<IActionResult> Events([FromRoute] string id, [FromQuery] string? type, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+    public async Task<IActionResult> Events([FromRoute] string id, [FromQuery] string? type, [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
     {
         if (!Guid.TryParse(id, out var gid)) return NoDevice();
         if ((await _devices.GetAsync(this.Caller(), gid, ct)).Outcome != AccessOutcome.Ok) return NoDevice();
-        return Ok(await _devices.EventsAsync(this.Caller(), new DeviceEventQuery(null, gid, type, null, null, null, null, page ?? 1, pageSize ?? 50), ct));
+        return Ok(await _devices.EventsAsync(this.Caller(), new DeviceEventQuery(null, gid, type, null, null, from, to, page ?? 1, pageSize ?? 50), ct));
     }
 
     [HttpGet("{id}/heartbeats")]
     [RequirePermission(Permissions.DevicesLogsView, Permissions.DevicesManage)]
-    public async Task<IActionResult> Heartbeats([FromRoute] string id, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
-        => Guid.TryParse(id, out var gid) ? AccessResults.From(this, await _devices.HeartbeatsAsync(this.Caller(), gid, page ?? 1, pageSize ?? 50, ct)) : NoDevice();
+    public async Task<IActionResult> Heartbeats([FromRoute] string id, [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+        => Guid.TryParse(id, out var gid) ? AccessResults.From(this, await _devices.HeartbeatsAsync(this.Caller(), gid, from, to, page ?? 1, pageSize ?? 50, ct)) : NoDevice();
 
     private IActionResult NoDevice() => AccessResults.Problem(this, 404, "Not found", "device_not_found", "Device not found.");
 }

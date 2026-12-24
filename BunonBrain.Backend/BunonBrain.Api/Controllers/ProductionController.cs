@@ -321,10 +321,10 @@ public class ProductionController : ControllerBase
     [HttpGet("balance/proposals")]
     [RequirePermission(Permissions.ProductionView)]
     public async Task<IActionResult> Proposals([FromQuery] string? lineId, [FromQuery] string? styleId, [FromQuery] string? status,
-        [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
     {
         if (!TryGuid(styleId, "styleId", out var sid, out var bad)) return bad!;
-        return Map(await _analysis.ListProposalsAsync(this.Caller(), Blank(lineId), sid, Blank(status), page ?? 1, pageSize ?? 20, ct));
+        return Map(await _analysis.ListProposalsAsync(this.Caller(), Blank(lineId), sid, Blank(status), from, to, page ?? 1, pageSize ?? 20, ct));
     }
 
     [HttpGet("balance/proposals/{id}")]

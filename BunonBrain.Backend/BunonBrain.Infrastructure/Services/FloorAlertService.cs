@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using BunonBrain.Application.Access;
 using BunonBrain.Infrastructure.Persistence;
 using BunonBrain.Domain.Entities;
@@ -18,10 +19,13 @@ public sealed class FloorAlertService : IFloorAlertService
         _notifier = notifier;
     }
 
-    public async Task<FloorAlertListResponse> ListAsync(AccessContext caller, CancellationToken ct)
+    public async Task<FloorAlertListResponse> ListAsync(AccessContext caller, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
-        var rows = await OpsScope.FloorAlerts(_db, caller)
-            .OrderByDescending(x => x.CreatedAt).ToListAsync(ct);
+        var days = HistoryWindow.Of(from, to);
+        var q = OpsScope.FloorAlerts(_db, caller);
+        if (days.FromUtc is { } since) q = q.Where(x => x.CreatedAt >= since);
+        if (days.BeforeUtc is { } before) q = q.Where(x => x.CreatedAt < before);
+        var rows = await q.OrderByDescending(x => x.CreatedAt).ToListAsync(ct);
         return new FloorAlertListResponse(
             Simulated: true,
             Source: "Stored floor alerts raised by agent runs, vision analyses and the demo seed. Delivery is simulated (channel whatsapp_sim): no message is sent.",

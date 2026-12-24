@@ -46,7 +46,7 @@ public interface IUserAdminService
     Task<AccessResult<UserDetail>> AssignScopeAsync(AccessContext caller, Guid userId, AssignScopeRequest request, string? traceId, CancellationToken ct);
     Task<AccessResult<UserDetail>> ResetPasswordAsync(AccessContext caller, Guid userId, AdminResetPasswordRequest request, string? traceId, CancellationToken ct);
     /// <summary>Audit entries made by or about the user (scoped like the user itself).</summary>
-    Task<AccessResult<IReadOnlyList<AuditEntryDto>>> ActivityAsync(AccessContext caller, Guid userId, int limit, CancellationToken ct);
+    Task<AccessResult<IReadOnlyList<AuditEntryDto>>> ActivityAsync(AccessContext caller, Guid userId, DateOnly? from, DateOnly? to, long? before, int limit, CancellationToken ct);
 }
 
 /// <summary>Read side of the role catalog, with per-role user counts in the caller's scope.</summary>

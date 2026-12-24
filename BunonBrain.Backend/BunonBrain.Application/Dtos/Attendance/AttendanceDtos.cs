@@ -143,7 +143,7 @@ public sealed record ConfirmPayableRequest(int PayableMinutes, string? Note = nu
 
 public sealed record OvertimeListQuery(
     Guid? FactoryId = null, string? LineId = null, Guid? WorkerId = null, string? Status = null, DateOnly? From = null, DateOnly? To = null,
-    string? Search = null, int Page = 1, int PageSize = 50);
+    string? Search = null, int Page = 1, int PageSize = 50, bool Unconfirmed = false);
 
 // ─── Dashboard, reports, policy, readers ───────────────────────────────────
 

@@ -71,7 +71,7 @@ public interface IBriefService
 
 public interface IFloorAlertService
 {
-    Task<FloorAlertListResponse> ListAsync(AccessContext caller, CancellationToken ct);
+    Task<FloorAlertListResponse> ListAsync(AccessContext caller, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<FloorAlertPatchResponse?> MarkReadAsync(AccessContext caller, string id, bool read, CancellationToken ct);
     Task<FloorAlert> PushAsync(FloorAlert alert, CancellationToken ct);
 }

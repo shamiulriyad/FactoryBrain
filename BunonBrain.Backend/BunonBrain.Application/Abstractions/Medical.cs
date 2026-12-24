@@ -363,7 +363,7 @@ public interface IMedicalCareService
     Task<AccessResult<MedOrg>> OrgAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
 
     Task<AccessResult<MedPage<MedProfileListItem>>> ProfilesAsync(AccessContext caller, Guid? factoryId, string? q, int page, int pageSize, CancellationToken ct);
-    Task<AccessResult<MedProfileDetail>> ProfileAsync(AccessContext caller, Guid workerId, string? traceId, CancellationToken ct);
+    Task<AccessResult<MedProfileDetail>> ProfileAsync(AccessContext caller, Guid workerId, DateOnly? from, DateOnly? to, string? traceId, CancellationToken ct);
     Task<AccessResult<MedProfileDetail>> SaveProfileAsync(AccessContext caller, Guid workerId, MedProfileWrite body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedConsentDto>> RecordConsentAsync(AccessContext caller, Guid workerId, MedConsentWrite body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedConsentDto>> WithdrawConsentAsync(AccessContext caller, Guid consentId, string? traceId, CancellationToken ct);
@@ -394,7 +394,7 @@ public interface IMedicalCareService
     Task<AccessResult<MedFollowUpDto>> CreateFollowUpAsync(AccessContext caller, MedFollowUpCreate body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedFollowUpDto>> SetFollowUpStatusAsync(AccessContext caller, Guid id, MedFollowUpStatus body, string? traceId, CancellationToken ct);
 
-    Task<AccessResult<MedSelfOverview>> SelfAsync(AccessContext caller, CancellationToken ct);
+    Task<AccessResult<MedSelfOverview>> SelfAsync(AccessContext caller, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedAppointmentDto>> SelfRequestAppointmentAsync(AccessContext caller, MedSelfAppointment body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedAppointmentDto>> SelfCancelAppointmentAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct);
 }
@@ -442,7 +442,7 @@ public interface IMedicalPharmacyService
 /// <summary>Health checkup campaigns, scheduling, measurements and doctor review.</summary>
 public interface IMedicalCheckupService
 {
-    Task<AccessResult<IReadOnlyList<MedCampaignDto>>> CampaignsAsync(AccessContext caller, Guid? factoryId, string? status, CancellationToken ct);
+    Task<AccessResult<IReadOnlyList<MedCampaignDto>>> CampaignsAsync(AccessContext caller, Guid? factoryId, string? status, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedCampaignDetail>> CampaignAsync(AccessContext caller, Guid id, CancellationToken ct);
     Task<AccessResult<MedCampaignDetail>> SaveCampaignAsync(AccessContext caller, Guid? id, MedCampaignWrite body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedCampaignDetail>> SetCampaignStatusAsync(AccessContext caller, Guid id, string? status, string? traceId, CancellationToken ct);
@@ -471,7 +471,7 @@ public interface IMedicalWelfareService
 {
     Task<AccessResult<IReadOnlyList<MedAwarenessContentDto>>> ContentAsync(AccessContext caller, Guid? factoryId, string? category, CancellationToken ct);
     Task<AccessResult<MedAwarenessContentDto>> SaveContentAsync(AccessContext caller, Guid? id, MedAwarenessContentWrite body, string? traceId, CancellationToken ct);
-    Task<AccessResult<IReadOnlyList<MedAwarenessCampaignDto>>> AwarenessCampaignsAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
+    Task<AccessResult<IReadOnlyList<MedAwarenessCampaignDto>>> AwarenessCampaignsAsync(AccessContext caller, Guid? factoryId, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedAwarenessCampaignDetail>> AwarenessCampaignAsync(AccessContext caller, Guid id, CancellationToken ct);
     Task<AccessResult<MedAwarenessCampaignDetail>> SaveAwarenessCampaignAsync(AccessContext caller, Guid? id, MedAwarenessCampaignWrite body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedAwarenessCampaignDetail>> RecordAttendanceAsync(AccessContext caller, Guid id, MedAttendanceWrite body, string? traceId, CancellationToken ct);

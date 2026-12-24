@@ -209,7 +209,7 @@ export const planningApi = {
   allocationStatus: (id: string, body: Record<string, unknown>) => apiJson<AllocationDetail>(`${P}/allocations/${id}/status`, J("POST", body)),
   allocationCapacity: (id: string) => `${P}/allocations/${id}/capacity`,
 
-  targets: (p: { factoryId?: string; level?: string; lineId?: string; date?: string; includeHistory?: boolean; withPerformance?: boolean; approval?: string; page?: number; pageSize?: number }) =>
+  targets: (p: { factoryId?: string; level?: string; lineId?: string; date?: string; from?: string; to?: string; includeHistory?: boolean; withPerformance?: boolean; approval?: string; page?: number; pageSize?: number }) =>
     `${P}/targets${qs(p)}`,
   target: (id: string) => `${P}/targets/${id}`,
   createTarget: (body: Record<string, unknown>) => apiJson<TargetDetail>(`${P}/targets`, J("POST", body)),

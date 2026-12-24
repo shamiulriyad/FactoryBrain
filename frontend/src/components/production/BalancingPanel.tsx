@@ -9,6 +9,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Scale } from "lucide-react";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -31,7 +33,7 @@ export function BalancingPanel({ operator, lines, styles }: { operator: boolean;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [analysis, setAnalysis] = useState<BalanceAnalysis | null>(null);
-  const [filter, setFilter] = useState({ status: "", page: 1 });
+  const [filter, setFilter] = useState({ status: "", from: "", to: "", page: 1 });
   const proposals = useResource<Paged<BalanceProposalListItem>>(productionPaths.proposals({ ...filter, pageSize: 20 }));
   useOnDataChanged(() => void proposals.reload());
   const line = lines.find((l) => l.id === f.lineId);
@@ -100,35 +102,39 @@ export function BalancingPanel({ operator, lines, styles }: { operator: boolean;
       </Panel>
 
       <Panel title="Proposals" flush right={
-        <FilterSelect label="Status" value={filter.status} onChange={(v) => setFilter({ status: v, page: 1 })}>
+        <FilterSelect label="Status" value={filter.status} onChange={(v) => setFilter((x) => ({ ...x, status: v, page: 1 }))}>
           <option value="">All</option>
           {PROPOSAL_STATUSES.map((s) => <option key={s} value={s}>{PROPOSAL_STATUS_LABEL[s]}</option>)}
         </FilterSelect>
       }>
+        <div className="p-3 border-b border-border-subtle"><HistoryRange from={filter.from} to={filter.to} onChange={(d) => setFilter((x) => ({ ...x, ...d, page: 1 }))} label="Created" testId="proposals-range" /></div>
         {proposals.loading ? <div className="p-4"><SkeletonRows rows={3} /></div> : proposals.error && !proposals.data ? (
           <div className="p-4"><Callout tone="danger" title="Could not load proposals">{errorMessage(proposals.error)}</Callout></div>
         ) : (proposals.data?.items.length ?? 0) === 0 ? (
-          <EmptyState icon={<Scale size={20} />} title="No balance proposals yet" body="Run an analysis for a line and a style with an operation bulletin." />
+          <EmptyState icon={<Scale size={20} />} title={filter.from || filter.to || filter.status ? "No proposals match" : "No balance proposals yet"} body="Run an analysis for a line and a style with an operation bulletin." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table" data-testid="proposals-table">
-              <thead><tr><th>Proposal</th><th>Line</th><th>Style</th><th className="num">Workstations</th><th className="num">Cycle time</th><th className="num">Capacity</th><th className="num">Balance eff.</th><th>Status</th></tr></thead>
-              <tbody>
-                {proposals.data!.items.map((p) => (
-                  <tr key={p.id}>
-                    <td><Link href={`/app/production/balancing/${p.id}`} className="font-mono text-[12px] text-accent hover:underline">{p.reference}</Link><span className="block text-caption text-fg-tertiary">{p.createdByEmail}</span></td>
-                    <td className="font-mono text-[12px]">{p.lineId}</td>
-                    <td>{p.styleCode}</td>
-                    <td className="num">{p.workstations}</td>
-                    <td className="num">{fmt(p.cycleTimeMinutes, 3)} min</td>
-                    <td className="num">{fmt(p.capacityPerHour, 1)}/h</td>
-                    <td className="num">{fmtPct(p.balanceEfficiencyPct)}</td>
-                    <td><ProposalStatusBadge status={p.status} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="overflow-x-auto">
+              <table className="data-table" data-testid="proposals-table">
+                <thead><tr><th>Proposal</th><th>Line</th><th>Style</th><th className="num">Workstations</th><th className="num">Cycle time</th><th className="num">Capacity</th><th className="num">Balance eff.</th><th>Status</th></tr></thead>
+                <tbody>
+                  {proposals.data!.items.map((p) => (
+                    <tr key={p.id}>
+                      <td><Link href={`/app/production/balancing/${p.id}`} className="font-mono text-[12px] text-accent hover:underline">{p.reference}</Link><span className="block text-caption text-fg-tertiary">{p.createdByEmail}</span></td>
+                      <td className="font-mono text-[12px]">{p.lineId}</td>
+                      <td>{p.styleCode}</td>
+                      <td className="num">{p.workstations}</td>
+                      <td className="num">{fmt(p.cycleTimeMinutes, 3)} min</td>
+                      <td className="num">{fmt(p.capacityPerHour, 1)}/h</td>
+                      <td className="num">{fmtPct(p.balanceEfficiencyPct)}</td>
+                      <td><ProposalStatusBadge status={p.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination page={proposals.data!.page} pageSize={proposals.data!.pageSize} total={proposals.data!.total} onPage={(page) => setFilter((x) => ({ ...x, page }))} />
+          </>
         )}
       </Panel>
     </div>

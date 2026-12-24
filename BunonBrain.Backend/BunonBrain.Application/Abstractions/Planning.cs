@@ -33,7 +33,7 @@ public interface IAllocationService
     Task<AccessResult<AllocationDetailDto>> SetStatusAsync(AccessContext caller, Guid id, AllocationStatusRequest body, string? traceId, CancellationToken ct);
 }
 
-public sealed record TargetQuery(Guid? FactoryId, string? Level, string? LineId, Guid? OrderId, DateOnly? Date, bool IncludeHistory, bool WithPerformance, string? Approval, int Page, int PageSize);
+public sealed record TargetQuery(Guid? FactoryId, string? Level, string? LineId, Guid? OrderId, DateOnly? Date, bool IncludeHistory, bool WithPerformance, string? Approval, int Page, int PageSize, DateOnly? From = null, DateOnly? To = null);
 
 public interface ITargetService
 {

@@ -112,8 +112,8 @@ public interface IDocumentService
     Task<AccessResult<JsonObject>> VersionAsync(AccessContext caller, Guid id, int number, CancellationToken ct);
     Task<AccessResult<DocLookupResult>> LookupAsync(AccessContext caller, Guid? factoryId, string lookup, string key, CancellationToken ct);
     Task<AccessResult<DocMonitorDto>> MonitorAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
-    Task<AccessResult<DocUsageDto>> UsageAsync(AccessContext caller, Guid? factoryId, int days, CancellationToken ct);
-    Task<AccessResult<DocScheduleStatus>> ScheduleRunsAsync(AccessContext caller, Guid? factoryId, int days, CancellationToken ct);
+    Task<AccessResult<DocUsageDto>> UsageAsync(AccessContext caller, Guid? factoryId, int days, DateOnly? from, DateOnly? to, CancellationToken ct);
+    Task<AccessResult<DocScheduleStatus>> ScheduleRunsAsync(AccessContext caller, Guid? factoryId, int days, DateOnly? from, DateOnly? to, CancellationToken ct);
 
     // Files and AI
     Task<AccessResult<DocFileDto>> UploadAsync(AccessContext caller, Guid id, DocUploadInput input, string? traceId, CancellationToken ct);

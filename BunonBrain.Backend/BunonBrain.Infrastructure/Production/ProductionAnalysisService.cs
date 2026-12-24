@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -613,7 +614,7 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         return ProductionResult<BalanceAnalysisResponse>.Ok(new BalanceAnalysisResponse(result, await ProposalDetailAsync(proposal.Id, ct), current, missing));
     }
 
-    public async Task<ProductionResult<Paged<BalanceProposalListItem>>> ListProposalsAsync(AccessContext caller, string? lineId, Guid? styleId, string? status, int page, int pageSize, CancellationToken ct)
+    public async Task<ProductionResult<Paged<BalanceProposalListItem>>> ListProposalsAsync(AccessContext caller, string? lineId, Guid? styleId, string? status, DateOnly? from, DateOnly? to, int page, int pageSize, CancellationToken ct)
     {
         var errors = Errors();
         BalanceProposalStatus? st = null;
@@ -630,6 +631,9 @@ public sealed class ProductionAnalysisService : IProductionAnalysisService
         if (lineId is not null) q = q.Where(p => p.LineId == lineId);
         if (styleId is { } sid) q = q.Where(p => p.StyleId == sid);
         if (st is { } x) q = q.Where(p => p.Status == x);
+        var days = HistoryWindow.Of(from, to);
+        if (days.FromUtc is { } since) q = q.Where(p => p.CreatedAt >= since);
+        if (days.BeforeUtc is { } before) q = q.Where(p => p.CreatedAt < before);
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(p => p.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         var styleIds = rows.Select(r => r.StyleId).Distinct().ToList();

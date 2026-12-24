@@ -292,6 +292,68 @@ public sealed class MonitoringSimulatorService : IMonitoringSimulatorService
         return await EmitAsync(caller, r.FactoryId, new SimEvent(type, cam.Id, zone?.Id, type == MonitoringEventTypes.UncertainDetection ? null : track, confidence, payload), null, ct);
     }
 
+    // ─── Video test ────────────────────────────────────────────────────────
+
+    public async Task<AccessResult<VideoTestSignalsResult>> VideoSignalsAsync(AccessContext caller, VideoTestSignalsRequest r, CancellationToken ct)
+    {
+        static AccessResult<VideoTestSignalsResult> Bad(string code, string message) => AccessResult<VideoTestSignalsResult>.Invalid(code, message);
+
+        if (!CanRun(caller, r.FactoryId)) return AccessResult<VideoTestSignalsResult>.Forbidden("factory_out_of_scope", "You can only test in your own factory.");
+        if (r.RunId == Guid.Empty) return Bad("run_id_required", "runId identifies the video test.");
+        if (r.Signals is not { Count: > 0 and <= FloorWorkStates.MaxSignalsPerRequest })
+            return Bad("signals_invalid", $"Send 1 to {FloorWorkStates.MaxSignalsPerRequest} signals at a time.");
+        var cam = await _db.Cameras.AsNoTracking().Where(c => c.Id == r.CameraId && c.FactoryId == r.FactoryId)
+            .Select(c => new { c.Code, c.Status }).FirstOrDefaultAsync(ct);
+        if (cam is null) return Bad("camera_not_in_factory", "The camera is not registered in this factory.");
+        if (cam.Status != CameraStatuses.Active)
+            return AccessResult<VideoTestSignalsResult>.Conflict("camera_not_active", $"{cam.Code} is {cam.Status.ToLowerInvariant()}; choose an active camera.");
+
+        // Check every signal first, so a bad one never leaves half a request stored.
+        var inputs = new List<MonitoringEventInput>();
+        foreach (var s in r.Signals)
+        {
+            if (s is null) return Bad("signals_invalid", "A signal is empty.");
+            if (s.Seq is < 1 or > FloorWorkStates.MaxSignalsPerRun) return Bad("seq_invalid", $"seq is 1 to {FloorWorkStates.MaxSignalsPerRun}.");
+            if (!MonitoringRules.IsTrackId(s.TrackId)) return Bad("track_id_invalid", "Track ids: letters, digits, '.', '_', ':', '-'.");
+            if (s.Confidence is { } c && !(c >= 0 && c <= 1)) return Bad("confidence_invalid", "confidence is a number from 0 to 1.");
+            var payload = new Dictionary<string, object?> { ["simulated"] = true, ["videoTest"] = true, ["runId"] = r.RunId.ToString(), ["note"] = FloorWorkStates.Note };
+            if (s.VideoSeconds is { } at && double.IsFinite(at) && at >= 0) payload["videoSeconds"] = Math.Round(at, 1);
+            string type;
+            switch (s.Kind?.Trim().ToUpperInvariant())
+            {
+                case MonitoringEventTypes.PersonDetected: type = MonitoringEventTypes.PersonDetected; break;
+                case MonitoringEventTypes.PersonLost: type = MonitoringEventTypes.PersonLost; break;
+                case "WORK_STATE":
+                    type = MonitoringEventTypes.GarmentActivityChanged;
+                    if (FloorWorkStates.Parse(s.State) is not { } state) return Bad("state_invalid", $"state: one of {string.Join(", ", FloorWorkStates.All)}.");
+                    if (s.Confidence is null) return Bad("confidence_required", "A work state needs a confidence from 0 to 1.");
+                    payload["activity"] = state;
+                    if (s.PreviousState is not null)
+                    {
+                        if (FloorWorkStates.Parse(s.PreviousState) is not { } previous)
+                            return Bad("state_invalid", $"previousState: one of {string.Join(", ", FloorWorkStates.All)}.");
+                        payload["previousActivity"] = previous;
+                    }
+                    break;
+                default: return Bad("kind_invalid", "kind: PERSON_DETECTED, PERSON_LOST or WORK_STATE.");
+            }
+            inputs.Add(new MonitoringEventInput(type, r.FactoryId, $"video:{r.RunId:N}:{s.Seq:D4}", null, MonitoringSourceTypes.Simulated,
+                CameraId: r.CameraId, TrackId: s.TrackId, Confidence: s.Confidence, Payload: JsonSerializer.SerializeToElement(payload),
+                ModelName: FloorWorkStates.ModelName, ModelVersion: FloorWorkStates.ModelVersion));
+        }
+
+        var events = new List<MonitoringEventDto>();
+        var duplicates = 0;
+        foreach (var input in inputs)
+        {
+            var one = await _events.IngestAsync(caller, input, MonitoringProducers.Simulator, ct);
+            if (one.Outcome != AccessOutcome.Ok) return new AccessResult<VideoTestSignalsResult>(one.Outcome, null, one.Code, one.Message);
+            if (one.Value!.Outcome == "Duplicate") duplicates++;
+            events.Add(one.Value.Event);
+        }
+        return AccessResult<VideoTestSignalsResult>.Ok(new VideoTestSignalsResult(events.Count - duplicates, duplicates, events));
+    }
+
     public async Task<SimulatorTickResult> TickAsync(DateTimeOffset now, CancellationToken ct)
     {
         var runs = await _db.MonitoringSimulationRuns.AsNoTracking().Where(r => r.Status == SimulationStatuses.Running).ToListAsync(ct);

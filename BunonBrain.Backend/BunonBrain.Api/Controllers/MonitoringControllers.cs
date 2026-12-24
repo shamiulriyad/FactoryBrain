@@ -186,4 +186,10 @@ public class MonitoringSimulatorController : ControllerBase
     [RequirePermission(Permissions.MonitoringSimulate)]
     public async Task<IActionResult> Trigger([FromBody] TriggerSimulatedEventRequest body, CancellationToken ct)
         => AccessResults.From(this, await _sim.TriggerAsync(this.Caller(), body, ct));
+
+    /// <summary>POST /api/monitoring/simulator/video-signals — what the browser saw in a recorded test video, stored on a camera as SIMULATED.</summary>
+    [HttpPost("video-signals")]
+    [RequirePermission(Permissions.MonitoringSimulate)]
+    public async Task<IActionResult> VideoSignals([FromBody] VideoTestSignalsRequest body, CancellationToken ct)
+        => AccessResults.From(this, await _sim.VideoSignalsAsync(this.Caller(), body, ct));
 }

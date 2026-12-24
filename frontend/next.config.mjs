@@ -1,6 +1,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nextEnv from '@next/env';
+import { copyOrt } from './scripts/copy-ort.mjs';
+
+// The video test's detector runtime, served from public/ort.
+copyOrt();
 
 // One .env for the whole repo: load the repo-root .env* files (one level up
 // from frontend/) instead of frontend/.env*. Next.js has already called
@@ -20,6 +24,8 @@ if (process.env.BUNONBRAIN_SKIP_ROOT_ENV !== '1') {
 //   YouTube embeds INSIDE our pages are unaffected (frame-src is not limited).
 // - Scripts only from this origin. 'unsafe-inline' stays: Next.js writes its
 //   bootstrap and page data as inline scripts. 'unsafe-eval' only in `next dev`.
+//   'wasm-unsafe-eval' lets the video test's detector run as WebAssembly; it
+//   does not allow eval of JavaScript.
 // - Images, styles, fonts and API calls (/api, /hubs, same origin) are not
 //   limited here, so nothing that loads today is blocked.
 // - Camera only for this origin (Camera AI uses the viewer's webcam); no
@@ -31,7 +37,7 @@ const contentSecurityPolicy = [
   "base-uri 'self'",
   "object-src 'none'",
   "form-action 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ''}`,
 ].join('; ');
 
 const securityHeaders = [

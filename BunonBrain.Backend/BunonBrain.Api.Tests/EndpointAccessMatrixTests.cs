@@ -415,6 +415,7 @@ public static class EndpointMatrix
         ("POST",  "/api/monitoring/simulator/start",          G(P.MonitoringSimulate)),
         ("POST",  "/api/monitoring/simulator/{runId}/stop",   G(P.MonitoringSimulate)),
         ("POST",  "/api/monitoring/simulator/events",         G(P.MonitoringSimulate)),
+        ("POST",  "/api/monitoring/simulator/video-signals",  G(P.MonitoringSimulate)),
         ("*",     "/hubs/monitoring/negotiate",               G(P.MonitoringView, P.DevicesView)),
         ("*",     "/hubs/monitoring",                         G(P.MonitoringView, P.DevicesView)),
 

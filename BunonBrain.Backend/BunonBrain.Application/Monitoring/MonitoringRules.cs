@@ -180,6 +180,27 @@ public static class GarmentActivityLabels
     }
 }
 
+/// <summary>
+/// What a video test says about a tracked person: working, no work movement
+/// for a while, or walking. Carried as the activity of a
+/// GARMENT_ACTIVITY_CHANGED event. It is a rule on pose and movement: a
+/// prompt to go and look, never a measure of a person's performance.
+/// </summary>
+public static class FloorWorkStates
+{
+    public const string Working = "WORKING";
+    public const string NoWorkMovement = "NO_WORK_MOVEMENT";
+    public const string Walking = "WALKING";
+    public static readonly string[] All = { Working, NoWorkMovement, Walking };
+    public const string ModelName = "yolo11n-pose+movement-rule";
+    public const string ModelVersion = "1";
+    public const int MaxSignalsPerRequest = 10;
+    public const int MaxSignalsPerRun = 500;
+    public const string Note = "From a recorded video analysed in the browser (video test): not a live camera, and not an identity.";
+
+    public static string? Parse(string? v) => All.FirstOrDefault(s => string.Equals(s, v?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
+
 /// <summary>An activity event family: the generic posture activity or the garment-specific one.</summary>
 public sealed record ActivityFamily(string Kind, string Classified, string Changed, string Uncertain, Func<string?, string?> Parse,
     IReadOnlyList<string> Labels)
@@ -599,6 +620,9 @@ public static class MonitoringRules
             MonitoringEventTypes.ActivityStateChanged =>
                 $"Predicted activity changed to {activity}{(previousActivity is null ? "" : $" from {previousActivity}")}{where}{track}{conf}",
             MonitoringEventTypes.GarmentActivityClassified => $"Predicted garment activity {activity}{where}{track}{conf} (model {modelName})",
+            MonitoringEventTypes.GarmentActivityChanged when modelName == FloorWorkStates.ModelName =>
+                activity == FloorWorkStates.NoWorkMovement ? $"No work movement seen{where}{track}: check in person"
+                    : $"{(activity == FloorWorkStates.Walking ? "Walking" : "Working")}{where}{track}",
             MonitoringEventTypes.GarmentActivityChanged =>
                 $"Predicted garment activity changed to {activity}{(previousActivity is null ? "" : $" from {previousActivity}")}{where}{track}{conf} (model {modelName})",
             MonitoringEventTypes.GarmentActivityUncertain =>

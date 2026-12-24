@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Security.Cryptography;
 using BunonBrain.Application.Abstractions;
 using BunonBrain.Application.Abstractions.Interfaces;
@@ -306,6 +307,9 @@ public sealed class InboxService : IInboxService
             query = query.Where(m => EF.Functions.ILike(m.Subject, pattern, "\\") || (m.FromAddress != null && EF.Functions.ILike(m.FromAddress, pattern, "\\"))
                                      || (m.FromName != null && EF.Functions.ILike(m.FromName, pattern, "\\")));
         }
+        var days = HistoryWindow.Of(q.From, q.To);
+        if (days.From is { } since) query = query.Where(m => m.ReceivedAt >= since);
+        if (days.Before is { } before) query = query.Where(m => m.ReceivedAt < before);
         var total = await query.CountAsync(ct);
         var rows = await query.OrderByDescending(m => m.ReceivedAt).ThenBy(m => m.Id).Skip((page - 1) * size).Take(size).ToListAsync(ct);
         return AccessResult<InboxPage>.Ok(new InboxPage(await ItemsAsync(rows, ct), page, size, total));

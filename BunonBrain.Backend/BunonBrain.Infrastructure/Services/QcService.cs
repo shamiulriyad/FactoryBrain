@@ -1,4 +1,5 @@
 using BunonBrain.Application.Access;
+using BunonBrain.Application.Attendance;
 using BunonBrain.Infrastructure.Persistence;
 using BunonBrain.Domain.Entities;
 using BunonBrain.Domain.Enums;
@@ -53,8 +54,11 @@ public sealed class QcService : IQcService
 
         var stamp = ($"{req.Operation}-{req.LineId}").Replace('/', '-').Replace(' ', '-').ToLowerInvariant();
         // A flag belongs to the person's factory; the id includes it so two factories' flags never overwrite each other.
+        // It also includes the day: flagging again the same day updates that flag, on a later day it is a new record.
         var factoryId = OpsScope.HomeFactory(caller);
-        var id = factoryId is { } f ? $"qc-flag-{f:N}-{stamp}" : $"qc-flag-{stamp}";
+        var now = DateTime.UtcNow;
+        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, AttendanceRules.ResolveTimeZone(AttendanceRules.DefaultTimeZone)!));
+        var id = factoryId is { } f ? $"qc-flag-{f:N}-{day:yyyyMMdd}-{stamp}" : $"qc-flag-{day:yyyyMMdd}-{stamp}";
 
         var opTitle = req.Operation.Replace('_', ' ');
         // RemoveEmptyEntries: an id like "line--1" used to yield an empty
@@ -83,13 +87,21 @@ public sealed class QcService : IQcService
                 TargetStage = Stage.Suggested
             },
             Confidence = 0.55,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
+            CreatedAt = now,
+            UpdatedAt = now
         };
 
         var existing = await _db.Insights.FirstOrDefaultAsync(i => i.Id == id, ct);
         if (existing is null) await _db.Insights.AddAsync(insight, ct);
-        else _db.Entry(existing).CurrentValues.SetValues(insight);
+        else
+        {
+            // The new rates replace the old ones; when it was first raised and how far it was handled stay.
+            insight.CreatedAt = existing.CreatedAt;
+            insight.Stage = existing.Stage;
+            insight.Pinned = existing.Pinned;
+            _db.Entry(existing).CurrentValues.SetValues(insight);
+            existing.Recommendation = insight.Recommendation;
+        }
 
         await _db.ActivityEvents.AddAsync(new ActivityEvent
         {

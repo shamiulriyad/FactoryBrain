@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Access;
@@ -419,7 +420,7 @@ public sealed class MedicalCareService : IMedicalCareService
             r.CreatedByEmail, r.PrescriberEmail, r.CreatedAt, r.FinalizedAt)).ToList();
     }
 
-    public async Task<AccessResult<MedPage<MedPrescriptionListItem>>> PrescriptionsAsync(AccessContext caller, Guid? factoryId, string? status, Guid? workerId, int page, int pageSize, CancellationToken ct)
+    public async Task<AccessResult<MedPage<MedPrescriptionListItem>>> PrescriptionsAsync(AccessContext caller, Guid? factoryId, string? status, Guid? workerId, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<MedPage<MedPrescriptionListItem>>();
         var (p, size) = Paging(page, pageSize);
@@ -428,6 +429,9 @@ public sealed class MedicalCareService : IMedicalCareService
         if (workerId is { } w) q = q.Where(x => x.WorkerId == w);
         // Dispensers without clinical access never see drafts (they are not orders yet).
         if (!caller.Has(Permissions.MedicalRecordsView)) q = q.Where(x => x.Status != "DRAFT");
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) q = q.Where(x => x.CreatedAt >= since);
+        if (days.Before is { } before) q = q.Where(x => x.CreatedAt < before);
         var total = await q.CountAsync(ct);
         var items = await PrescriptionItemsAsync(q.OrderByDescending(x => x.CreatedAt).Skip((p - 1) * size).Take(size), ct);
         return AccessResult<MedPage<MedPrescriptionListItem>>.Ok(new MedPage<MedPrescriptionListItem>(items, p, size, total));
@@ -798,6 +802,8 @@ public sealed class MedicalCareService : IMedicalCareService
         if (MedicalRules.Norm(query.Status) is { } st) q = st == "OPEN" ? q.Where(f => f.Status == "PENDING" || f.Status == "SCHEDULED") : q.Where(f => f.Status == st);
         if (query.DueOnly) { var limit = Today.AddDays(3); q = q.Where(f => (f.Status == "PENDING" || f.Status == "SCHEDULED") && f.DueDate <= limit); }
         if (query.WorkerId is { } w) q = q.Where(f => f.WorkerId == w);
+        if (query.From is { } first) q = q.Where(f => f.DueDate >= first);
+        if (query.To is { } last) q = q.Where(f => f.DueDate <= last);
         var total = await q.CountAsync(ct);
         var items = await FollowUpItemsAsync(q.OrderBy(f => f.DueDate).Skip((p - 1) * size).Take(size), ct);
         return AccessResult<MedPage<MedFollowUpDto>>.Ok(new MedPage<MedFollowUpDto>(items, p, size, total));

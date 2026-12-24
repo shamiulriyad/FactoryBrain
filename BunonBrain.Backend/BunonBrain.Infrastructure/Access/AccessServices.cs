@@ -1,3 +1,5 @@
+using BunonBrain.Application.History;
+using BunonBrain.Infrastructure.Production;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Access;
@@ -264,6 +266,15 @@ public sealed class AuditQueryService : IAuditQueryService
         }
         if (q.ActorUserId is { } actor) entries = entries.Where(e => e.ActorUserId == actor);
         if (q.Before is { } before) entries = entries.Where(e => e.Id < before);
+        var days = HistoryWindow.Of(q.From, q.To);
+        if (days.FromUtc is { } since) entries = entries.Where(e => e.OccurredAt >= since);
+        if (days.BeforeUtc is { } until) entries = entries.Where(e => e.OccurredAt < until);
+        if (!string.IsNullOrWhiteSpace(q.Q))
+        {
+            var pattern = "%" + ProductionSupport.EscapeLike(q.Q.Trim()) + "%";
+            entries = entries.Where(e => EF.Functions.ILike(e.ActorEmail!, pattern, "\\") || EF.Functions.ILike(e.EntityId, pattern, "\\")
+                || EF.Functions.ILike(e.Action, pattern, "\\") || EF.Functions.ILike(e.Reason!, pattern, "\\") || EF.Functions.ILike(e.TraceId!, pattern, "\\"));
+        }
         return await entries.OrderByDescending(e => e.Id).Take(Math.Clamp(q.Limit, 1, MaxLimit))
             .Select(e => new AuditEntryDto(e.Id, e.OccurredAt, e.ActorUserId, e.ActorEmail, e.ActorRole, e.Action,
                 e.EntityType, e.EntityId, e.FromState, e.ToState, e.Reason, e.TraceId, e.FactoryId))

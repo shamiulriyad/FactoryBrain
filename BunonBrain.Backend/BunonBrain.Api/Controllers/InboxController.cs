@@ -60,8 +60,8 @@ public class InboxController : ControllerBase
     [HttpGet("messages")]
     [RequirePermission(Permissions.InboxView)]
     public async Task<IActionResult> Messages([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] string? category, [FromQuery] string? q,
-        [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        AccessResults.From(this, await _svc.MessagesAsync(this.Caller(), new InboxQuery(factoryId, status, category, q, page ?? 1, pageSize ?? 25), ct));
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        AccessResults.From(this, await _svc.MessagesAsync(this.Caller(), new InboxQuery(factoryId, status, category, q, page ?? 1, pageSize ?? 25, from, to), ct));
 
     [HttpGet("messages/{id}")]
     [RequirePermission(Permissions.InboxView)]

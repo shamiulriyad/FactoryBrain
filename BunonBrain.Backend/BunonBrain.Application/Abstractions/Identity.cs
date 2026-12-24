@@ -27,7 +27,7 @@ public interface IIdentityAssociationService
     Task<IReadOnlyList<TrackIdentityDto>> TracksAsync(AccessContext caller, Guid cameraId, CancellationToken ct);
     Task<PagedResult<AssociationDto>> ListAsync(AccessContext caller, AssociationQuery query, CancellationToken ct);
     Task<AccessResult<AssociationDetailDto>> GetAsync(AccessContext caller, Guid id, CancellationToken ct);
-    Task<PagedResult<RfidReadDto>> ReadsAsync(AccessContext caller, Guid? factoryId, Guid? deviceId, int page, int pageSize, CancellationToken ct);
+    Task<PagedResult<RfidReadDto>> ReadsAsync(AccessContext caller, Guid? factoryId, Guid? deviceId, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
 }
 
 /// <summary>Reader location mappings (device administrators).</summary>

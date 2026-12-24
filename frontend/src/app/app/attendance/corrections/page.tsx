@@ -27,6 +27,7 @@ import { cn } from "@/lib/cn";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { P, type PagedResult } from "@/lib/access";
 import { clock, type Correction } from "@/lib/attendance";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 export default function CorrectionsPage() {
   return (
@@ -43,13 +44,17 @@ function Corrections() {
   const canDecide = useCan(P.AttendanceApprove);
   const status = q.get("status") || "Pending";
   const factory = q.get("factory");
+  const from = q.get("from");
+  const to = q.get("to");
   const [deciding, setDeciding] = useState<{ c: Correction; approve: boolean } | null>(null);
   const path = useMemo(() => {
     const p = new URLSearchParams({ page: String(q.page), pageSize: "50" });
     if (status !== "all") p.set("status", status);
     if (factory) p.set("factoryId", factory);
+    if (from) p.set("from", from);
+    if (to) p.set("to", to);
     return `/api/attendance/corrections?${p}`;
-  }, [status, factory, q.page]);
+  }, [status, factory, from, to, q.page]);
   const list = useResource<PagedResult<Correction>>(path);
 
   return (
@@ -66,6 +71,7 @@ function Corrections() {
             <option value="Rejected">Rejected</option>
             <option value="all">All</option>
           </FilterSelect>
+          <HistoryRange from={from} to={to} onChange={(d) => q.set(d)} label="Requested" testId="corrections-range" />
           {(factories?.length ?? 0) > 1 && (
             <FilterSelect label="Factory" value={factory} onChange={(v) => q.set({ factory: v || null })}>
               <option value="">All factories</option>

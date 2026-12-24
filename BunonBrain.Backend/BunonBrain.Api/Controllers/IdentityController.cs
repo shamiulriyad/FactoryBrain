@@ -45,11 +45,11 @@ public class IdentityController : ControllerBase
         return AccessResults.From(this, r);
     }
 
-    /// <summary>GET /api/identity/reads?factoryId&amp;deviceId&amp;page&amp;pageSize — recent reads (cards masked).</summary>
+    /// <summary>GET /api/identity/reads?factoryId&amp;deviceId&amp;from&amp;to&amp;page&amp;pageSize — recent reads (cards masked).</summary>
     [HttpGet("reads")]
     [RequirePermission(Permissions.MonitoringView, Permissions.DevicesView)]
-    public async Task<IActionResult> Reads([FromQuery] Guid? factoryId, [FromQuery] Guid? deviceId, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
-        => Ok(await _identity.ReadsAsync(this.Caller(), factoryId, deviceId, page ?? 1, pageSize ?? 50, ct));
+    public async Task<IActionResult> Reads([FromQuery] Guid? factoryId, [FromQuery] Guid? deviceId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+        => Ok(await _identity.ReadsAsync(this.Caller(), factoryId, deviceId, page ?? 1, pageSize ?? 50, from, to, ct));
 
     /// <summary>GET /api/identity/readers?factoryId — RFID readers with status, mapping and the cameras covering their workstation.</summary>
     [HttpGet("readers")]

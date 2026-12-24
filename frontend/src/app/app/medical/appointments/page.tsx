@@ -27,6 +27,7 @@ import { useResource } from "@/lib/useResource";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { APPOINTMENT_KINDS, APPOINTMENT_STATUSES, FOLLOWUP_STATUSES, label, medApi, type MedAppointment, type MedFollowUp, type MedPage, type MedStaff, type MedWorker } from "@/lib/medical";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 const BASE = `${MED}/appointments`;
 type Tab = "appointments" | "followups";
@@ -161,7 +162,7 @@ function FollowUpList({ s }: { s: Scope }) {
   const { busy, run } = useAction();
   const status = s.q.get("fstatus") || "OPEN";
   const due = s.q.get("due") === "1";
-  const list = useResource<MedPage<MedFollowUp>>(medApi.followUpsPath({ factoryId: s.factoryId, status: status === "ALL" ? null : status, dueOnly: due, page: s.q.page, pageSize: 50 }));
+  const list = useResource<MedPage<MedFollowUp>>(medApi.followUpsPath({ factoryId: s.factoryId, status: status === "ALL" ? null : status, dueOnly: due, from: s.q.get("dueFrom"), to: s.q.get("dueTo"), page: s.q.page, pageSize: 50 }));
   const [create, setCreate] = useState(false);
   const [change, setChange] = useState<{ f: MedFollowUp; to: string } | null>(null);
   return (
@@ -169,6 +170,7 @@ function FollowUpList({ s }: { s: Scope }) {
       <div className="flex flex-wrap items-center gap-3 p-3 border-b border-border-subtle">
         <FilterSelect label="Status" value={status} onChange={(v) => s.q.set({ fstatus: v })}><option value="OPEN">Open</option><option value="ALL">All</option>{FOLLOWUP_STATUSES.map((x) => <option key={x} value={x}>{label(x)}</option>)}</FilterSelect>
         <label className="flex items-center gap-2 text-caption text-fg-secondary"><input type="checkbox" checked={due} onChange={(e) => s.q.set({ due: e.target.checked ? "1" : null })} /> Due within 3 days</label>
+        <HistoryRange from={s.q.get("dueFrom")} to={s.q.get("dueTo")} onChange={(d) => s.q.set({ dueFrom: d.from, dueTo: d.to })} label="Due" />
       </div>
       <Loaded res={list}>
         {(p) => (

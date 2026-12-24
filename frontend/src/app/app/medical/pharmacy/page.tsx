@@ -29,6 +29,7 @@ import {
   ADJUST_KINDS, MEDICINE_FORMS, label, medApi,
   type MedBatch, type MedDispensation, type MedMedicine, type MedPage, type MedPrescriptionDetail, type MedStockAlerts, type MedStockTransaction
 } from "@/lib/medical";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 const BASE = `${MED}/pharmacy`;
 type Tab = "catalogue" | "stock" | "queue" | "alerts" | "ledger" | "dispensed";
@@ -234,12 +235,14 @@ function Alerts({ factoryId }: { factoryId: string }) {
 
 function Ledger({ factoryId }: { factoryId: string }) {
   const [kind, setKind] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
   const [page, setPage] = useState(1);
-  const list = useResource<MedPage<MedStockTransaction>>(medApi.transactionsPath({ factoryId, kind, page, pageSize: 50 }));
+  const list = useResource<MedPage<MedStockTransaction>>(medApi.transactionsPath({ factoryId, kind, ...range, page, pageSize: 50 }));
   return (
     <Panel flush title="Stock ledger" subtitle="Append-only: every receipt, dispensing and adjustment.">
-      <div className="p-3 border-b border-border-subtle">
+      <div className="flex flex-wrap items-center gap-3 p-3 border-b border-border-subtle">
         <FilterSelect label="Kind" value={kind} onChange={(v) => { setKind(v); setPage(1); }}><Options values={["RECEIPT", "DISPENSE", ...ADJUST_KINDS]} empty="All" /></FilterSelect>
+        <HistoryRange from={range.from} to={range.to} onChange={(d) => { setRange(d); setPage(1); }} />
       </div>
       <Loaded res={list}>
         {(p) => (

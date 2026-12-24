@@ -18,6 +18,8 @@ import { ExceptionStatusBadge, ReasonDialog, SeverityBadge, useSubmit, type Plan
 import { dhaka } from "@/lib/monitoring";
 import { announceDataChanged, useOnDataChanged, useResource } from "@/lib/useResource";
 import { planningApi, type Paged, type ProductionException } from "@/lib/planning";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 
 const TYPES: [string, string][] = [
   ["OUTPUT_BEHIND_TARGET", "Output behind the published target"], ["DELIVERY_AT_RISK", "Delivery deadline at risk"], ["LINE_UNAVAILABLE", "Production line unavailable"],
@@ -27,17 +29,17 @@ const TYPES: [string, string][] = [
 
 export function ExceptionsView({ scope }: { scope: PlanningScope }) {
   const { q, ctx, factoryId } = scope;
-  const status = q.get("status") || "";
+  const status = q.get("status") || "active";
   const type = q.get("type");
   const severity = q.get("severity");
   const line = q.get("line");
   const toast = useToast();
   const run = useSubmit();
   const [resolving, setResolving] = useState<ProductionException | null>(null);
-  const res = useResource<Paged<ProductionException>>(planningApi.exceptions({ factoryId, status: status === "active" ? undefined : status, type, severity, lineId: line, pageSize: 100 }), { pollMs: 60_000 });
+  const res = useResource<Paged<ProductionException>>(planningApi.exceptions({ factoryId, status: status === "all" ? undefined : status, type, severity, lineId: line, from: q.get("from"), to: q.get("to"), page: q.page, pageSize: 50 }), { pollMs: 60_000 });
   useOnDataChanged(() => void res.reload());
   const d = res.data;
-  const items = d?.items.filter((e) => status !== "active" || e.status !== "RESOLVED") ?? [];
+  const items = d?.items ?? [];
   const canReview = ctx.capabilities.reviewExceptions;
 
   async function evaluate() {
@@ -54,12 +56,13 @@ export function ExceptionsView({ scope }: { scope: PlanningScope }) {
   return (
     <>
       <div className="surface p-3 mb-4 flex flex-wrap items-end gap-3">
-        <FilterSelect label="Status" value={status || "active"} onChange={(v) => q.set({ status: v === "active" ? null : v })} testId="exc-status">
-          <option value="active">Open and acknowledged</option><option value="OPEN">Open</option><option value="ACKNOWLEDGED">Acknowledged</option><option value="RESOLVED">Resolved</option>
+        <FilterSelect label="Status" value={status} onChange={(v) => q.set({ status: v === "active" ? null : v })} testId="exc-status">
+          <option value="active">Open and acknowledged</option><option value="OPEN">Open</option><option value="ACKNOWLEDGED">Acknowledged</option><option value="RESOLVED">Resolved</option><option value="all">All</option>
         </FilterSelect>
         <FilterSelect label="Type" value={type} onChange={(v) => q.set({ type: v || null })}><option value="">All</option>{TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</FilterSelect>
         <FilterSelect label="Severity" value={severity} onChange={(v) => q.set({ severity: v || null })}><option value="">All</option><option value="HIGH">High</option><option value="MEDIUM">Medium</option><option value="LOW">Low</option></FilterSelect>
         <FilterSelect label="Line" value={line} onChange={(v) => q.set({ line: v || null })}><option value="">All</option>{ctx.lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</FilterSelect>
+        <HistoryRange from={q.get("from")} to={q.get("to")} onChange={(d) => q.set(d)} label="Detected" testId="exc-range" />
         {canReview && !ctx.capabilities.lineScoped && <Button className="ml-auto" variant="secondary" iconLeft={<RefreshCw size={13} className={run.busy ? "animate-spin" : ""} />} onClick={() => void evaluate()} disabled={run.busy} data-testid="exc-evaluate">Run the check now</Button>}
       </div>
       <Callout tone="info" className="mb-4">The check also runs every ten minutes for factories with a published plan. A condition that clears closes its exception automatically. These are evidence from counters, machines and capacity — not a judgement of any person.</Callout>
@@ -87,6 +90,7 @@ export function ExceptionsView({ scope }: { scope: PlanningScope }) {
             ))}
           </div>
         )}
+      {d && d.total > d.pageSize && <div className="surface mt-3"><Pagination page={d.page} pageSize={d.pageSize} total={d.total} onPage={(n) => q.set({ page: String(n) }, false)} /></div>}
       <ReasonDialog open={resolving !== null} onClose={() => setResolving(null)} title="Resolve this exception" label="What was found or done" confirmLabel="Resolve" testId="exc-resolve-dialog"
         description={resolving?.title} onConfirm={async (note) => { await planningApi.resolveException(resolving!.id, { note, expectedVersion: resolving!.version }); announceDataChanged(); }} />
     </>

@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BunonBrain.Api.Authorization;
@@ -61,17 +62,32 @@ public class InquiriesController : ControllerBase
 
     [HttpGet]
     [RequirePermission(Permissions.InquiriesManage)]
-    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] string? kind, [FromQuery] int? limit, CancellationToken ct)
+    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] string? kind, [FromQuery] int? limit,
+        [FromQuery] int? page, [FromQuery(Name = "q")] string? search, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct)
     {
         var q = _db.Inquiries.AsNoTracking();
         if (!string.IsNullOrEmpty(status) && InquiryStatuses.All.Contains(status)) q = q.Where(x => x.Status == status);
         if (!string.IsNullOrEmpty(kind) && InquiryKinds.All.Contains(kind)) q = q.Where(x => x.Kind == kind);
         var take = Math.Clamp(limit ?? 100, 1, 500);
-        var rows = await q.OrderByDescending(x => x.CreatedAt).Take(take).ToListAsync(ct);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            q = q.Where(x => EF.Functions.ILike(x.Name, pattern, "\\") || EF.Functions.ILike(x.Email!, pattern, "\\") || EF.Functions.ILike(x.Company!, pattern, "\\")
+                || EF.Functions.ILike(x.Subject!, pattern, "\\") || EF.Functions.ILike(x.Message, pattern, "\\"));
+        }
+        var days = HistoryWindow.Of(from, to);
+        if (days.FromUtc is { } since) q = q.Where(x => x.CreatedAt >= since);
+        if (days.BeforeUtc is { } before) q = q.Where(x => x.CreatedAt < before);
+        var total = await q.CountAsync(ct);
+        var number = Math.Max(1, page ?? 1);
+        var rows = await q.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((number - 1) * take).Take(take).ToListAsync(ct);
         var counts = await _db.Inquiries.AsNoTracking().GroupBy(x => x.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
         return Ok(new
         {
             items = rows.Select(ToDto),
+            total,
+            page = number,
+            pageSize = take,
             counts = InquiryStatuses.All.ToDictionary(s => s, s => counts.FirstOrDefault(c => c.Key == s)?.Count ?? 0),
         });
     }

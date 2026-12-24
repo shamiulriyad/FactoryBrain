@@ -196,6 +196,7 @@ public sealed class DbExcelAiTests
     public async Task The_migration_creates_only_the_excel_ai_tables_and_rolls_back_cleanly()
     {
         const string previous = "20261204113822_AddMedicalModule";
+        const string latestExcelAi = "20261213210037_AddExcelAi"; // later modules add their own tables
         var database = "bunonbrain_test_excel_ai_migration_" + Guid.NewGuid().ToString("N")[..8];
         var admin = new NpgsqlConnectionStringBuilder(_stack.ConnectionStringFor("postgres")) { Pooling = false, ApplicationName = "excel-ai-migration-test" };
         await using (var conn = new NpgsqlConnection(admin.ConnectionString))
@@ -219,7 +220,7 @@ public sealed class DbExcelAiTests
             var before = await Tables();
             Assert.DoesNotContain(before, t => t.StartsWith("excel_ai_", StringComparison.Ordinal));
 
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync(latestExcelAi);
             var after = await Tables();
             Assert.Equal(tables, after.Where(t => t.StartsWith("excel_ai_", StringComparison.Ordinal)).ToArray());
             // Nothing else appeared or disappeared.

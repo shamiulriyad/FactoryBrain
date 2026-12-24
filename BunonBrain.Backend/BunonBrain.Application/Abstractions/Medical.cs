@@ -117,7 +117,9 @@ public sealed record MedCheckInResult(MedAppointmentDto Appointment, Guid VisitI
 public sealed record MedFollowUpDto(Guid Id, Guid FactoryId, MedWorker Worker, string SourceType, Guid? SourceId, string? SourceReference, DateOnly DueDate, string Reason,
     string Status, Guid? AppointmentId, Guid? CompletedVisitId, string? Note, bool Overdue, string CreatedByEmail, DateTimeOffset CreatedAt, uint Version);
 
-public sealed record MedFollowUpQuery(Guid? FactoryId, string? Status, bool DueOnly, Guid? WorkerId, int Page, int PageSize);
+/// <param name="From">First due date.</param>
+/// <param name="To">Last due date.</param>
+public sealed record MedFollowUpQuery(Guid? FactoryId, string? Status, bool DueOnly, Guid? WorkerId, int Page, int PageSize, DateOnly? From = null, DateOnly? To = null);
 
 public sealed record MedFollowUpCreate(Guid? FactoryId, Guid? WorkerId, DateOnly? DueDate, string? Reason, string? SourceType, Guid? SourceId);
 
@@ -237,7 +239,8 @@ public sealed record MedDocumentCapabilities(bool Regenerate, bool Submit, bool 
 
 public sealed record MedDocumentGenerate(Guid? FactoryId, string? Kind, Guid? SourceId, DateOnly? From, DateOnly? To);
 
-public sealed record MedDocumentQuery(Guid? FactoryId, string? Kind, string? Status, Guid? WorkerId, string? SourceType, Guid? SourceId, int Page, int PageSize);
+public sealed record MedDocumentQuery(Guid? FactoryId, string? Kind, string? Status, Guid? WorkerId, string? SourceType, Guid? SourceId, int Page, int PageSize,
+    DateOnly? From = null, DateOnly? To = null);
 
 public sealed record MedDocumentUpload(Guid? FactoryId, Guid? WorkerId, string? SourceType, Guid? SourceId, string? Title, string FileName, byte[] Content);
 
@@ -373,7 +376,7 @@ public interface IMedicalCareService
     Task<AccessResult<MedVisitDetail>> CompleteVisitAsync(AccessContext caller, Guid id, MedVisitComplete body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedVisitDetail>> CancelVisitAsync(AccessContext caller, Guid id, string? reason, string? traceId, CancellationToken ct);
 
-    Task<AccessResult<MedPage<MedPrescriptionListItem>>> PrescriptionsAsync(AccessContext caller, Guid? factoryId, string? status, Guid? workerId, int page, int pageSize, CancellationToken ct);
+    Task<AccessResult<MedPage<MedPrescriptionListItem>>> PrescriptionsAsync(AccessContext caller, Guid? factoryId, string? status, Guid? workerId, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedPrescriptionDetail>> PrescriptionAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct);
     Task<AccessResult<MedPrescriptionDetail>> CreatePrescriptionAsync(AccessContext caller, MedPrescriptionWrite body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedPrescriptionDetail>> UpdatePrescriptionAsync(AccessContext caller, Guid id, MedPrescriptionWrite body, string? traceId, CancellationToken ct);
@@ -399,7 +402,7 @@ public interface IMedicalCareService
 /// <summary>Emergencies (with live notification of the medical team) and hospital referrals.</summary>
 public interface IMedicalEmergencyService
 {
-    Task<AccessResult<MedPage<MedEmergencyListItem>>> EmergenciesAsync(AccessContext caller, Guid? factoryId, string? status, bool activeOnly, int page, int pageSize, CancellationToken ct);
+    Task<AccessResult<MedPage<MedEmergencyListItem>>> EmergenciesAsync(AccessContext caller, Guid? factoryId, string? status, bool activeOnly, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedEmergencyDetail>> EmergencyAsync(AccessContext caller, Guid id, CancellationToken ct);
     Task<AccessResult<MedEmergencyDetail>> ReportAsync(AccessContext caller, MedEmergencyCreate body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedEmergencyDetail>> SelfReportAsync(AccessContext caller, MedSelfEmergency body, string? traceId, CancellationToken ct);
@@ -414,7 +417,7 @@ public interface IMedicalEmergencyService
 
     Task<AccessResult<IReadOnlyList<MedHospitalDto>>> HospitalsAsync(AccessContext caller, Guid? factoryId, bool includeInactive, CancellationToken ct);
     Task<AccessResult<MedHospitalDto>> SaveHospitalAsync(AccessContext caller, Guid? id, MedHospitalWrite body, string? traceId, CancellationToken ct);
-    Task<AccessResult<MedPage<MedReferralListItem>>> ReferralsAsync(AccessContext caller, Guid? factoryId, string? status, Guid? workerId, int page, int pageSize, CancellationToken ct);
+    Task<AccessResult<MedPage<MedReferralListItem>>> ReferralsAsync(AccessContext caller, Guid? factoryId, string? status, Guid? workerId, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedReferralDetail>> ReferralAsync(AccessContext caller, Guid id, string? traceId, CancellationToken ct);
     Task<AccessResult<MedReferralDetail>> CreateReferralAsync(AccessContext caller, MedReferralCreate body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedReferralDetail>> UpdateReferralAsync(AccessContext caller, Guid id, MedReferralUpdate body, string? traceId, CancellationToken ct);
@@ -429,7 +432,7 @@ public interface IMedicalPharmacyService
     Task<AccessResult<IReadOnlyList<MedBatchDto>>> BatchesAsync(AccessContext caller, Guid? factoryId, Guid? medicineId, bool withStockOnly, CancellationToken ct);
     Task<AccessResult<MedBatchDto>> ReceiveAsync(AccessContext caller, MedReceiveStock body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedBatchDto>> AdjustAsync(AccessContext caller, MedAdjustStock body, string? traceId, CancellationToken ct);
-    Task<AccessResult<MedPage<MedStockTransactionDto>>> TransactionsAsync(AccessContext caller, Guid? factoryId, Guid? medicineId, string? kind, int page, int pageSize, CancellationToken ct);
+    Task<AccessResult<MedPage<MedStockTransactionDto>>> TransactionsAsync(AccessContext caller, Guid? factoryId, Guid? medicineId, string? kind, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedStockAlerts>> AlertsAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
     Task<AccessResult<IReadOnlyList<MedPrescriptionDetail>>> DispensingQueueAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
     Task<AccessResult<MedPrescriptionDetail>> DispenseAsync(AccessContext caller, Guid prescriptionId, MedDispenseRequest body, string? traceId, CancellationToken ct);
@@ -475,14 +478,14 @@ public interface IMedicalWelfareService
     Task<AccessResult<MedAwarenessCampaignDetail>> RecordFeedbackAsync(AccessContext caller, Guid participationId, MedFeedbackWrite body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedAwarenessCampaignDto>> SelfFeedbackAsync(AccessContext caller, Guid campaignId, MedFeedbackWrite body, string? traceId, CancellationToken ct);
 
-    Task<AccessResult<MedPage<MedComplaintListItem>>> ComplaintsAsync(AccessContext caller, Guid? factoryId, string? status, string? kind, int page, int pageSize, CancellationToken ct);
+    Task<AccessResult<MedPage<MedComplaintListItem>>> ComplaintsAsync(AccessContext caller, Guid? factoryId, string? status, string? kind, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedComplaintDetail>> ComplaintAsync(AccessContext caller, Guid id, CancellationToken ct);
     Task<AccessResult<MedComplaintDetail>> CreateComplaintAsync(AccessContext caller, MedComplaintCreate body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedComplaintDetail>> ActOnComplaintAsync(AccessContext caller, Guid id, MedComplaintAction body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedComplaintListItem>> SelfComplaintAsync(AccessContext caller, MedSelfComplaint body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedComplaintListItem>> SelfComplaintFeedbackAsync(AccessContext caller, Guid id, MedFeedbackWrite body, string? traceId, CancellationToken ct);
 
-    Task<AccessResult<MedPage<MedOccupationalListItem>>> OccupationalAsync(AccessContext caller, Guid? factoryId, string? kind, string? status, int page, int pageSize, CancellationToken ct);
+    Task<AccessResult<MedPage<MedOccupationalListItem>>> OccupationalAsync(AccessContext caller, Guid? factoryId, string? kind, string? status, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedOccupationalDetail>> OccupationalIncidentAsync(AccessContext caller, Guid id, CancellationToken ct);
     Task<AccessResult<MedOccupationalDetail>> SaveOccupationalAsync(AccessContext caller, Guid? id, MedOccupationalWrite body, string? traceId, CancellationToken ct);
     Task<AccessResult<MedOccupationalDetail>> AddCorrectiveActionAsync(AccessContext caller, Guid id, MedCorrectiveActionWrite body, string? traceId, CancellationToken ct);
@@ -495,7 +498,7 @@ public interface IMedicalInsightService
 {
     Task<AccessResult<MedDashboard>> DashboardAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
     Task<AccessResult<MedReport>> ReportAsync(AccessContext caller, Guid? factoryId, string? period, DateOnly? date, CancellationToken ct);
-    Task<AccessResult<MedPage<MedAuditEntry>>> AuditAsync(AccessContext caller, Guid? factoryId, Guid? workerId, string? action, int page, int pageSize, CancellationToken ct);
+    Task<AccessResult<MedPage<MedAuditEntry>>> AuditAsync(AccessContext caller, Guid? factoryId, Guid? workerId, string? action, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<AccessResult<MedSettingsDto>> SettingsAsync(AccessContext caller, Guid? factoryId, CancellationToken ct);
     Task<AccessResult<MedSettingsDto>> SaveSettingsAsync(AccessContext caller, MedSettingsWrite body, string? traceId, CancellationToken ct);
     MedAiStatus AiStatus();

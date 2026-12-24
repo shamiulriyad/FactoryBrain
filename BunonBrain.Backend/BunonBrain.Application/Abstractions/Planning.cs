@@ -85,7 +85,11 @@ public interface IPlanningMonitorService
     Task<AccessResult<OrderProgressDto>> OrderProgressAsync(AccessContext caller, Guid orderId, string? source, CancellationToken ct);
 }
 
-public sealed record ExceptionQuery(Guid? FactoryId, string? Status, string? Type, string? Severity, string? LineId, Guid? OrderId, int Page, int PageSize);
+/// <param name="Status">OPEN, ACKNOWLEDGED, RESOLVED, or ACTIVE (open and acknowledged).</param>
+/// <param name="From">First day the exception was detected (factory time).</param>
+/// <param name="To">Last such day.</param>
+public sealed record ExceptionQuery(Guid? FactoryId, string? Status, string? Type, string? Severity, string? LineId, Guid? OrderId, int Page, int PageSize,
+    DateOnly? From = null, DateOnly? To = null);
 
 public interface IProductionExceptionService
 {

@@ -43,7 +43,15 @@ public record ApprovalDto(
     /// <summary>When the item is an Excel AI allocation proposal: what approving it creates, why, and from which answer (null otherwise).</summary>
     BunonBrain.Application.Dtos.ExcelAi.ExcelAiProposalDto? ExcelAi = null);
 
-public record ApprovalListResponse(int PendingCount, IReadOnlyList<ApprovalDto> Items);
+/// <param name="PendingCount">Everything waiting in the caller's scope, whatever the filters.</param>
+/// <param name="Total">Items matching the filters, over all pages.</param>
+public record ApprovalListResponse(int PendingCount, IReadOnlyList<ApprovalDto> Items, int Total = 0, int Page = 1, int PageSize = 0);
+
+/// <param name="From">First day the item was raised (factory time).</param>
+/// <param name="To">Last such day.</param>
+/// <param name="Sort"><c>newest</c> (default) or <c>risk</c> (highest first, then newest).</param>
+public sealed record ApprovalQuery(string Status = "pending", int Limit = 50, int Page = 1, string? Q = null, string? Risk = null, string? AgentId = null,
+    DateOnly? From = null, DateOnly? To = null, string? Sort = null);
 
 public record AuditEntryDto(
     long Id,

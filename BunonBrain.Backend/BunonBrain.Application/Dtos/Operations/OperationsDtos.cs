@@ -25,7 +25,13 @@ public sealed record InsightDto(
     DateTime CreatedAt,
     DateTime UpdatedAt);
 
-public sealed record InsightListResponse(int Total, IReadOnlyList<InsightDto> Items);
+/// <param name="Total">Insights matching the filters, over all pages.</param>
+public sealed record InsightListResponse(int Total, IReadOnlyList<InsightDto> Items, int Page = 1, int PageSize = 0);
+
+/// <param name="From">First day the insight was raised (factory time).</param>
+/// <param name="To">Last such day.</param>
+public sealed record InsightQuery(string? AgentId = null, string? Risk = null, string? Stage = null, int Limit = 100, int Page = 1, string? Q = null,
+    DateOnly? From = null, DateOnly? To = null);
 
 /// <summary>One production floor's live rollup. <see cref="Status"/>: <c>ok</c>, <c>watch</c> or <c>act</c>.</summary>
 public sealed record FloorStatusDto(

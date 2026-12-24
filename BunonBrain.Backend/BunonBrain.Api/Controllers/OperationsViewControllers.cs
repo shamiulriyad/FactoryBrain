@@ -21,8 +21,9 @@ public class InsightsController : ControllerBase
 
     [HttpGet]
     [RequirePermission(Permissions.KnowledgeView)]
-    public async Task<IActionResult> List([FromQuery] string? agentId, [FromQuery] string? risk, [FromQuery] string? stage, [FromQuery] int? limit, CancellationToken ct)
-        => Ok(await _svc.InsightsAsync(this.Caller(), agentId, risk, stage, limit ?? 100, ct));
+    public async Task<IActionResult> List([FromQuery] string? agentId, [FromQuery] string? risk, [FromQuery] string? stage, [FromQuery] int? limit,
+        [FromQuery] int? page, [FromQuery] string? q, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct)
+        => Ok(await _svc.InsightsAsync(this.Caller(), new BunonBrain.Application.Dtos.Operations.InsightQuery(agentId, risk, stage, limit ?? 100, page ?? 1, q, from, to), ct));
 
     [HttpGet("{id}")]
     [RequirePermission(Permissions.KnowledgeView)]

@@ -96,7 +96,7 @@ public class MerchandisingController : ControllerBase
     [HttpGet("documents")]
     [RequirePermission(Permissions.MerchandisingView)]
     public async Task<IActionResult> Documents([FromQuery] string? q, [FromQuery] string? status, [FromQuery] string? type, [FromQuery] string? orderId,
-        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? factoryId, CancellationToken ct)
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? factoryId, CancellationToken ct)
     {
         if (!TryFactory(factoryId, out var f, out var bad)) return bad!;
         Guid? oid = null;
@@ -105,7 +105,7 @@ public class MerchandisingController : ControllerBase
             if (!Guid.TryParse(raw, out var g)) return Invalid(new Dictionary<string, string[]> { ["orderId"] = new[] { "orderId must be an id." } });
             oid = g;
         }
-        return Map(await _documents.ListAsync(this.Caller(), new MerchDocumentQuery(Blank(q), Blank(status), Blank(type), oid, page ?? 1, pageSize ?? 20, f), ct));
+        return Map(await _documents.ListAsync(this.Caller(), new MerchDocumentQuery(Blank(q), Blank(status), Blank(type), oid, page ?? 1, pageSize ?? 20, f, from, to), ct));
     }
 
     [HttpGet("documents/{id}")]

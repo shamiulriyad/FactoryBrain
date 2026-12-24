@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Inbox, RefreshCw } from "lucide-react";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -15,6 +15,9 @@ import { useResource } from "@/lib/useResource";
 import { apiJson, errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { P } from "@/lib/access";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { SearchBox } from "@/components/attendance/shared";
+import { Pagination } from "@/components/access/shared";
 
 type Status = "new" | "in_progress" | "closed";
 interface Inquiry {
@@ -35,6 +38,9 @@ interface Inquiry {
 interface InquiryList {
   items: Inquiry[];
   counts: Record<Status, number>;
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 const KINDS = [
@@ -63,7 +69,14 @@ function InquiriesInner() {
   const [status, setStatus] = useState("new");
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const qs = new URLSearchParams({ limit: "200", ...(kind && { kind }), ...(status && { status }) }).toString();
+  const [term, setTerm] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [kind, status, term, range]);
+  const qs = new URLSearchParams({
+    limit: "50", page: String(page), ...(kind && { kind }), ...(status && { status }), ...(term && { q: term }),
+    ...(range.from && { from: range.from }), ...(range.to && { to: range.to }),
+  }).toString();
   const res = useResource<InquiryList>(`/api/inquiries?${qs}`);
 
   const setRowStatus = async (id: string, next: Status) => {
@@ -112,6 +125,8 @@ function InquiriesInner() {
             </option>
           ))}
         </FilterSelect>
+        <SearchBox value={term} onChange={setTerm} placeholder="Name, company, email or message" label="Search inquiries" />
+        <HistoryRange from={range.from} to={range.to} onChange={setRange} label="Received" />
       </div>
       {actionError && (
         <Callout tone="danger" className="mt-4">
@@ -189,6 +204,7 @@ function InquiriesInner() {
             ))}
           </ul>
         )}
+        {res.data && res.data.total > res.data.pageSize && <Pagination page={res.data.page} pageSize={res.data.pageSize} total={res.data.total} onPage={setPage} />}
       </div>
     </div>
   );

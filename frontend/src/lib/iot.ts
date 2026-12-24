@@ -61,6 +61,13 @@ export type Telemetry = {
   messageId?: string | null; occurredAt: string; receivedAt: string;
 };
 
+export type TelemetryStat = { average: number; min: number; max: number; readings: number };
+export type TelemetryDay = {
+  day: string; summarised: boolean; messages: number; errorMessages: number;
+  powerWatts?: TelemetryStat | null; currentAmps?: TelemetryStat | null; temperatureC?: TelemetryStat | null; vibrationMmS?: TelemetryStat | null;
+};
+export type TelemetryDays = { machineId: string; from: string; to: string; timeZone: string; sourceType: string; rawRetentionDays: number; days: TelemetryDay[] };
+
 export type CounterEvent = {
   id: number; deviceId: string; deviceCode: string; machine?: MonRef | null; workstation?: MonRef | null; line?: MonLine | null; counterMode: string; rawValue: number;
   pulses: number; pieces: number; status: string; note?: string | null; shiftCode?: string | null; productionDate: string; sourceType: string; transport: string;

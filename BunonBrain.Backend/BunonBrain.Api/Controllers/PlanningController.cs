@@ -257,8 +257,8 @@ public class PlanningController : ControllerBase
     [HttpGet("exceptions")]
     [RequirePermission(Permissions.PlanningView)]
     public async Task<IActionResult> Exceptions([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] string? type, [FromQuery] string? severity, [FromQuery] string? lineId,
-        [FromQuery] Guid? orderId, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        AccessResults.From(this, await _exceptions.ListAsync(this.Caller(), new ExceptionQuery(factoryId, status, type, severity, lineId, orderId, page ?? 1, pageSize ?? 50), ct));
+        [FromQuery] Guid? orderId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        AccessResults.From(this, await _exceptions.ListAsync(this.Caller(), new ExceptionQuery(factoryId, status, type, severity, lineId, orderId, page ?? 1, pageSize ?? 50, from, to), ct));
 
     [HttpGet("exceptions/{id}")]
     [RequirePermission(Permissions.PlanningView)]

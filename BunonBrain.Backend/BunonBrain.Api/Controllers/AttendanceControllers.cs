@@ -142,8 +142,8 @@ public class AttendanceController : ControllerBase
 
     [HttpGet("corrections")]
     [RequirePermission(Permissions.AttendanceManage, Permissions.AttendanceApprove)]
-    public async Task<IActionResult> Corrections([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
-        => Ok(await _attendance.CorrectionsAsync(this.Caller(), factoryId, status, page ?? 1, pageSize ?? 50, ct));
+    public async Task<IActionResult> Corrections([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+        => Ok(await _attendance.CorrectionsAsync(this.Caller(), factoryId, status, page ?? 1, pageSize ?? 50, from, to, ct));
 
     [HttpPost("corrections/{id}/approve")]
     [RequirePermission(Permissions.AttendanceApprove)]

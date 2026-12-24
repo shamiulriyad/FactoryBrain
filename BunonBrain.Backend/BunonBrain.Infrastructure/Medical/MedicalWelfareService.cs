@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Access;
@@ -202,13 +203,16 @@ public sealed class MedicalWelfareService : IMedicalWelfareService
 
     // ── Complaints & welfare requests ──────────────────────────────────────
 
-    public async Task<AccessResult<MedPage<MedComplaintListItem>>> ComplaintsAsync(AccessContext caller, Guid? factoryId, string? status, string? kind, int page, int pageSize, CancellationToken ct)
+    public async Task<AccessResult<MedPage<MedComplaintListItem>>> ComplaintsAsync(AccessContext caller, Guid? factoryId, string? status, string? kind, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<MedPage<MedComplaintListItem>>();
         var (p, size) = Paging(page, pageSize);
         var q = InScope(Db.HealthcareComplaints.AsNoTracking(), caller, factoryId);
         if (MedicalRules.Norm(status) is { } st) q = st == "OPEN" ? q.Where(c => c.Status != "RESOLVED" && c.Status != "CLOSED") : q.Where(c => c.Status == st);
         if (MedicalRules.Norm(kind) is { } k) q = q.Where(c => c.Kind == k);
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) q = q.Where(x => x.CreatedAt >= since);
+        if (days.Before is { } before) q = q.Where(x => x.CreatedAt < before);
         var total = await q.CountAsync(ct);
         var items = await MedicalQueries.ComplaintItemsAsync(_m, q.OrderByDescending(c => c.Priority == "HIGH").ThenByDescending(c => c.EscalationLevel).ThenByDescending(c => c.CreatedAt)
             .Skip((p - 1) * size).Take(size), ct);
@@ -384,13 +388,16 @@ public sealed class MedicalWelfareService : IMedicalWelfareService
             r.O.Location, r.O.LineId, r.Dept, r.O.Severity, r.O.Status, r.O.LostDays, r.Open)).ToList();
     }
 
-    public async Task<AccessResult<MedPage<MedOccupationalListItem>>> OccupationalAsync(AccessContext caller, Guid? factoryId, string? kind, string? status, int page, int pageSize, CancellationToken ct)
+    public async Task<AccessResult<MedPage<MedOccupationalListItem>>> OccupationalAsync(AccessContext caller, Guid? factoryId, string? kind, string? status, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<MedPage<MedOccupationalListItem>>();
         var (p, size) = Paging(page, pageSize);
         var q = InScope(Db.OccupationalIncidents.AsNoTracking(), caller, factoryId);
         if (MedicalRules.Norm(kind) is { } k) q = q.Where(o => o.Kind == k);
         if (MedicalRules.Norm(status) is { } st) q = st == "OPEN" ? q.Where(o => o.Status != "CLOSED") : q.Where(o => o.Status == st);
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) q = q.Where(x => x.OccurredAt >= since);
+        if (days.Before is { } before) q = q.Where(x => x.OccurredAt < before);
         var total = await q.CountAsync(ct);
         var items = await OccItemsAsync(q.OrderByDescending(o => o.OccurredAt).Skip((p - 1) * size).Take(size), ct);
         return AccessResult<MedPage<MedOccupationalListItem>>.Ok(new MedPage<MedOccupationalListItem>(items.OrderByDescending(o => o.OccurredAt).ToList(), p, size, total));

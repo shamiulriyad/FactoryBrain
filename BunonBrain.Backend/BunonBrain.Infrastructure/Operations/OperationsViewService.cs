@@ -1,3 +1,5 @@
+using BunonBrain.Application.History;
+using BunonBrain.Infrastructure.Production;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Devices;
@@ -37,16 +39,26 @@ public sealed class OperationsViewService : IOperationsViewService
     // Insights
     // ------------------------------------------------------------------
 
-    public async Task<InsightListResponse> InsightsAsync(AccessContext caller, string? agentId, string? risk, string? stage, int limit, CancellationToken ct)
+    public async Task<InsightListResponse> InsightsAsync(AccessContext caller, InsightQuery query, CancellationToken ct)
     {
-        limit = Math.Clamp(limit, 1, MaxInsights);
+        var limit = Math.Clamp(query.Limit, 1, MaxInsights);
+        var page = Math.Max(1, query.Page);
         var q = BunonBrain.Infrastructure.Services.OpsScope.Insights(_db, caller);
-        if (!string.IsNullOrWhiteSpace(agentId)) q = q.Where(i => i.AgentId == agentId);
-        if (TryStage(stage, out var st)) q = q.Where(i => i.Stage == st);
-        // The recommendation is an owned value; filter its risk in memory over a bounded window.
-        var rows = await q.OrderByDescending(i => i.Pinned).ThenByDescending(i => i.CreatedAt).Take(MaxInsights).ToListAsync(ct);
-        if (TryRisk(risk, out var tier)) rows = rows.Where(i => i.Recommendation.RiskTier == tier).ToList();
-        return new InsightListResponse(rows.Count, rows.Take(limit).Select(ToDto).ToList());
+        if (!string.IsNullOrWhiteSpace(query.AgentId)) q = q.Where(i => i.AgentId == query.AgentId);
+        if (TryStage(query.Stage, out var st)) q = q.Where(i => i.Stage == st);
+        if (TryRisk(query.Risk, out var tier)) q = q.Where(i => i.Recommendation.RiskTier == tier);
+        if (!string.IsNullOrWhiteSpace(query.Q))
+        {
+            var pattern = "%" + ProductionSupport.EscapeLike(query.Q.Trim()) + "%";
+            q = q.Where(i => EF.Functions.ILike(i.Title, pattern, "\\") || EF.Functions.ILike(i.Finding, pattern, "\\")
+                || EF.Functions.ILike(i.AgentLabel, pattern, "\\") || EF.Functions.ILike(i.Recommendation.Title, pattern, "\\"));
+        }
+        var days = HistoryWindow.Of(query.From, query.To);
+        if (days.FromUtc is { } since) q = q.Where(i => i.CreatedAt >= since);
+        if (days.BeforeUtc is { } before) q = q.Where(i => i.CreatedAt < before);
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(i => i.Pinned).ThenByDescending(i => i.CreatedAt).ThenBy(i => i.Id).Skip((page - 1) * limit).Take(limit).ToListAsync(ct);
+        return new InsightListResponse(total, rows.Select(ToDto).ToList(), page, limit);
     }
 
     public async Task<InsightDto?> InsightAsync(AccessContext caller, string id, CancellationToken ct)

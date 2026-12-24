@@ -30,6 +30,8 @@ import {
   IDENTITY_DISCLAIMER, IDENTITY_LABEL, SIM_SCENARIOS,
   type IdentityOverview, type RfidReader, type RfidRead, type RfidSimulationResult
 } from "@/lib/identity";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 
 const BASE = `${MON}/identity`;
 const TABS = [
@@ -167,7 +169,11 @@ function Overview({ o, onOpen }: { o: IdentityOverview; onOpen: (id: string) => 
 }
 
 function ReviewQueue({ o, onOpen, factory }: { o: IdentityOverview; onOpen: (id: string) => void; factory: string }) {
-  const history = useResource<PagedResult<IdentityOverview["reviewQueue"][number]>>(`/api/identity/associations${qs({ factoryId: factory, pageSize: 50 })}`);
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [factory, range]);
+  const history = useResource<PagedResult<IdentityOverview["reviewQueue"][number]>>(`/api/identity/associations${qs({ factoryId: factory, page, pageSize: 50,
+    from: range.from ? `${range.from}T00:00:00+06:00` : "", to: range.to ? `${range.to}T23:59:59.999+06:00` : "" })}`);
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       <Panel title="Waiting for a person" subtitle="Ambiguous identities and contradictions" icon={<ShieldAlert size={15} />} flush testId="identity-review-queue">
@@ -189,6 +195,7 @@ function ReviewQueue({ o, onOpen, factory }: { o: IdentityOverview; onOpen: (id:
         )}
       </Panel>
       <Panel title="Association timeline" subtitle="Every identity decision, newest first" icon={<History size={15} />} flush testId="identity-timeline">
+        <div className="p-3 border-b border-border-subtle"><HistoryRange from={range.from} to={range.to} onChange={setRange} testId="identity-timeline-range" /></div>
         {!history.data ? <div className="p-4"><SkeletonRows rows={4} /></div> : history.data.items.length === 0 ? <p className="px-4 py-6 text-caption text-fg-tertiary">No associations yet.</p> : (
           <ul className="divide-y divide-border-subtle max-h-[36rem] overflow-y-auto">
             {history.data.items.map((a) => (
@@ -206,6 +213,7 @@ function ReviewQueue({ o, onOpen, factory }: { o: IdentityOverview; onOpen: (id:
             ))}
           </ul>
         )}
+        {history.data && history.data.total > history.data.pageSize && <Pagination page={history.data.page} pageSize={history.data.pageSize} total={history.data.total} onPage={setPage} />}
       </Panel>
     </div>
   );
@@ -263,9 +271,13 @@ function Readers({ readers, onChanged }: { readers: RfidReader[]; onChanged: () 
 }
 
 function Reads({ factory }: { factory: string }) {
-  const reads = useResource<PagedResult<RfidRead>>(`/api/identity/reads${qs({ factoryId: factory, pageSize: 100 })}`, { pollMs: 30_000 });
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [factory, range]);
+  const reads = useResource<PagedResult<RfidRead>>(`/api/identity/reads${qs({ factoryId: factory, from: range.from, to: range.to, page, pageSize: 100 })}`, { pollMs: 30_000 });
   return (
     <Panel title="RFID reads" subtitle="Newest first · cards shown by their last four characters only" icon={<Fingerprint size={15} />} flush testId="identity-reads">
+      <div className="p-3 border-b border-border-subtle"><HistoryRange from={range.from} to={range.to} onChange={setRange} testId="identity-reads-range" /></div>
       {!reads.data ? <div className="p-4"><SkeletonRows rows={5} /></div> : reads.data.items.length === 0 ? <p className="px-4 py-6 text-caption text-fg-tertiary">No reads yet.</p> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[48rem] text-caption">
@@ -285,6 +297,7 @@ function Reads({ factory }: { factory: string }) {
           </table>
         </div>
       )}
+      {reads.data && reads.data.total > reads.data.pageSize && <Pagination page={reads.data.page} pageSize={reads.data.pageSize} total={reads.data.total} onPage={setPage} />}
     </Panel>
   );
 }

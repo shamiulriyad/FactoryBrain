@@ -10,7 +10,8 @@ import { Bell } from "lucide-react";
 import { useCan } from "@/lib/auth";
 import { P } from "@/lib/access";
 import { useResource } from "@/lib/useResource";
-import { notificationsApi, type AppNotification } from "@/lib/documents";
+import { NOTIFICATIONS_PAGE, notificationsApi, type AppNotification } from "@/lib/documents";
+import { useOlder } from "@/lib/useOlder";
 import { cn } from "@/lib/cn";
 
 function ago(iso: string): string {
@@ -21,9 +22,12 @@ function ago(iso: string): string {
   return `${Math.floor(s / 86400)} d ago`;
 }
 
+const pickItems = (body: unknown) => (body as { items: AppNotification[] }).items;
+
 export function NotificationBell() {
   const allowed = useCan(P.NotificationsView);
   const res = useResource<{ items: AppNotification[]; unread: number }>(allowed ? notificationsApi.list() : null, { pollMs: 60_000 });
+  const older = useOlder(notificationsApi.list(), res.data?.items, NOTIFICATIONS_PAGE, pickItems);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -75,7 +79,7 @@ export function NotificationBell() {
           <ul className="max-h-[60vh] overflow-y-auto">
             {res.error && !res.data && <li className="px-3 py-3 text-caption text-fg-secondary">Could not load notifications.</li>}
             {res.data && res.data.items.length === 0 && <li className="px-3 py-4 text-caption text-fg-secondary">Nothing needs you right now.</li>}
-            {res.data?.items.map((n) => {
+            {older.items.map((n) => {
               const body = (
                 <>
                   <span className="block text-caption font-medium text-fg-primary">{n.title}</span>
@@ -91,6 +95,12 @@ export function NotificationBell() {
                 </li>
               );
             })}
+            {older.error && <li className="px-3 py-2 text-caption text-fg-secondary">Could not load older notifications.</li>}
+            {older.hasMore && (
+              <li><button type="button" className="block w-full px-3 py-2 text-caption text-accent hover:bg-surface-2" disabled={older.loading} onClick={() => void older.loadOlder()} data-testid="notifications-older">
+                {older.loading ? "Loading…" : "Load older"}
+              </button></li>
+            )}
           </ul>
         </div>
       )}

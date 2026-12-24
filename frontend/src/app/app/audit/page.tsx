@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, RefreshCw, ScrollText, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, RefreshCw, ScrollText } from "lucide-react";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { P } from "@/lib/access";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -20,6 +20,9 @@ import { formatDateTime, formatRelative } from "@/lib/format";
 import { useT } from "@/lib/useT";
 import { cn } from "@/lib/cn";
 import type { AuditEntry } from "@/services/contracts";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { SearchBox } from "@/components/attendance/shared";
+import { useOlder } from "@/lib/useOlder";
 
 /** Entity types the API writes today (ApprovalService, AccountService, settings and reindex). */
 const ENTITY_TYPES = [
@@ -61,7 +64,9 @@ function AuditLog() {
   const limit = Number(search?.get("limit")) || 100;
 
   const [entityIdDraft, setEntityIdDraft] = useState(entityId);
-  const [query, setQuery] = useState("");
+  const query = search?.get("q") ?? "";
+  const from = search?.get("from") ?? "";
+  const to = search?.get("to") ?? "";
   const [newestFirst, setNewestFirst] = useState(true);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<AuditEntry | null>(null);
@@ -71,8 +76,14 @@ function AuditLog() {
   const params = new URLSearchParams();
   if (entityType) params.set("entityType", entityType);
   if (entityId) params.set("entityId", entityId);
-  params.set("limit", String(Math.min(200, Math.max(1, limit))));
-  const audit = useResource<AuditEntry[]>(`/api/audit?${params.toString()}`);
+  if (query) params.set("q", query);
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const size = Math.min(200, Math.max(1, limit));
+  params.set("limit", String(size));
+  const path = `/api/audit?${params.toString()}`;
+  const audit = useResource<AuditEntry[]>(path);
+  const older = useOlder(path, audit.data, size);
 
   function setFilter(patch: Record<string, string>) {
     const next = new URLSearchParams(search?.toString() ?? "");
@@ -85,17 +96,10 @@ function AuditLog() {
   }
 
   const rows = useMemo(() => {
-    let list = (audit.data ?? []).slice();
-    const q = query.trim().toLowerCase();
-    if (q) {
-      list = list.filter((e) =>
-        [e.action, e.actorEmail, e.actorRole, e.entityId, e.reason ?? "", e.fromState ?? "", e.toState ?? ""]
-          .some((s) => s.toLowerCase().includes(q))
-      );
-    }
+    const list = older.items.slice();
     list.sort((a, b) => (newestFirst ? b.id - a.id : a.id - b.id));
     return list;
-  }, [audit.data, query, newestFirst]);
+  }, [older.items, newestFirst]);
 
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const pageRows = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -144,23 +148,11 @@ function AuditLog() {
         </form>
         <FilterSelect label="Load" value={String(limit)} onChange={(v) => setFilter({ limit: v })}>
           {LIMITS.map((l) => (
-            <option key={l} value={l}>newest {l}</option>
+            <option key={l} value={l}>{l} at a time</option>
           ))}
         </FilterSelect>
-        <div className="relative flex-1 min-w-[180px]">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-tertiary" aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(0);
-            }}
-            placeholder="Filter loaded entries by action, actor or reason"
-            aria-label="Filter loaded audit entries"
-            className="control !h-8 !pl-8 !text-caption"
-          />
-        </div>
+        <SearchBox value={query} onChange={(v) => setFilter({ q: v })} placeholder="Search action, person, record, reason or trace id" label="Search the audit log" testId="audit-search" />
+        <HistoryRange from={from} to={to} onChange={(d) => setFilter(d)} testId="audit-range" />
       </div>
 
       {audit.error && (
@@ -175,7 +167,7 @@ function AuditLog() {
         title="Entries"
         subtitle={
           audit.data
-            ? `${rows.length} of ${audit.data.length} loaded entries${audit.data.length >= limit ? ` (the API returned its limit of ${limit}; load more or narrow the filter to see older entries)` : ""}`
+            ? `${rows.length} loaded${older.hasMore ? ", older entries follow" : ", nothing older"}`
             : undefined
         }
         right={
@@ -189,8 +181,8 @@ function AuditLog() {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={<ScrollText size={22} />}
-            title={audit.data?.length ? "No loaded entries match this filter." : "No audit entries yet."}
-            body={audit.data?.length ? "Clear the text filter or change the entity filter." : "Entries appear when someone decides an approval, changes AI settings, reindexes or changes a role."}
+            title={query || from || to || entityType || entityId ? "No entries match these filters." : "No audit entries yet."}
+            body={query || from || to || entityType || entityId ? "Clear the search, the dates or the entity filter." : "Entries appear when someone decides an approval, changes AI settings, reindexes or changes a role."}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -236,6 +228,12 @@ function AuditLog() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {older.error && <p className="px-4 py-2 text-caption text-[var(--risk-high)]">{older.error}</p>}
+        {older.hasMore && !audit.loading && (
+          <div className="px-4 py-3 border-t border-border-subtle">
+            <Button size="sm" variant="secondary" disabled={older.loading} onClick={() => void older.loadOlder()} data-testid="audit-older">{older.loading ? "Loading…" : "Load older entries"}</Button>
           </div>
         )}
         {pages > 1 && (

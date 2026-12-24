@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using BunonBrain.Application.Abstractions.Interfaces;
@@ -148,7 +149,7 @@ public sealed class MedicalInsightService : IMedicalInsightService
         if (caller.Has(Permissions.MedicalPharmacyView))
             parts.Add(async p => stock = (await p.Pharmacy.AlertsAsync(caller, f, ct)).Value);
         if (emRespond)
-            parts.Add(async p => emList = (await p.Emergency.EmergenciesAsync(caller, f, null, true, 1, 20, CancellationToken.None)).Value?.Items);
+            parts.Add(async p => emList = (await p.Emergency.EmergenciesAsync(caller, f, null, true, 1, 20, null, null, CancellationToken.None)).Value?.Items);
         if (appointments)
         {
             parts.Add(async p => todays = await p.Care.AppointmentItemsAsync(p.Db.MedicalAppointments.AsNoTracking()
@@ -242,13 +243,16 @@ public sealed class MedicalInsightService : IMedicalInsightService
 
     // ── Access log ─────────────────────────────────────────────────────────
 
-    public async Task<AccessResult<MedPage<MedAuditEntry>>> AuditAsync(AccessContext caller, Guid? factoryId, Guid? workerId, string? action, int page, int pageSize, CancellationToken ct)
+    public async Task<AccessResult<MedPage<MedAuditEntry>>> AuditAsync(AccessContext caller, Guid? factoryId, Guid? workerId, string? action, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<MedPage<MedAuditEntry>>();
         var (p, size) = Paging(page, pageSize);
         var q = InScope(Db.MedicalAuditLog.AsNoTracking(), caller, factoryId);
         if (workerId is { } w) q = q.Where(a => a.WorkerId == w);
         if (Clean(action) is { } act) q = q.Where(a => a.Action.StartsWith(act.ToLowerInvariant()));
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) q = q.Where(x => x.OccurredAt >= since);
+        if (days.Before is { } before) q = q.Where(x => x.OccurredAt < before);
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(a => a.OccurredAt).ThenByDescending(a => a.Id).Skip((p - 1) * size).Take(size).ToListAsync(ct);
         var map = await _m.WorkersAsync(rows.Select(r => r.WorkerId), ct);

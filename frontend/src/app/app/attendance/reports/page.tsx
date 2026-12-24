@@ -1,6 +1,6 @@
 "use client";
 
-// Attendance reports: per-worker totals for a period (up to 93 days):
+// Attendance reports: per-worker totals for a period (up to a year):
 // days present, lateness, early departures, missing punches, attendance,
 // breaks, net working time, time after shift, and approved / actual /
 // HR-confirmed payable overtime. Sortable, with CSV export.
@@ -25,6 +25,7 @@ import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format";
 import { P } from "@/lib/access";
 import { OVERTIME_NOTE, hours, todayIso, type AttendanceReport, type ReportRow } from "@/lib/attendance";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 type Col = { key: keyof ReportRow; label: string; hrs?: boolean };
 const COLS: Col[] = [
@@ -107,7 +108,7 @@ function Reports() {
 
   return (
     <div className="page" data-testid="attendance-reports-page">
-      <PageHeader title="Attendance reports" description="Per-worker totals for a period of work dates (up to 93 days). Hours are decimal (1.25 h = 1 h 15 min)." />
+      <PageHeader title="Attendance reports" description="Per-worker totals for a period of work dates (up to a year). Hours are decimal (1.25 h = 1 h 15 min)." />
       <AttendanceTabs className="mt-4" />
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {(factories?.length ?? 0) > 1 && (
@@ -128,8 +129,7 @@ function Reports() {
             </FilterSelect>
           </>
         )}
-        <DateFilter label="From" value={from} onChange={(v) => q.set({ from: v || null })} />
-        <DateFilter label="To" value={to} onChange={(v) => q.set({ to: v || null })} />
+        <HistoryRange from={from} to={to} onChange={(d) => q.set(d)} testId="report-range" allowAll={false} />
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="secondary" iconLeft={<Download size={13} />} onClick={() => void exportCsv()} disabled={exporting || !report.data} data-testid="report-export">{exporting ? "Exporting…" : "Export CSV"}</Button>
           <Button size="sm" variant="secondary" aria-label="Refresh" onClick={() => void report.reload()}><RefreshCw size={13} className={cn(report.refreshing && "animate-spin")} /></Button>

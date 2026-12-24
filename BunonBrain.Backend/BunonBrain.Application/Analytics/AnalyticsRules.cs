@@ -72,7 +72,7 @@ public static class AnalyticsMath
 /// <param name="ToUtc">End of the last local day, or now when the day is still running (data never reaches into the future).</param>
 public sealed record AnalyticsPeriod(DateOnly From, DateOnly To, DateTimeOffset FromUtc, DateTimeOffset ToUtc, string TimeZone, bool Truncated)
 {
-    public const int MaxDays = 93;
+    public const int MaxDays = 366;
 
     public int Days => To.DayNumber - From.DayNumber + 1;
 

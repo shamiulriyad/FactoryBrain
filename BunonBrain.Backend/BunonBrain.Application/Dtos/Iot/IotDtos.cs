@@ -206,6 +206,15 @@ public sealed record TelemetryDto(
     double? VibrationMmS, string? ErrorCode, JsonElement? Metrics, string SourceType, string Transport, string Outcome, string? MessageId,
     DateTimeOffset OccurredAt, DateTimeOffset ReceivedAt);
 
+/// <summary>Average, lowest and highest of one measure over a day.</summary>
+public sealed record TelemetryStat(double Average, double Min, double Max, long Readings);
+
+/// <param name="Summarised">Some of the day's raw messages are past the retention period and only their summary is kept.</param>
+public sealed record TelemetryDayDto(DateOnly Day, bool Summarised, long Messages, long ErrorMessages,
+    TelemetryStat? PowerWatts, TelemetryStat? CurrentAmps, TelemetryStat? TemperatureC, TelemetryStat? VibrationMmS);
+
+public sealed record TelemetryDaysDto(Guid MachineId, DateOnly From, DateOnly To, string TimeZone, string SourceType, int RawRetentionDays, IReadOnlyList<TelemetryDayDto> Days);
+
 public sealed record CounterEventDto(
     long Id, Guid DeviceId, string DeviceCode, MonRef? Machine, MonRef? Workstation, MonLine? Line, string CounterMode, long RawValue,
     long Pulses, int Pieces, string Status, string? Note, string? ShiftCode, DateOnly ProductionDate, string SourceType, string Transport,

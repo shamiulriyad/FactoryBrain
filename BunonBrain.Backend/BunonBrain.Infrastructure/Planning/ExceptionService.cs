@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Text.Json;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
@@ -36,18 +37,27 @@ public sealed class ExceptionService : IProductionExceptionService
         if (q.Page < 1 || q.PageSize is < 1 or > 200) return AccessResult<PagedResult<ExceptionDto>>.Invalid("paging_invalid", "page must be 1 or more and pageSize from 1 to 200.");
         if (q.FactoryId is { } f && !caller.CanAccessFactory(f)) return AccessResult<PagedResult<ExceptionDto>>.Forbidden("factory_out_of_scope", "You can only see your own factories.");
         string? status = null, type = null, severity = null;
-        if (q.Status is not null && (status = ExceptionStatuses.Parse(q.Status)) is null) return AccessResult<PagedResult<ExceptionDto>>.Invalid("status_invalid", $"status must be one of: {string.Join(", ", ExceptionStatuses.All)}.");
+        var active = string.Equals(q.Status?.Trim(), "ACTIVE", StringComparison.OrdinalIgnoreCase);
+        if (q.Status is not null && !active && (status = ExceptionStatuses.Parse(q.Status)) is null) return AccessResult<PagedResult<ExceptionDto>>.Invalid("status_invalid", $"status must be one of: {string.Join(", ", ExceptionStatuses.All)}.");
         if (q.Type is not null && (type = ExceptionTypes.Parse(q.Type)) is null) return AccessResult<PagedResult<ExceptionDto>>.Invalid("type_invalid", $"type must be one of: {string.Join(", ", ExceptionTypes.All)}.");
         if (q.Severity is not null && (severity = Severities.Parse(q.Severity)) is null) return AccessResult<PagedResult<ExceptionDto>>.Invalid("severity_invalid", $"severity must be one of: {string.Join(", ", Severities.All)}.");
         var query = Exceptions(_db, caller);
         if (q.FactoryId is { } fid) query = query.Where(e => e.FactoryId == fid);
         if (status is not null) query = query.Where(e => e.Status == status);
+        if (active) query = query.Where(e => e.Status != ExceptionStatuses.Resolved);
+        if (q.From is not null || q.To is not null)
+        {
+            var zone = q.FactoryId is { } zf ? await _db.AttendancePolicies.AsNoTracking().Where(p => p.FactoryId == zf).Select(p => p.TimeZoneId).FirstOrDefaultAsync(ct) : null;
+            var days = HistoryWindow.Of(q.From, q.To, zone);
+            if (days.From is { } since) query = query.Where(e => e.DetectedAt >= since);
+            if (days.Before is { } before) query = query.Where(e => e.DetectedAt < before);
+        }
         if (type is not null) query = query.Where(e => e.Type == type);
         if (severity is not null) query = query.Where(e => e.Severity == severity);
         if (Clean(q.LineId) is { } line) query = query.Where(e => e.LineId == line);
         if (q.OrderId is { } oid) query = query.Where(e => e.OrderId == oid);
         var total = await query.CountAsync(ct);
-        var rows = await query.OrderBy(e => e.Status == "RESOLVED" ? 1 : 0).ThenByDescending(e => e.Severity == "HIGH" ? 3 : e.Severity == "MEDIUM" ? 2 : 1).ThenByDescending(e => e.LastDetectedAt)
+        var rows = await query.OrderBy(e => e.Status == "RESOLVED" ? 1 : 0).ThenByDescending(e => e.Severity == "HIGH" ? 3 : e.Severity == "MEDIUM" ? 2 : 1).ThenByDescending(e => e.LastDetectedAt).ThenBy(e => e.Id)
             .Skip((q.Page - 1) * q.PageSize).Take(q.PageSize).ToListAsync(ct);
         return AccessResult<PagedResult<ExceptionDto>>.Ok(new PagedResult<ExceptionDto>(await DtosAsync(_db, rows, ct), q.Page, q.PageSize, total));
     }

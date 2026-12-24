@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Text.Json;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
@@ -420,10 +421,13 @@ public sealed class IdentityAssociationService : IIdentityAssociationService
         return q;
     }
 
-    public async Task<PagedResult<RfidReadDto>> ReadsAsync(AccessContext caller, Guid? factoryId, Guid? deviceId, int page, int pageSize, CancellationToken ct)
+    public async Task<PagedResult<RfidReadDto>> ReadsAsync(AccessContext caller, Guid? factoryId, Guid? deviceId, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var q = ReadsScope(caller, factoryId);
         if (deviceId is { } d) q = q.Where(r => r.DeviceId == d);
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) q = q.Where(x => x.OccurredAt >= since);
+        if (days.Before is { } before) q = q.Where(x => x.OccurredAt < before);
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
         var total = await q.CountAsync(ct);

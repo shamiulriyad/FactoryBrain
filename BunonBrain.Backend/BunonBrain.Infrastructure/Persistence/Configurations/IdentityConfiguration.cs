@@ -73,6 +73,7 @@ public class RfidReadEventConfiguration : IEntityTypeConfiguration<RfidReadEvent
         b.Property(x => x.OccurredAt).HasColumnType("timestamptz");
         b.Property(x => x.ReceivedAt).HasColumnType("timestamptz");
         b.Property(x => x.EvaluatedAt).HasColumnType("timestamptz");
+        b.HasIndex(x => new { x.FactoryId, x.OccurredAt });
         b.HasIndex(x => new { x.FactoryId, x.IdempotencyKey }).IsUnique().HasDatabaseName(IdempotencyIndex);
         b.HasIndex(x => new { x.DeviceId, x.OccurredAt });
         b.HasIndex(x => new { x.MappingId, x.OccurredAt });

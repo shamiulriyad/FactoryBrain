@@ -158,7 +158,8 @@ public sealed record FactoryLineDto(string Id, string Name, int Workstations, bo
 
 // ─── Audit ─────────────────────────────────────────────────────────────────
 
-/// <summary>GET /api/audit query.</summary>
+/// <summary>GET /api/audit query. <c>Before</c>: id of the last entry loaded; <c>From</c>/<c>To</c>: days (factory time); <c>Q</c>: person, record, action, reason or trace id.</summary>
 public sealed record AuditQuery(
     string? EntityType = null, string? EntityId = null, string? Action = null, Guid? ActorUserId = null,
-    Guid? FactoryId = null, int Limit = 50, long? Before = null);
+    Guid? FactoryId = null, int Limit = 50, long? Before = null,
+    DateOnly? From = null, DateOnly? To = null, string? Q = null);

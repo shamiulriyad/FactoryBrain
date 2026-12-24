@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Access;
@@ -223,13 +224,16 @@ public sealed class MedicalPharmacyService : IMedicalPharmacyService
         });
     }
 
-    public async Task<AccessResult<MedPage<MedStockTransactionDto>>> TransactionsAsync(AccessContext caller, Guid? factoryId, Guid? medicineId, string? kind, int page, int pageSize, CancellationToken ct)
+    public async Task<AccessResult<MedPage<MedStockTransactionDto>>> TransactionsAsync(AccessContext caller, Guid? factoryId, Guid? medicineId, string? kind, int page, int pageSize, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         if (FactoryOutOfScope(caller, factoryId)) return NoFactory<MedPage<MedStockTransactionDto>>();
         var (p, size) = Paging(page, pageSize);
         var q = InScope(Db.MedicalStockTransactions.AsNoTracking(), caller, factoryId);
         if (medicineId is { } mid) q = q.Where(t => t.MedicineId == mid);
         if (MedicalRules.Norm(kind) is { } k) q = q.Where(t => t.Kind == k);
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) q = q.Where(x => x.At >= since);
+        if (days.Before is { } before) q = q.Where(x => x.At < before);
         var total = await q.CountAsync(ct);
         var rows = await (from t in q.OrderByDescending(t => t.At).ThenByDescending(t => t.Id).Skip((p - 1) * size).Take(size)
                           join m in Db.Medicines.AsNoTracking() on t.MedicineId equals m.Id

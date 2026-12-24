@@ -91,7 +91,8 @@ const PRESETS = [
   { value: "today", label: "Today", days: 1 },
   { value: "7d", label: "7D", days: 7 },
   { value: "30d", label: "30D", days: 30 },
-  { value: "90d", label: "90D", days: 90 }
+  { value: "90d", label: "90D", days: 90 },
+  { value: "1y", label: "1Y", days: 365 }
 ] as const;
 
 /** Which preset the from/to pair means, or null for a custom range. */
@@ -102,7 +103,7 @@ function presetOf(from: string, to: string, today: string): string | null {
 }
 
 /**
- * The period as quick presets (Today · 7D · 30D · 90D), the factory, and a
+ * The period as quick presets (Today · 7D · 30D · 90D · 1Y), the factory, and a
  * Filters button for the rest (department, floor, line, workstation, machine,
  * shift, exact dates, event source, data source). Everything lives in the URL.
  */

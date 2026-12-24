@@ -170,6 +170,26 @@ public class MachineTelemetryConfiguration : IEntityTypeConfiguration<MachineTel
     }
 }
 
+public class MachineTelemetryDayConfiguration : IEntityTypeConfiguration<MachineTelemetryDay>
+{
+    public void Configure(EntityTypeBuilder<MachineTelemetryDay> b)
+    {
+        b.ToTable("machine_telemetry_daily", t =>
+            t.HasCheckConstraint("CK_machine_telemetry_daily_source", "\"SourceType\" IN ('REAL','SIMULATED')"));
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).UseIdentityByDefaultColumn();
+        b.Property(x => x.SourceType).HasMaxLength(10).IsRequired();
+        b.Property(x => x.FirstAt).HasColumnType("timestamptz");
+        b.Property(x => x.LastAt).HasColumnType("timestamptz");
+        b.Property(x => x.UpdatedAt).HasColumnType("timestamptz");
+        // One row per sensor, machine and day; telemetry of a sensor bound to no machine counts as one group too.
+        b.HasIndex(x => new { x.DeviceId, x.MachineId, x.Day, x.SourceType }).IsUnique().AreNullsDistinct(false).HasDatabaseName("UX_machine_telemetry_daily");
+        b.HasIndex(x => new { x.MachineId, x.Day });
+        b.HasOne<Device>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Factory>().WithMany().HasForeignKey(x => x.FactoryId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public class ProductionCounterEventConfiguration : IEntityTypeConfiguration<ProductionCounterEvent>
 {
     public const string IdempotencyIndex = "IX_production_counter_events_FactoryId_IdempotencyKey";

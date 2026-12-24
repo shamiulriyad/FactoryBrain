@@ -107,8 +107,8 @@ public class MedicalCareController : MedicalControllerBase
     // Prescriptions
     [HttpGet("prescriptions")]
     [RequirePermission(P.MedicalRecordsView, P.MedicalPharmacyDispense)]
-    public async Task<IActionResult> Prescriptions([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] Guid? workerId, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.PrescriptionsAsync(this.Caller(), factoryId, status, workerId, page ?? 1, pageSize ?? 25, ct));
+    public async Task<IActionResult> Prescriptions([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] Guid? workerId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.PrescriptionsAsync(this.Caller(), factoryId, status, workerId, page ?? 1, pageSize ?? 25, from, to, ct));
 
     [HttpGet("prescriptions/{id}")]
     [RequirePermission(P.MedicalRecordsView, P.MedicalPharmacyDispense)]
@@ -166,8 +166,8 @@ public class MedicalCareController : MedicalControllerBase
     [HttpGet("follow-ups")]
     [RequirePermission(P.MedicalRecordsView, P.MedicalAppointmentsManage)]
     public async Task<IActionResult> FollowUps([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] bool? dueOnly, [FromQuery] Guid? workerId,
-        [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.FollowUpsAsync(this.Caller(), new MedFollowUpQuery(factoryId, status, dueOnly ?? false, workerId, page ?? 1, pageSize ?? 50), ct));
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.FollowUpsAsync(this.Caller(), new MedFollowUpQuery(factoryId, status, dueOnly ?? false, workerId, page ?? 1, pageSize ?? 50, from, to), ct));
 
     [HttpPost("follow-ups")]
     [RequirePermission(P.MedicalRecordsManage)]
@@ -201,8 +201,8 @@ public class MedicalEmergencyController : MedicalControllerBase
 
     [HttpGet("emergencies")]
     [RequirePermission(P.MedicalEmergencyReport, P.MedicalEmergencyRespond)]
-    public async Task<IActionResult> Emergencies([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] bool? active, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.EmergenciesAsync(this.Caller(), factoryId, status, active ?? false, page ?? 1, pageSize ?? 25, ct));
+    public async Task<IActionResult> Emergencies([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] bool? active, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.EmergenciesAsync(this.Caller(), factoryId, status, active ?? false, page ?? 1, pageSize ?? 25, from, to, ct));
 
     [HttpGet("emergencies/{id}")]
     [RequirePermission(P.MedicalEmergencyReport, P.MedicalEmergencyRespond)]
@@ -267,8 +267,8 @@ public class MedicalEmergencyController : MedicalControllerBase
     // Referrals
     [HttpGet("referrals")]
     [RequirePermission(P.MedicalReferralsManage, P.MedicalRecordsView)]
-    public async Task<IActionResult> Referrals([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] Guid? workerId, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.ReferralsAsync(this.Caller(), factoryId, status, workerId, page ?? 1, pageSize ?? 25, ct));
+    public async Task<IActionResult> Referrals([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] Guid? workerId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.ReferralsAsync(this.Caller(), factoryId, status, workerId, page ?? 1, pageSize ?? 25, from, to, ct));
 
     [HttpGet("referrals/{id}")]
     [RequirePermission(P.MedicalReferralsManage, P.MedicalRecordsView)]
@@ -324,8 +324,8 @@ public class MedicalPharmacyController : MedicalControllerBase
 
     [HttpGet("transactions")]
     [RequirePermission(P.MedicalPharmacyView)]
-    public async Task<IActionResult> Transactions([FromQuery] Guid? factoryId, [FromQuery] Guid? medicineId, [FromQuery] string? kind, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.TransactionsAsync(this.Caller(), factoryId, medicineId, kind, page ?? 1, pageSize ?? 50, ct));
+    public async Task<IActionResult> Transactions([FromQuery] Guid? factoryId, [FromQuery] Guid? medicineId, [FromQuery] string? kind, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.TransactionsAsync(this.Caller(), factoryId, medicineId, kind, page ?? 1, pageSize ?? 50, from, to, ct));
 
     [HttpGet("alerts")]
     [RequirePermission(P.MedicalPharmacyView)]
@@ -410,8 +410,8 @@ public class MedicalDocumentsController : MedicalControllerBase
     [RequirePermission(P.MedicalRecordsView, P.MedicalPharmacyDispense, P.MedicalEmergencyRespond, P.MedicalOccupationalManage, P.MedicalReferralsManage,
         P.MedicalAwarenessManage, P.MedicalDocumentsApprove)]
     public async Task<IActionResult> List([FromQuery] Guid? factoryId, [FromQuery] string? kind, [FromQuery] string? status, [FromQuery] Guid? workerId, [FromQuery] string? sourceType,
-        [FromQuery] Guid? sourceId, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.DocumentsAsync(this.Caller(), new MedDocumentQuery(factoryId, kind, status, workerId, sourceType, sourceId, page ?? 1, pageSize ?? 25), ct));
+        [FromQuery] Guid? sourceId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.DocumentsAsync(this.Caller(), new MedDocumentQuery(factoryId, kind, status, workerId, sourceType, sourceId, page ?? 1, pageSize ?? 25, from, to), ct));
 
     [HttpGet("{id}")]
     [RequirePermission(P.MedicalRecordsView, P.MedicalPharmacyDispense, P.MedicalEmergencyRespond, P.MedicalOccupationalManage, P.MedicalReferralsManage,
@@ -538,8 +538,8 @@ public class MedicalWelfareController : MedicalControllerBase
     // Complaints
     [HttpGet("complaints")]
     [RequirePermission(P.MedicalComplaintsManage)]
-    public async Task<IActionResult> Complaints([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] string? kind, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.ComplaintsAsync(this.Caller(), factoryId, status, kind, page ?? 1, pageSize ?? 25, ct));
+    public async Task<IActionResult> Complaints([FromQuery] Guid? factoryId, [FromQuery] string? status, [FromQuery] string? kind, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.ComplaintsAsync(this.Caller(), factoryId, status, kind, page ?? 1, pageSize ?? 25, from, to, ct));
 
     [HttpGet("complaints/{id}")]
     [RequirePermission(P.MedicalComplaintsManage)]
@@ -566,8 +566,8 @@ public class MedicalWelfareController : MedicalControllerBase
     // Occupational health
     [HttpGet("occupational")]
     [RequirePermission(P.MedicalOccupationalManage)]
-    public async Task<IActionResult> Occupational([FromQuery] Guid? factoryId, [FromQuery] string? kind, [FromQuery] string? status, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.OccupationalAsync(this.Caller(), factoryId, kind, status, page ?? 1, pageSize ?? 25, ct));
+    public async Task<IActionResult> Occupational([FromQuery] Guid? factoryId, [FromQuery] string? kind, [FromQuery] string? status, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.OccupationalAsync(this.Caller(), factoryId, kind, status, page ?? 1, pageSize ?? 25, from, to, ct));
 
     [HttpGet("occupational/trends")]
     [RequirePermission(P.MedicalOccupationalManage, P.MedicalReportsAggregate)]
@@ -614,8 +614,8 @@ public class MedicalInsightController : MedicalControllerBase
 
     [HttpGet("audit")]
     [RequirePermission(P.MedicalAuditView)]
-    public async Task<IActionResult> Audit([FromQuery] Guid? factoryId, [FromQuery] Guid? workerId, [FromQuery] string? action, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        R(await _svc.AuditAsync(this.Caller(), factoryId, workerId, action, page ?? 1, pageSize ?? 50, ct));
+    public async Task<IActionResult> Audit([FromQuery] Guid? factoryId, [FromQuery] Guid? workerId, [FromQuery] string? action, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        R(await _svc.AuditAsync(this.Caller(), factoryId, workerId, action, page ?? 1, pageSize ?? 50, from, to, ct));
 
     [HttpGet("settings")]
     [RequirePermission(P.MedicalView)]

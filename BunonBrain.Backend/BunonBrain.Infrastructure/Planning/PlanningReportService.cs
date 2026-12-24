@@ -26,7 +26,7 @@ namespace BunonBrain.Infrastructure.Planning;
 /// </summary>
 public sealed class PlanningReportService : IPlanningReports
 {
-    public const int MaxDays = 62;
+    public const int MaxDays = 366;
 
     public static readonly IReadOnlyList<PlanningReportTypeDto> TypeList = new[]
     {

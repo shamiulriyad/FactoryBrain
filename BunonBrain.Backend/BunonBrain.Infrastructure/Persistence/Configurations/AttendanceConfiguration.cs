@@ -268,6 +268,7 @@ public class AttendanceCorrectionConfiguration : IEntityTypeConfiguration<Attend
         foreach (var p in new[] { nameof(AttendanceCorrection.ProposedCheckIn), nameof(AttendanceCorrection.ProposedCheckOut), nameof(AttendanceCorrection.OriginalCheckIn),
                      nameof(AttendanceCorrection.OriginalCheckOut), nameof(AttendanceCorrection.RequestedAt), nameof(AttendanceCorrection.DecidedAt) })
             b.Property(p).HasColumnType("timestamptz");
+        b.HasIndex(x => new { x.FactoryId, x.RequestedAt });
         b.HasIndex(x => new { x.FactoryId, x.Status });
         b.HasIndex(x => x.SessionId);
         b.HasIndex(x => x.WorkerId);

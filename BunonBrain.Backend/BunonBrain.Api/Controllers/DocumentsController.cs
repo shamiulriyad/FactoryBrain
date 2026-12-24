@@ -259,8 +259,8 @@ public class NotificationsController : ControllerBase
 
     [HttpGet]
     [RequirePermission(Permissions.NotificationsView)]
-    public async Task<IActionResult> List([FromQuery] bool? unread, [FromQuery] int? limit, CancellationToken ct) =>
-        Ok(await _notifications.ListAsync(this.Caller(), unread ?? false, limit ?? 30, ct));
+    public async Task<IActionResult> List([FromQuery] bool? unread, [FromQuery] int? limit, [FromQuery] Guid? before, CancellationToken ct) =>
+        Ok(await _notifications.ListAsync(this.Caller(), unread ?? false, limit ?? 30, before, ct));
 
     [HttpPost("read")]
     [RequirePermission(Permissions.NotificationsView)]

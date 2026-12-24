@@ -360,6 +360,7 @@ public static class EndpointMatrix
         ("GET",   "/api/iot/machines",                       G(P.MonitoringView, P.DevicesView, P.ProductionView)),
         ("GET",   "/api/iot/machines/{id}",                  G(P.MonitoringView, P.DevicesView, P.ProductionView)),
         ("GET",   "/api/iot/machines/{id}/telemetry",        G(P.MonitoringView, P.DevicesView, P.ProductionView)),
+        ("GET",   "/api/iot/machines/{id}/telemetry/daily",  G(P.MonitoringView, P.DevicesView, P.ProductionView)),
         ("GET",   "/api/iot/state-history",                  G(P.MonitoringView, P.DevicesView, P.ProductionView)),
         ("PUT",   "/api/iot/machines/{id}/profile",          G(P.DevicesManage)),
         ("POST",  "/api/iot/machines/{id}/maintenance",      G(P.DevicesManage)),

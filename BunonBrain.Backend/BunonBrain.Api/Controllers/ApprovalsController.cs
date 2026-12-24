@@ -30,14 +30,15 @@ public class ApprovalsController : ControllerBase
 
     [HttpGet]
     [RequirePermission(Permissions.ApprovalsView)]
-    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int? limit, CancellationToken ct)
+    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int? limit, [FromQuery] int? page, [FromQuery] string? q, [FromQuery] string? risk,
+        [FromQuery] string? agentId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? sort, CancellationToken ct)
     {
         if (!ApprovalService.TryParseStatus(status, out _))
             return ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
             {
                 ["status"] = new[] { "status must be one of: pending, approved, rejected, all" },
             }) { Status = StatusCodes.Status400BadRequest });
-        return Ok(await _svc.ListAsync(this.Caller(), status ?? "pending", limit ?? 50, ct));
+        return Ok(await _svc.ListAsync(this.Caller(), new BunonBrain.Application.Dtos.Approvals.ApprovalQuery(status ?? "pending", limit ?? 50, page ?? 1, q, risk, agentId, from, to, sort), ct));
     }
 
     [HttpPost("{id}/approve")]

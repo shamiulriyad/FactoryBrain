@@ -24,6 +24,7 @@ import { MED, NoFactory, StatusBadge, WorkerCell, fmtDay, fmtTime, todayDhaka, u
 import { useResource } from "@/lib/useResource";
 import { P } from "@/lib/access";
 import { label, medApi, type MedDocumentListItem, type MedDocumentType, type MedPage } from "@/lib/medical";
+import { HistoryRange } from "@/components/history/HistoryRange";
 
 const BASE = `${MED}/documents`;
 const DOC_PERMS = [P.MedicalRecordsView, P.MedicalPharmacyDispense, P.MedicalEmergencyRespond, P.MedicalOccupationalManage, P.MedicalReferralsManage, P.MedicalAwarenessManage, P.MedicalDocumentsApprove];
@@ -40,7 +41,7 @@ function Documents() {
   const s = useMedScope(BASE);
   const types = useResource<MedDocumentType[]>(medApi.docTypesPath);
   const [open, setOpen] = useState(false);
-  const list = useResource<MedPage<MedDocumentListItem>>(s.ready ? medApi.documentsPath({ factoryId: s.factoryId, kind: s.q.get("kind"), status: s.q.get("status"), page: s.q.page, pageSize: 25 }) : null);
+  const list = useResource<MedPage<MedDocumentListItem>>(s.ready ? medApi.documentsPath({ factoryId: s.factoryId, kind: s.q.get("kind"), status: s.q.get("status"), from: s.q.get("from"), to: s.q.get("to"), page: s.q.page, pageSize: 25 }) : null);
   const periodTypes = (types.data ?? []).filter((t) => t.period && t.canCreate);
   return (
     <div className="page" data-testid="medical-documents">
@@ -51,6 +52,7 @@ function Documents() {
           <div className="flex flex-wrap gap-3 p-3 border-b border-border-subtle">
             <FilterSelect label="Type" value={s.q.get("kind")} onChange={(v) => s.q.set({ kind: v })}><option value="">All</option>{types.data?.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</FilterSelect>
             <FilterSelect label="Status" value={s.q.get("status")} onChange={(v) => s.q.set({ status: v })}><option value="">All</option>{["DRAFT", "SUBMITTED", "APPROVED", "REJECTED"].map((x) => <option key={x} value={x}>{label(x)}</option>)}</FilterSelect>
+            <HistoryRange from={s.q.get("from")} to={s.q.get("to")} onChange={(d) => s.q.set(d)} />
           </div>
           <Loaded res={list}>
             {(p) => (

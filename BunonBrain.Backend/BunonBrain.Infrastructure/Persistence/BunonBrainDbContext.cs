@@ -100,6 +100,7 @@ public class BunonBrainDbContext : DbContext
     public DbSet<MachineState> MachineStates => Set<MachineState>();
     public DbSet<MachineStateTransition> MachineStateTransitions => Set<MachineStateTransition>();
     public DbSet<MachineTelemetry> MachineTelemetry => Set<MachineTelemetry>();
+    public DbSet<MachineTelemetryDay> MachineTelemetryDays => Set<MachineTelemetryDay>();
     public DbSet<ProductionCounterEvent> ProductionCounterEvents => Set<ProductionCounterEvent>();
     public DbSet<ProductionCounterSnapshot> ProductionCounterSnapshots => Set<ProductionCounterSnapshot>();
     public DbSet<ProductionCorrection> ProductionCorrections => Set<ProductionCorrection>();

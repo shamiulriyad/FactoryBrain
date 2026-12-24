@@ -192,12 +192,18 @@ public sealed class NotificationService : INotificationService
     private readonly BunonBrainDbContext _db;
     public NotificationService(BunonBrainDbContext db) { _db = db; }
 
-    public async Task<NotificationList> ListAsync(AccessContext caller, bool unreadOnly, int limit, CancellationToken ct)
+    public async Task<NotificationList> ListAsync(AccessContext caller, bool unreadOnly, int limit, Guid? before, CancellationToken ct)
     {
         var q = _db.UserNotifications.AsNoTracking().Where(n => n.UserId == caller.UserId);
         var unread = await q.CountAsync(n => n.ReadAt == null, ct);
         if (unreadOnly) q = q.Where(n => n.ReadAt == null);
-        var rows = await q.OrderByDescending(n => n.CreatedAt).Take(Math.Clamp(limit, 1, 100))
+        if (before is { } cursor)
+        {
+            var last = await _db.UserNotifications.AsNoTracking().Where(n => n.Id == cursor && n.UserId == caller.UserId).Select(n => (DateTimeOffset?)n.CreatedAt).FirstOrDefaultAsync(ct);
+            if (last is not { } at) return new NotificationList(Array.Empty<NotificationDto>(), unread);
+            q = q.Where(n => n.CreatedAt < at || (n.CreatedAt == at && n.Id.CompareTo(cursor) < 0));
+        }
+        var rows = await q.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Take(Math.Clamp(limit, 1, 100))
             .Select(n => new NotificationDto(n.Id, n.Kind, n.Title, n.Body, n.Link, n.EntityType, n.EntityId, n.CreatedAt, n.ReadAt)).ToListAsync(ct);
         return new NotificationList(rows, unread);
     }

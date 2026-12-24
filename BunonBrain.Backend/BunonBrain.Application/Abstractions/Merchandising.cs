@@ -34,7 +34,10 @@ public sealed record MerchOrderQuery(
     /// <summary><c>needs_review</c> | <c>conflicts</c> | <c>overdue</c> | <c>missing_documents</c> | <c>failed</c>.</summary>
     string? Attention, int Page, int PageSize, string? Sort, Guid? FactoryId = null);
 
-public sealed record MerchDocumentQuery(string? Q, string? Status, string? Type, Guid? OrderId, int Page, int PageSize, Guid? FactoryId = null);
+/// <param name="From">First day a version was uploaded (factory time).</param>
+/// <param name="To">Last such day.</param>
+public sealed record MerchDocumentQuery(string? Q, string? Status, string? Type, Guid? OrderId, int Page, int PageSize, Guid? FactoryId = null,
+    DateOnly? From = null, DateOnly? To = null);
 
 /// <summary>Uploaded file plus its form fields, as the controller received them.</summary>
 public sealed record MerchUploadInput(

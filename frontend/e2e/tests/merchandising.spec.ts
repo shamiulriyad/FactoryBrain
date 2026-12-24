@@ -63,7 +63,7 @@ test("an Operator registers an order, uploads the PO, reviews the values against
   await form.getByTestId("merch-po").fill(po);
   await form.getByTestId("merch-milestone-add").click();
   await form.getByTestId("merch-milestone-name").fill("Lab dip approval");
-  await form.getByTestId("merch-milestone-due").fill("2027-01-05");
+  await form.getByTestId("merch-milestone-due").fill(new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10));
   await form.getByTestId("merch-order-save").click();
 
   await page.waitForURL(/\/app\/merchandising\/orders\/[0-9a-f-]{36}$/);

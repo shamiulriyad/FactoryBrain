@@ -22,7 +22,7 @@ namespace BunonBrain.Infrastructure.Production;
 /// </summary>
 public sealed class ProductionAnalysisService : IProductionAnalysisService
 {
-    public const int MaxSummaryDays = 93;
+    public const int MaxSummaryDays = 366;
     private const int MaxRiskOrders = 50;
 
     private readonly BunonBrainDbContext _db;

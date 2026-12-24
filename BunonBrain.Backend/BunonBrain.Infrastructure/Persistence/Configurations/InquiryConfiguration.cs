@@ -30,6 +30,7 @@ public class InquiryConfiguration : IEntityTypeConfiguration<Inquiry>
         b.Property(x => x.Status).HasMaxLength(16).IsRequired();
         b.Property(x => x.CreatedAt).HasColumnType("timestamptz");
         b.Property(x => x.UpdatedAt).HasColumnType("timestamptz");
+        b.HasIndex(x => x.CreatedAt);
         b.HasIndex(x => new { x.Status, x.CreatedAt });
         b.HasIndex(x => x.Kind);
     }

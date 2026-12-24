@@ -159,6 +159,7 @@ public sealed record NotificationList(IReadOnlyList<NotificationDto> Items, int 
 
 public interface INotificationService
 {
-    Task<NotificationList> ListAsync(AccessContext caller, bool unreadOnly, int limit, CancellationToken ct);
+    /// <param name="before">Id of the last notification loaded: older ones follow.</param>
+    Task<NotificationList> ListAsync(AccessContext caller, bool unreadOnly, int limit, Guid? before, CancellationToken ct);
     Task<int> MarkReadAsync(AccessContext caller, IReadOnlyList<Guid>? ids, CancellationToken ct);
 }

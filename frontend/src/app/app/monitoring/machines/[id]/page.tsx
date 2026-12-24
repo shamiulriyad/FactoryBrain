@@ -28,6 +28,7 @@ import { P } from "@/lib/access";
 import { apiJson, errorMessage } from "@/lib/api";
 import { MON, ago, dhaka, type MonitoringAlert } from "@/lib/monitoring";
 import { CONDITION_LABEL, MACHINE_DISCLAIMER, hours, num, stateLabel, type MachineDetail, type MachineDevice } from "@/lib/iot";
+import { TelemetryHistory } from "@/components/monitoring/TelemetryHistory";
 
 export default function MachinePage() {
   return (
@@ -179,6 +180,7 @@ function MachineView() {
             </div>
           )}
         </Panel>
+        <TelemetryHistory machineId={d.machine.id} source={d.machine.isSimulated ? "SIMULATED" : "REAL"} />
         {d.canSeeProduction && (
           <Panel className="xl:col-span-2" title="Production counter history" icon={<ListOrdered size={15} />} testId="machine-counts">
             {d.recentCounts.length === 0 ? <p className="p-4 text-caption text-fg-tertiary">No counts yet.</p> : (

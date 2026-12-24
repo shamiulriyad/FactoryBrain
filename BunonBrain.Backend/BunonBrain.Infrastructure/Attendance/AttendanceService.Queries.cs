@@ -81,13 +81,13 @@ public sealed partial class AttendanceService
         var current = historyDtos.FirstOrDefault(a => a.EffectiveFrom <= today && (a.EffectiveTo is null || a.EffectiveTo >= today));
 
         var sessions = await _db.AttendanceSessions.AsNoTracking().Where(s => s.WorkerId == w.Id && s.WorkDate >= f && s.WorkDate <= t)
-            .OrderByDescending(s => s.WorkDate).ThenByDescending(s => s.CheckInAt ?? s.CheckOutAt).Take(200).ToListAsync(ct);
+            .OrderByDescending(s => s.WorkDate).ThenByDescending(s => s.CheckInAt ?? s.CheckOutAt).Take(1000).ToListAsync(ct);
         var open = await _db.AttendanceSessions.AsNoTracking().FirstOrDefaultAsync(s => s.WorkerId == w.Id && s.Status == SessionStatuses.Open, ct);
         var sessionIds = sessions.Select(s => s.Id).Concat(open is null ? Array.Empty<Guid>() : new[] { open.Id }).ToList();
         var breaks = await _db.BreakSessions.AsNoTracking().Where(b => sessionIds.Contains(b.AttendanceSessionId)).OrderByDescending(b => b.StartAt).ToListAsync(ct);
         var overtime = new OvertimeService(_db, _clock);
         var ot = await _db.OvertimeRequests.AsNoTracking().Where(o => o.WorkerId == w.Id && o.WorkDate >= f.AddDays(-7) && o.WorkDate <= t.AddDays(31))
-            .OrderByDescending(o => o.WorkDate).Take(50).ToListAsync(ct);
+            .OrderByDescending(o => o.WorkDate).Take(500).ToListAsync(ct);
         var corrections = await _db.AttendanceCorrections.AsNoTracking().Where(c => c.WorkerId == w.Id).OrderByDescending(c => c.RequestedAt).Take(50).ToListAsync(ct);
 
         return AccessResult<WorkerAttendanceDto>.Ok(new WorkerAttendanceDto(

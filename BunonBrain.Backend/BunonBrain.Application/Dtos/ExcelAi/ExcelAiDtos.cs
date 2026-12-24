@@ -61,7 +61,7 @@ public sealed record ExcelAiSessionCreate(Guid? FactoryId, string? Title);
 public sealed record ExcelAiSessionRename(string? Title);
 
 /// <summary>GET /api/excel-ai/sessions. <c>All</c>: every session of the factory (needs excel_ai.view_all_sessions); otherwise your own.</summary>
-public sealed record ExcelAiSessionQuery(Guid? FactoryId = null, string? Search = null, bool All = false, int Page = 1, int PageSize = 20);
+public sealed record ExcelAiSessionQuery(Guid? FactoryId = null, string? Search = null, bool All = false, int Page = 1, int PageSize = 20, DateOnly? From = null, DateOnly? To = null);
 
 /// <summary>
 /// GET/PUT /api/excel-ai/settings. <c>IsDefault</c>: nothing saved yet (server

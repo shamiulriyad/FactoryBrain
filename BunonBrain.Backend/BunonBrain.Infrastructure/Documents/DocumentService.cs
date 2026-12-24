@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -1039,12 +1040,20 @@ public sealed class DocumentService : IDocumentService
         return AccessResult<DocMonitorDto>.Ok(r);
     }
 
-    public async Task<AccessResult<DocUsageDto>> UsageAsync(AccessContext caller, Guid? factoryId, int days, CancellationToken ct)
+    /// <summary>The chosen days, or the last <paramref name="days"/> days when none are chosen.</summary>
+    private static (DateTimeOffset Since, DateTimeOffset Before) Period(int days, DateOnly? from, DateOnly? to)
+    {
+        if (from is null && to is null) return (DateTimeOffset.UtcNow.AddDays(-Math.Clamp(days, 1, 366)), DateTimeOffset.MaxValue);
+        var w = HistoryWindow.Of(from, to);
+        return (w.From ?? DateTimeOffset.UnixEpoch, w.Before ?? DateTimeOffset.MaxValue);
+    }
+
+    public async Task<AccessResult<DocUsageDto>> UsageAsync(AccessContext caller, Guid? factoryId, int days, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var factory = await FactoryAsync(caller, factoryId, ct);
         if (factory is null) return AccessResult<DocUsageDto>.NotFound("factory_not_found", "No factory in your scope.");
-        var since = DateTimeOffset.UtcNow.AddDays(-Math.Clamp(days, 1, 366));
-        var rows = await _db.AiApiUsage.AsNoTracking().Where(u => u.FactoryId == factory.Id && u.OccurredAt >= since)
+        var (since, before) = Period(days, from, to);
+        var rows = await _db.AiApiUsage.AsNoTracking().Where(u => u.FactoryId == factory.Id && u.OccurredAt >= since && u.OccurredAt < before)
             .GroupBy(u => u.Purpose).Select(g => new { g.Key, Calls = g.Count(), Failures = g.Count(x => x.Outcome != "ok"), In = g.Sum(x => x.InputTokens ?? 0), Out = g.Sum(x => x.OutputTokens ?? 0) })
             .ToListAsync(ct);
         var s = _ai.Status();
@@ -1053,15 +1062,15 @@ public sealed class DocumentService : IDocumentService
     }
 
     /// <summary>Scheduled generation log of a factory (created, already existing, no data yet, failed with the error), newest first.</summary>
-    public async Task<AccessResult<DocScheduleStatus>> ScheduleRunsAsync(AccessContext caller, Guid? factoryId, int days, CancellationToken ct)
+    public async Task<AccessResult<DocScheduleStatus>> ScheduleRunsAsync(AccessContext caller, Guid? factoryId, int days, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var factory = await FactoryAsync(caller, factoryId, ct);
         if (factory is null) return AccessResult<DocScheduleStatus>.NotFound("factory_not_found", "No factory in your scope.");
-        var since = DateTimeOffset.UtcNow.AddDays(-Math.Clamp(days, 1, 366));
+        var (since, before) = Period(days, from, to);
         var rows = await (from r in _db.DocumentScheduleRuns.AsNoTracking()
                           join d in _db.FactoryDocuments.AsNoTracking() on r.DocumentId equals d.Id into dj
                           from d in dj.DefaultIfEmpty()
-                          where r.FactoryId == factory.Id && r.LastAttemptAt >= since
+                          where r.FactoryId == factory.Id && r.LastAttemptAt >= since && r.LastAttemptAt < before
                           orderby r.LastAttemptAt descending
                           select new { r, Reference = d == null ? null : d.Reference }).Take(300).ToListAsync(ct);
         return AccessResult<DocScheduleStatus>.Ok(new DocScheduleStatus(_options.AutomationEnabled, rows.Select(x => new DocScheduleRunDto(x.r.Id, x.r.TypeCode,

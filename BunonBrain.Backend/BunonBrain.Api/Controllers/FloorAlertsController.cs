@@ -19,8 +19,8 @@ public class FloorAlertsController : ControllerBase
 
     [HttpGet]
     [RequirePermission(Permissions.MonitoringView, Permissions.ProductionView)]
-    public async Task<IActionResult> List(CancellationToken ct)
-        => Ok(await _svc.ListAsync(this.Caller(), ct));
+    public async Task<IActionResult> List([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct)
+        => Ok(await _svc.ListAsync(this.Caller(), from, to, ct));
 
     // Step 51: body validation runs in the global FluentValidationFilter
     // (registered in Program.cs); on failure it short-circuits with a 400

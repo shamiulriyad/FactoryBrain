@@ -179,8 +179,8 @@ export const docsApi = {
     `/api/documents${qs(q)}`,
   detail: (id: string) => `/api/documents/${id}`,
   monitor: (factoryId?: string) => `/api/documents/monitor${qs({ factoryId })}`,
-  usage: (factoryId?: string) => `/api/documents/ai-usage${qs({ factoryId })}`,
-  scheduleRuns: (factoryId?: string, days = 30) => `/api/documents/schedule-runs${qs({ factoryId, days })}`,
+  usage: (factoryId?: string, when: { from?: string; to?: string } = {}) => `/api/documents/ai-usage${qs({ factoryId, ...when })}`,
+  scheduleRuns: (factoryId?: string, when: { from?: string; to?: string } = {}) => `/api/documents/schedule-runs${qs({ factoryId, ...when })}`,
 
   create: (body: { factoryId?: string; typeCode: string; mode?: string; periodFrom?: string | null; periodTo?: string | null; lineId?: string | null; title?: string | null;
     data?: Record<string, unknown> | null; parameters?: Record<string, unknown> | null; prefillKey?: string | null }) =>

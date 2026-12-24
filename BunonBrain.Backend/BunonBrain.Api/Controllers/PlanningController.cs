@@ -120,8 +120,8 @@ public class PlanningController : ControllerBase
     [HttpGet("targets")]
     [RequirePermission(Permissions.PlanningView)]
     public async Task<IActionResult> Targets([FromQuery] Guid? factoryId, [FromQuery] string? level, [FromQuery] string? lineId, [FromQuery] Guid? orderId, [FromQuery] DateOnly? date,
-        [FromQuery] bool? includeHistory, [FromQuery] bool? withPerformance, [FromQuery] string? approval, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
-        AccessResults.From(this, await _targets.ListAsync(this.Caller(), new TargetQuery(factoryId, level, lineId, orderId, date, includeHistory ?? false, withPerformance ?? false, approval, page ?? 1, pageSize ?? 50), ct));
+        [FromQuery] bool? includeHistory, [FromQuery] bool? withPerformance, [FromQuery] string? approval, [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
+        AccessResults.From(this, await _targets.ListAsync(this.Caller(), new TargetQuery(factoryId, level, lineId, orderId, date, includeHistory ?? false, withPerformance ?? false, approval, page ?? 1, pageSize ?? 50, from, to), ct));
 
     [HttpGet("targets/effective")]
     [RequirePermission(Permissions.PlanningView)]

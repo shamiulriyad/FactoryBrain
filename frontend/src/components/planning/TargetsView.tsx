@@ -8,6 +8,8 @@
 
 import { useEffect, useState } from "react";
 import { History, Plus, Target as TargetIcon } from "lucide-react";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -35,11 +37,12 @@ export function TargetsView({ scope }: { scope: PlanningScope }) {
   const line = q.get("line");
   const date = q.get("date");
   const showHistory = q.get("history") === "1";
+  const [from, to] = date ? ["", ""] : [q.get("from"), q.get("to")];
   const [form, setForm] = useState<{ revise?: Target } | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [decide, setDecide] = useState<{ t: Target; approve: boolean } | null>(null);
   const [ending, setEnding] = useState<Target | null>(null);
-  const res = useResource<Paged<Target>>(planningApi.targets({ factoryId, level, lineId: line, date, includeHistory: showHistory, withPerformance: Boolean(date), pageSize: 100 }));
+  const res = useResource<Paged<Target>>(planningApi.targets({ factoryId, level, lineId: line, date, from, to, includeHistory: showHistory, withPerformance: Boolean(date), page: q.page, pageSize: 50 }));
   useOnDataChanged(() => void res.reload());
   const d = res.data;
   const canManage = ctx.capabilities.manageTargets;
@@ -55,7 +58,8 @@ export function TargetsView({ scope }: { scope: PlanningScope }) {
           <option value="">All</option>{ctx.lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </FilterSelect>
         <label className="text-caption text-fg-secondary flex flex-col gap-1">In force on (and performance)
-          <Input type="date" className="h-9" value={date} onChange={(e) => q.set({ date: e.target.value || null })} data-testid="targets-date" /></label>
+          <Input type="date" className="h-9" value={date} onChange={(e) => q.set({ date: e.target.value || null, from: null, to: null })} data-testid="targets-date" /></label>
+        <HistoryRange from={from} to={to} onChange={(d) => q.set({ from: d.from || null, to: d.to || null, date: null })} label="In force during" testId="targets-range" ahead openLabel="Current targets" />
         <label className="text-caption text-fg-secondary flex items-center gap-2 h-9"><input type="checkbox" checked={showHistory} onChange={(e) => q.set({ history: e.target.checked ? "1" : null })} /> Show earlier versions</label>
         {canManage && <Button className="ml-auto" variant="primary" iconLeft={<Plus size={14} />} onClick={() => setForm({})} data-testid="target-new">New target</Button>}
       </div>
@@ -79,6 +83,7 @@ export function TargetsView({ scope }: { scope: PlanningScope }) {
                   )}
                 </span>
               ])} />
+            <Pagination page={d.page} pageSize={d.pageSize} total={d.total} onPage={(p) => q.set({ page: String(p) }, false)} />
           </Panel>
         )}
       <p className="mt-2 text-caption text-fg-tertiary">When several targets cover a line and shift, the most specific wins: allocation, then order, then shift-specific, then the general line target. Actual comes from the line&apos;s designated output counters.</p>

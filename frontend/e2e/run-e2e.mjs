@@ -420,6 +420,8 @@ async function main() {
       manager:    { email: "manager@e2e.test",    password: secret(18) },
       mviewer:    { email: "mviewer@e2e.test",    password: secret(18) },
       planner:    { email: "planner@e2e.test",    password: secret(18) },
+      medic:      { email: "medic@e2e.test",      password: secret(18) },
+      worker:     { email: "worker@e2e.test",     password: secret(18) },
     };
     const apiEnv = {
       ...cleanEnv(),
@@ -529,12 +531,26 @@ async function main() {
         body: JSON.stringify({ currentPassword: temporaryPassword, newPassword: users[who].password }),
       });
       if (changed.status !== 204) throw new Error(`password ${who}: HTTP ${changed.status}`);
+      return (await created.json()).id;
     };
     await createPersona("supervisor", ["ProductionSupervisor"]);
     await createPersona("manager", ["FactoryManager"]);
     await createPersona("mviewer", ["ManagementViewer"]);
     await createPersona("planner", ["PlanningOfficer"]);
-    log("personas: admin=Super Admin, operator=Factory Manager+Production Supervisor, viewer=Monitoring Operator, supervisor, manager, mviewer=Management Viewer, planner=IE/Planning Officer");
+    await createPersona("medic", ["MedicalAdmin"]);
+    // A worker account needs a worker profile behind it to have a page of its own.
+    const workerUserId = await createPersona("worker", ["Worker"]);
+    const asAdmin = async (method, url, body) => {
+      const res = await fetch(`${apiUrl}${url}`, { method, headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`${method} ${url}: HTTP ${res.status} ${await res.text()}`);
+      return res.json();
+    };
+    const department = await asAdmin("POST", `/api/factories/${main.id}/departments`, { code: "E2E", name: "E2E department" });
+    const workerId = (await asAdmin("POST", "/api/workers", {
+      factoryId: main.id, fullName: "E2E Worker", phone: "01700000000", joinedOn: "2024-01-01", departmentId: department.id, designation: "Operator",
+    })).id;
+    await asAdmin("PUT", `/api/workers/${workerId}/account`, { userId: workerUserId });
+    log("personas: admin=Super Admin, operator=Factory Manager+Production Supervisor, viewer=Monitoring Operator, supervisor, manager, mviewer=Management Viewer, planner=IE/Planning Officer, medic=Medical Admin, worker=Worker");
     const runAgent = async (agentId) => {
       const res = await fetch(`${apiUrl}/api/agents/${agentId}/run`, {
         method: "POST", headers: { Authorization: `Bearer ${opToken}`, "Content-Type": "application/json" }, body: "{}",
@@ -597,6 +613,8 @@ async function main() {
         E2E_MANAGER_EMAIL: users.manager.email, E2E_MANAGER_PASSWORD: users.manager.password,
         E2E_MVIEWER_EMAIL: users.mviewer.email, E2E_MVIEWER_PASSWORD: users.mviewer.password,
         E2E_PLANNER_EMAIL: users.planner.email, E2E_PLANNER_PASSWORD: users.planner.password,
+        E2E_MEDIC_EMAIL: users.medic.email, E2E_MEDIC_PASSWORD: users.medic.password,
+        E2E_WORKER_EMAIL: users.worker.email, E2E_WORKER_PASSWORD: users.worker.password, E2E_WORKER_ID: workerId,
         E2E_APPROVE_ID: approveId, E2E_REJECT_ID: rejectId, E2E_HIGH_RISK_ID: highId,
         E2E_FAKE_LLM_FINDING: FAKE_LLM_FINDING, E2E_FORCE_LLM_FAILURE: FORCE_LLM_FAILURE, E2E_FORCE_RAG_FAILURE: FORCE_RAG_FAILURE,
         E2E_FAKE_QC_MODEL: FAKE_QC_MODEL,

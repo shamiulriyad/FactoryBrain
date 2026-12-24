@@ -469,4 +469,192 @@ public sealed class DbHistoryTests
         await Get(admin, $"/api/analytics/machines?factoryId={factory}&from=2025-01-01&to=2025-12-31");
         await Get(admin, $"/api/analytics/workforce?factoryId={factory}&from=2025-01-01&to=2025-12-31");
     }
+
+    // ─── The other lists of each role ──────────────────────────────────────
+
+    /// <summary>A signed-in person of a new factory, and their user id.</summary>
+    private async Task<(HttpClient Client, Guid Id)> Person(string role, Guid factory)
+    {
+        var client = await TestAccess.ClientIn(Api, role, factory);
+        return (client, await Rag.WithDb(Api, db => db.Users.Where(u => u.Factories.Any(f => f.FactoryId == factory) && u.Roles.Any(r => r.RoleId == role)).Select(u => u.Id).SingleAsync()));
+    }
+
+    [DockerFact]
+    public async Task Floor_alerts_device_history_and_a_persons_activity_are_found_by_date()
+    {
+        var (factory, line) = await TestAccess.NewFactory(Api, "H");
+        var (elsewhere, _) = await TestAccess.NewFactory(Api, "H");
+        var t = Tag();
+        var device = Guid.NewGuid();
+        var (oldId, newId) = (Guid.NewGuid(), Guid.NewGuid());
+        var (manager, user) = await Person(R.FactoryManager, factory);
+        manager.Dispose();
+        await Seed(async db =>
+        {
+            db.Devices.Add(new Device { Id = device, FactoryId = factory, Code = $"D-{t}", Name = "Sensor", Category = "MachineSensor", LineId = line, CreatedByEmail = "t@tests.local" });
+            await db.SaveChangesAsync();
+            foreach (var (id, at) in new[] { (oldId, Old), (newId, Recent) })
+            {
+                db.FloorAlerts.Add(new FloorAlert { Id = $"alert-{id:N}", FactoryId = factory, BodyEn = "Line stopped", BodyBn = "x", Severity = FloorAlertSeverity.Warn, CreatedAt = at.UtcDateTime });
+                db.DeviceHeartbeats.Add(new DeviceHeartbeat { DeviceId = device, FactoryId = factory, OccurredAt = at, Source = "Device", RecordedByEmail = "t@tests.local", FirmwareVersion = at.Year.ToString() });
+                db.DeviceEvents.Add(new DeviceEvent { DeviceId = device, FactoryId = factory, EventType = "Error", Source = "Device", OccurredAt = at, RecordedByEmail = "t@tests.local", Code = at.Year.ToString() });
+            }
+            db.AuditLog.Add(new AuditLogEntry { OccurredAt = Old.UtcDateTime, ActorUserId = user, ActorEmail = "t@tests.local", ActorRole = "FactoryManager", Action = "test.old", EntityType = "test", EntityId = t, FactoryId = factory });
+            await db.SaveChangesAsync();
+            db.AuditLog.Add(new AuditLogEntry { OccurredAt = Recent.UtcDateTime, ActorUserId = user, ActorEmail = "t@tests.local", ActorRole = "FactoryManager", Action = "test.new", EntityType = "test", EntityId = t, FactoryId = factory });
+        });
+        using var admin = await TestAccess.ClientIn(Api, R.FactoryAdmin, factory);
+        using var outsider = await TestAccess.ClientIn(Api, R.FactoryAdmin, elsewhere);
+
+        async Task<List<string>> Alerts(HttpClient who, string query) => Ids((await Get(who, "/api/floor-alerts" + query)).GetProperty("alerts"));
+        Assert.Equal(new[] { $"alert-{oldId:N}" }, await Alerts(admin, "?" + OldDay));
+        Assert.Equal(new[] { $"alert-{newId:N}" }, await Alerts(admin, "?" + RecentDay));
+        Assert.Equal(new[] { $"alert-{newId:N}", $"alert-{oldId:N}" }, await Alerts(admin, ""));
+        Assert.Empty(await Alerts(outsider, "?" + OldDay));
+
+        // The whole old day in Dhaka, as the page asks for it.
+        const string oldMoments = "from=2025-03-09T18:00:00.000Z&to=2025-03-10T17:59:59.999Z";
+        Assert.Equal(new[] { "2025" }, Ids(await Get(admin, $"/api/devices/{device}/heartbeats?{oldMoments}"), "firmwareVersion"));
+        Assert.Equal(new[] { "2025" }, Ids(await Get(admin, $"/api/devices/{device}/events?{oldMoments}"), "code"));
+        Assert.Equal(2, Ids(await Get(admin, $"/api/devices/{device}/heartbeats")).Count);
+        // A time written with a local offset is accepted too.
+        Assert.Equal(2, Ids(await Get(admin, $"/api/devices/{device}/heartbeats?from=2025-03-10T00:00:00%2B06:00")).Count);
+        Assert.Equal(2, Ids(await Get(admin, $"/api/devices/events?deviceId={device}&from=2025-03-10T00:00:00%2B06:00")).Count);
+        await Get(outsider, $"/api/devices/{device}/heartbeats?{oldMoments}", HttpStatusCode.NotFound);
+
+        var activity = $"/api/users/{user}/activity";
+        Assert.Equal(new[] { "test.old" }, Ids(await Get(admin, $"{activity}?{OldDay}"), "action"));
+        var both = await Get(admin, $"{activity}?to=2026-02-20");
+        Assert.Equal(new[] { "test.new", "test.old" }, Ids(both, "action"));
+        Assert.Equal(new[] { "test.old" }, Ids(await Get(admin, $"{activity}?to=2026-02-20&before={Ids(both)[0]}"), "action"));
+        await Get(outsider, $"{activity}?{OldDay}", HttpStatusCode.NotFound);
+    }
+
+    [DockerFact]
+    public async Task Assignments_targets_proposals_and_overtime_of_an_earlier_period_are_found()
+    {
+        var (factory, line) = await TestAccess.NewFactory(Api, "H");
+        var (elsewhere, _) = await TestAccess.NewFactory(Api, "H");
+        var t = Tag();
+        var (dept, station, worker, style) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var (oldId, newId, confirmed, key) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await Seed(async db =>
+        {
+            db.Departments.Add(new Department { Id = dept, FactoryId = factory, Code = $"D{t[..4]}", Name = $"Dept {t}" });
+            db.ProductionStyles.Add(new ProductionStyle { Id = style, FactoryId = factory, Code = $"ST-{t}", Name = "Tee", ApprovedSmv = 12 });
+            db.Workers.Add(new WorkerProfile { Id = worker, WorkerNumber = await TestWorkers.NextNumberAsync(db), FactoryId = factory, WorkerCode = $"W-{t}", FullName = "Synthetic worker", LineId = line });
+            await db.SaveChangesAsync();
+            db.Workstations.Add(new Workstation { Id = station, FactoryId = factory, DepartmentId = dept, LineId = line, Code = $"T-{t[..3]}", Capacity = 2, Position = 1 });
+            await db.SaveChangesAsync();
+            // Ten days in March 2025; then from 20 February 2026 with no end.
+            db.Assignments.Add(new WorkstationAssignment { Id = oldId, WorkerId = worker, FactoryId = factory, DepartmentId = dept, LineId = line, WorkstationId = station, StartAt = Old.AddDays(-5), EndAt = Old.AddDays(5), Status = "Ended", AssignedByEmail = "t@tests.local" });
+            db.Assignments.Add(new WorkstationAssignment { Id = newId, WorkerId = worker, FactoryId = factory, DepartmentId = dept, LineId = line, WorkstationId = station, StartAt = Recent, AssignedByEmail = "t@tests.local" });
+            db.ProductionTargets.Add(new ProductionTarget { Id = oldId, TargetKey = key, Revision = 1, IsSuperseded = true, Level = "LINE", Period = "DAILY", FactoryId = factory, LineId = line, Quantity = 100, EffectiveFrom = new(2025, 3, 1), EffectiveTo = new(2025, 12, 31), ApprovalStatus = "NOT_REQUIRED", CreatedByEmail = "t@tests.local" });
+            db.ProductionTargets.Add(new ProductionTarget { Id = newId, TargetKey = key, Revision = 2, Level = "LINE", Period = "DAILY", FactoryId = factory, LineId = line, Quantity = 200, EffectiveFrom = new(2026, 1, 1), ApprovalStatus = "NOT_REQUIRED", CreatedByEmail = "t@tests.local" });
+            foreach (var (id, at) in new[] { (oldId, Old), (newId, Recent) })
+                db.BalanceProposals.Add(new LineBalanceProposal { Id = id, Reference = $"BP-{id:N}"[..14], LineId = line, StyleId = style, Workstations = 5, InputHash = "h", ResultJson = "{}", CreatedAt = at.UtcDateTime, CreatedByEmail = "t@tests.local" });
+            foreach (var (id, at, payable) in new[] { (oldId, Old, (int?)null), (newId, Recent, null), (confirmed, Recent.AddDays(1), 60) })
+                db.OvertimeRequests.Add(new OvertimeRequest { Id = id, FactoryId = factory, WorkerId = worker, LineId = line, WorkDate = DateOnly.FromDateTime(at.UtcDateTime), PlannedStart = at, PlannedEnd = at.AddHours(1), RequestedMinutes = 60, Reason = "Order", Status = "Completed", PayableMinutes = payable, RequestedByEmail = "t@tests.local" });
+        });
+        using var admin = await TestAccess.ClientIn(Api, R.FactoryAdmin, factory);
+        using var outsider = await TestAccess.ClientIn(Api, R.FactoryAdmin, elsewhere);
+        var (o, n) = (oldId.ToString(), newId.ToString());
+        foreach (var path in new[] { $"/api/workstations/{station}/assignments", $"/api/workers/{worker}/assignments" })
+        {
+            await PicksByDay(admin, path, o, n);
+            Assert.Equal(new[] { n }, Ids(await Get(admin, $"{path}?from=2026-03-01&to=2026-03-01"))); // still open then
+            Assert.Equal(new[] { n, o }, Ids(await Get(admin, path)));
+            await Get(outsider, $"{path}?{OldDay}", HttpStatusCode.NotFound);
+        }
+        // A target replaced since is still the one that counted in its own period.
+        var targets = $"/api/planning/targets?factoryId={factory}";
+        Assert.Equal(new[] { o }, Ids(await Get(admin, $"{targets}&{OldDay}")));
+        Assert.Equal(new[] { n }, Ids(await Get(admin, $"{targets}&{RecentDay}")));
+        Assert.Equal(new[] { n }, Ids(await Get(admin, targets)));
+        Assert.Empty(Ids(await Get(outsider, $"/api/planning/targets?{OldDay}")));
+
+        await InBothRanges(admin, outsider, "/api/production/balance/proposals", o, n);
+
+        Assert.Equal(new[] { n, o }, Ids(await Get(admin, "/api/overtime?status=Completed&unconfirmed=true")));
+        Assert.Equal(3, Ids(await Get(admin, "/api/overtime?status=Completed")).Count);
+    }
+
+    [DockerFact]
+    public async Task Checkups_awareness_and_one_workers_health_record_are_found_by_date()
+    {
+        var (factory, line) = await TestAccess.NewFactory(Api, "H");
+        var t = Tag();
+        var worker = Guid.NewGuid();
+        var (oldId, newId) = (Guid.NewGuid(), Guid.NewGuid());
+        var (self, user) = await Person(R.Worker, factory);
+        await Seed(async db =>
+        {
+            db.Workers.Add(new WorkerProfile { Id = worker, WorkerNumber = await TestWorkers.NextNumberAsync(db), FactoryId = factory, WorkerCode = $"W-{t}", FullName = "Synthetic worker", LineId = line, UserId = user });
+            await db.SaveChangesAsync();
+            foreach (var (id, at) in new[] { (oldId, Old), (newId, Recent) })
+            {
+                var day = DateOnly.FromDateTime(at.UtcDateTime);
+                var r = $"{id:N}"[..10];
+                db.CheckupCampaigns.Add(new HealthCheckupCampaign { Id = id, FactoryId = factory, Title = $"Check {r}", Kind = "GENERAL", StartDate = day.AddDays(-2), EndDate = day.AddDays(2), CreatedByEmail = "t@tests.local" });
+                db.AwarenessCampaigns.Add(new HealthAwarenessCampaign { Id = id, FactoryId = factory, Title = $"Talk {r}", Category = "HYGIENE", SessionDate = day, CreatedByEmail = "t@tests.local" });
+                db.MedicalVisits.Add(new MedicalVisit { Id = id, Reference = $"MV-{r}", FactoryId = factory, WorkerId = worker, ArrivedAt = at, ChiefComplaint = "Headache", RegisteredByEmail = "t@tests.local", CreatedAt = at, UpdatedAt = at });
+                db.Prescriptions.Add(new Prescription { Id = id, Reference = $"RX-{r}", FactoryId = factory, WorkerId = worker, Status = "FINALIZED", FinalizedAt = at, PrescriberEmail = "doc@tests.local", CreatedByEmail = "doc@tests.local", CreatedAt = at, UpdatedAt = at });
+                db.Set<HealthcareComplaint>().Add(new HealthcareComplaint { Id = id, Reference = $"CP-{r}", FactoryId = factory, WorkerId = worker, Kind = "FEEDBACK", Subject = "s", Description = "d", CreatedAt = at, UpdatedAt = at });
+            }
+        });
+        using var doctor = await TestAccess.ClientIn(Api, R.Doctor, factory);
+        using var medical = await TestAccess.ClientIn(Api, R.MedicalAdmin, factory);
+        var (o, n) = (oldId.ToString(), newId.ToString());
+        await PicksByDay(medical, "/api/medical/checkups/campaigns", o, n);
+        await PicksByDay(medical, "/api/medical/awareness/sessions", o, n);
+
+        var record = $"/api/medical/profiles/{worker}";
+        foreach (var list in new[] { "visits", "prescriptions" })
+        {
+            Assert.Equal(new[] { o }, Ids((await Get(doctor, $"{record}?{OldDay}")).GetProperty(list)));
+            Assert.Equal(new[] { n }, Ids((await Get(doctor, $"{record}?{RecentDay}")).GetProperty(list)));
+            Assert.Equal(new[] { n, o }, Ids((await Get(doctor, record)).GetProperty(list)));
+        }
+        using (var hr = await TestAccess.ClientIn(Api, R.HrOfficer, factory))
+            await Get(hr, $"{record}?{OldDay}", HttpStatusCode.Forbidden);
+
+        using (self)
+            foreach (var list in new[] { "prescriptions", "complaints" })
+            {
+                Assert.Equal(new[] { o }, Ids((await Get(self, $"/api/medical/me?{OldDay}")).GetProperty(list)));
+                Assert.Equal(new[] { n, o }, Ids((await Get(self, "/api/medical/me")).GetProperty(list)));
+            }
+    }
+
+    [DockerFact]
+    public async Task Document_runs_ai_usage_and_excel_analyses_of_an_earlier_period_are_found()
+    {
+        var (factory, _) = await TestAccess.NewFactory(Api, "H");
+        var (elsewhere, _) = await TestAccess.NewFactory(Api, "H");
+        var (oldId, newId) = (Guid.NewGuid(), Guid.NewGuid());
+        var (admin, user) = await Person(R.FactoryAdmin, factory);
+        await Seed(db =>
+        {
+            foreach (var (id, at) in new[] { (oldId, Old), (newId, Recent) })
+            {
+                var day = DateOnly.FromDateTime(at.UtcDateTime);
+                db.DocumentScheduleRuns.Add(new DocumentScheduleRun { Id = id, FactoryId = factory, TypeCode = "DAILY_PRODUCTION_REPORT", PeriodFrom = day, PeriodTo = day, Status = "NO_DATA", FirstAttemptAt = at, LastAttemptAt = at });
+                db.AiApiUsage.Add(new AiApiUsage { FactoryId = factory, OccurredAt = at, Purpose = $"p{at.Year}", Provider = "test", Model = "test", Outcome = "ok", Attempts = 1 });
+                db.ExcelAiSessions.Add(new ExcelAiSession { Id = id, FactoryId = factory, UserId = user, UserEmail = "t@tests.local", Title = $"Analysis {at.Year}", CreatedAt = at, LastActiveAt = at });
+            }
+            return Task.CompletedTask;
+        });
+        using var outsider = await TestAccess.ClientIn(Api, R.FactoryAdmin, elsewhere);
+        using (admin)
+        {
+            var f = $"factoryId={factory}";
+            var runs = $"/api/documents/schedule-runs?{f}";
+            Assert.Equal(new[] { oldId.ToString() }, Ids((await Get(admin, $"{runs}&{OldDay}")).GetProperty("runs")));
+            Assert.Equal(new[] { newId.ToString(), oldId.ToString() }, Ids((await Get(admin, $"{runs}&from=2025-01-01")).GetProperty("runs")));
+            Assert.Equal(1, (await Get(admin, $"/api/documents/ai-usage?{f}&{OldDay}")).GetProperty("calls").GetInt32());
+            Assert.Equal(2, (await Get(admin, $"/api/documents/ai-usage?{f}&to=2026-02-20")).GetProperty("calls").GetInt32());
+            await Get(outsider, $"{runs}&{OldDay}", HttpStatusCode.NotFound);
+            await InBothRanges(admin, null, $"/api/excel-ai/sessions?{f}", oldId.ToString(), newId.ToString());
+        }
+    }
 }

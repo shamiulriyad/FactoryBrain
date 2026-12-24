@@ -8,6 +8,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Gauge, Plus } from "lucide-react";
+import { HistoryRange } from "@/components/history/HistoryRange";
+import { Pagination } from "@/components/access/shared";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
@@ -35,7 +37,7 @@ export function AllocationsView({ scope }: { scope: PlanningScope }) {
   const [form, setForm] = useState<{ order?: string; allocation?: Allocation } | null>(null);
   const [cancel, setCancel] = useState<Allocation | null>(null);
   const [capacity, setCapacity] = useState<Allocation | null>(null);
-  const res = useResource<Paged<Allocation>>(planningApi.allocations({ factoryId, status, lineId: line, orderId, pageSize: 100 }));
+  const res = useResource<Paged<Allocation>>(planningApi.allocations({ factoryId, status, lineId: line, orderId, from: q.get("from"), to: q.get("to"), page: q.page, pageSize: 50 }));
   useOnDataChanged(() => void res.reload());
   const canAllocate = ctx.capabilities.manageAllocations;
   const d = res.data;
@@ -55,6 +57,7 @@ export function AllocationsView({ scope }: { scope: PlanningScope }) {
         <FilterSelect label="Status" value={status} onChange={(v) => q.set({ status: v || null })} testId="alloc-status">
           <option value="">All</option>{Object.entries(ALLOCATION_STATUS_TEXT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </FilterSelect>
+        <HistoryRange from={q.get("from")} to={q.get("to")} onChange={(d) => q.set({ from: d.from || null, to: d.to || null })} label="Dates" testId="alloc-range" ahead />
         {orderId && <Button size="sm" variant="ghost" onClick={() => q.set({ order: null })}>Showing one order · clear</Button>}
         {canAllocate && <Button className="ml-auto" variant="primary" iconLeft={<Plus size={14} />} onClick={() => setForm({ order: orderId ?? undefined })} data-testid="alloc-new">Allocate an order</Button>}
       </div>
@@ -81,6 +84,7 @@ export function AllocationsView({ scope }: { scope: PlanningScope }) {
                   )}
                 </span>
               ])} />
+            <Pagination page={d.page} pageSize={d.pageSize} total={d.total} onPage={(p) => q.set({ page: String(p) }, false)} />
           </Panel>
         )}
       <AllocationFormModal open={form !== null} onClose={() => setForm(null)} scope={scope} allocation={form?.allocation} orderId={form?.order} onSaved={() => void res.reload()} />

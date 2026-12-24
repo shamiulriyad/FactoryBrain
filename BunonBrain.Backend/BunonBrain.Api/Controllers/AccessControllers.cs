@@ -128,9 +128,9 @@ public class UsersController : ControllerBase
     /// <summary>GET /api/users/{id}/activity — audit entries by or about the user.</summary>
     [HttpGet("{id}/activity")]
     [RequirePermission(Permissions.AuditView)]
-    public async Task<IActionResult> Activity([FromRoute] string id, [FromQuery] int? limit, CancellationToken ct)
+    public async Task<IActionResult> Activity([FromRoute] string id, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] long? before, [FromQuery] int? limit, CancellationToken ct)
         => AccessResults.TryId(id, out var userId)
-            ? AccessResults.From(this, await _users.ActivityAsync(this.Caller(), userId, limit ?? 50, ct))
+            ? AccessResults.From(this, await _users.ActivityAsync(this.Caller(), userId, from, to, before, limit ?? 50, ct))
             : NotFoundUser();
 
     private IActionResult NotFoundUser() => AccessResults.Problem(this, 404, "Not found", "user_not_found", "User not found.");

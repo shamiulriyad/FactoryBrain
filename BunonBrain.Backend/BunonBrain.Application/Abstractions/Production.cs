@@ -122,7 +122,7 @@ public interface IProductionAnalysisService
     Task<ProductionResult<LayoutDto>> RecordLayoutAsync(AccessContext caller, LayoutWrite body, string? traceId, CancellationToken ct);
 
     Task<ProductionResult<BalanceAnalysisResponse>> AnalyzeBalanceAsync(AccessContext caller, BalanceRequest body, string? traceId, CancellationToken ct);
-    Task<ProductionResult<Paged<BalanceProposalListItem>>> ListProposalsAsync(AccessContext caller, string? lineId, Guid? styleId, string? status, int page, int pageSize, CancellationToken ct);
+    Task<ProductionResult<Paged<BalanceProposalListItem>>> ListProposalsAsync(AccessContext caller, string? lineId, Guid? styleId, string? status, DateOnly? from, DateOnly? to, int page, int pageSize, CancellationToken ct);
     Task<BalanceProposalDetail?> GetProposalAsync(AccessContext caller, Guid id, CancellationToken ct);
     Task<ProductionResult<ProposalActionResponse>> SubmitProposalAsync(AccessContext caller, Guid id, PlanTransitionRequest body, string? traceId, CancellationToken ct);
     /// <summary>Acts on the proposal's approval: approved → becomes the current layout; rejected → closed.</summary>

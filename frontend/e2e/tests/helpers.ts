@@ -6,9 +6,10 @@ import { expect, request, type APIRequestContext, type Locator, type Page } from
  * (operational writes); viewer = Monitoring Operator; supervisor = Production
  * Supervisor with no lines (reads production, QC, merchandising, approvals,
  * knowledge; writes nothing there); manager = Factory Manager; mviewer =
- * Management Viewer (read-only); planner = IE / Planning Officer.
+ * Management Viewer (read-only); planner = IE / Planning Officer; medic =
+ * Medical Admin; worker = a worker with a linked profile (own records only).
  */
-export type Role = "admin" | "operator" | "viewer" | "supervisor" | "manager" | "mviewer" | "planner";
+export type Role = "admin" | "operator" | "viewer" | "supervisor" | "manager" | "mviewer" | "planner" | "medic" | "worker";
 
 /** The role names the UI shows for each persona (highest role first). */
 export const ROLE_NAME: Record<Role, string> = {
@@ -19,6 +20,8 @@ export const ROLE_NAME: Record<Role, string> = {
   manager: "Factory Manager",
   mviewer: "Management Viewer",
   planner: "IE / Planning Officer",
+  medic: "Medical Admin",
+  worker: "Worker",
 };
 
 function need(name: string): string {
@@ -41,6 +44,7 @@ export const env = {
   fakeLlmFinding: need("E2E_FAKE_LLM_FINDING"),
   forceLlmFailure: need("E2E_FORCE_LLM_FAILURE"),
   forceRagFailure: need("E2E_FORCE_RAG_FAILURE"),
+  workerId: need("E2E_WORKER_ID"),
 };
 
 /**
@@ -65,7 +69,8 @@ export async function login(page: Page, role: Role, next = "/app") {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((u) => u.pathname === next || u.pathname.startsWith(next + "/"));
+  const path = next.split("?")[0];
+  await page.waitForURL((u) => u.pathname === path || u.pathname.startsWith(path + "/"));
   // The top bar shows who is signed in once the session is established.
   await expect(page.getByText(email, { exact: true })).toBeVisible();
 }

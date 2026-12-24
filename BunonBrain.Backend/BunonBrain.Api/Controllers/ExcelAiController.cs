@@ -90,8 +90,8 @@ public class ExcelAiController : ControllerBase
     [HttpGet("sessions")]
     [RequirePermission(Permissions.ExcelAiView)]
     public async Task<IActionResult> Sessions([FromQuery] Guid? factoryId, [FromQuery] string? search, [FromQuery] bool all = false,
-        [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
-        AccessResults.From(this, await _svc.ListSessionsAsync(this.Caller(), new ExcelAiSessionQuery(factoryId, search, all, page, pageSize), ct));
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null, CancellationToken ct = default) =>
+        AccessResults.From(this, await _svc.ListSessionsAsync(this.Caller(), new ExcelAiSessionQuery(factoryId, search, all, page, pageSize, from, to), ct));
 
     [HttpPost("sessions")]
     [RequirePermission(Permissions.ExcelAiView)]

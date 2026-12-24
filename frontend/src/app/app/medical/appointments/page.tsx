@@ -170,7 +170,7 @@ function FollowUpList({ s }: { s: Scope }) {
       <div className="flex flex-wrap items-center gap-3 p-3 border-b border-border-subtle">
         <FilterSelect label="Status" value={status} onChange={(v) => s.q.set({ fstatus: v })}><option value="OPEN">Open</option><option value="ALL">All</option>{FOLLOWUP_STATUSES.map((x) => <option key={x} value={x}>{label(x)}</option>)}</FilterSelect>
         <label className="flex items-center gap-2 text-caption text-fg-secondary"><input type="checkbox" checked={due} onChange={(e) => s.q.set({ due: e.target.checked ? "1" : null })} /> Due within 3 days</label>
-        <HistoryRange from={s.q.get("dueFrom")} to={s.q.get("dueTo")} onChange={(d) => s.q.set({ dueFrom: d.from, dueTo: d.to })} label="Due" />
+        <HistoryRange from={s.q.get("dueFrom")} to={s.q.get("dueTo")} onChange={(d) => s.q.set({ dueFrom: d.from, dueTo: d.to })} label="Due" ahead />
       </div>
       <Loaded res={list}>
         {(p) => (

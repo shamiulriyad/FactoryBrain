@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { CheckCheck, Hourglass, RefreshCw, Timer } from "lucide-react";
+import { Pagination } from "@/components/access/shared";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -41,9 +42,10 @@ function Approvals() {
   const pending = useResource<PagedResult<Overtime>>(`/api/overtime?status=PendingApproval&pageSize=100${base}`, { pollMs: 60_000 });
   const running = useResource<PagedResult<Overtime>>(`/api/overtime?status=InProgress&pageSize=50${base}`, { pollMs: 60_000 });
   const approved = useResource<PagedResult<Overtime>>(`/api/overtime?status=Approved&pageSize=50${base}`);
-  const completed = useResource<PagedResult<Overtime>>(`/api/overtime?status=Completed&pageSize=100${base}`);
+  const [confirmPage, setConfirmPage] = useState(1);
+  const completed = useResource<PagedResult<Overtime>>(`/api/overtime?status=Completed&unconfirmed=true&page=${confirmPage}&pageSize=50${base}`);
   const [acting, setActing] = useState<{ a: OvertimeAction; o: Overtime } | null>(null);
-  const toConfirm = (completed.data?.items ?? []).filter((o) => o.payableMinutes === null || o.payableMinutes === undefined);
+  const toConfirm = completed.data?.items ?? [];
   const pendingMinutes = (pending.data?.items ?? []).reduce((n, o) => n + o.requestedMinutes, 0);
 
   function reload() {
@@ -57,7 +59,7 @@ function Approvals() {
       <AttendanceTabs className="mt-4" />
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {(factories?.length ?? 0) > 1 && (
-          <FilterSelect label="Factory" value={factory} onChange={(v) => q.set({ factory: v || null })}>
+          <FilterSelect label="Factory" value={factory} onChange={(v) => { setConfirmPage(1); q.set({ factory: v || null }); }}>
             <option value="">All factories</option>
             {factories!.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
           </FilterSelect>
@@ -67,7 +69,7 @@ function Approvals() {
         <StatCard label="Awaiting decision" value={pending.data?.total ?? "—"} hint={pending.data ? `${minutes(pendingMinutes)} requested` : undefined} tone={(pending.data?.total ?? 0) > 0 ? "warn" : "neutral"} loading={pending.loading} icon={<Hourglass size={14} />} testId="ot-stat-pending" />
         <StatCard label="Approved, not started" value={approved.data?.total ?? "—"} loading={approved.loading} />
         <StatCard label="In progress" value={running.data?.total ?? "—"} loading={running.loading} icon={<Timer size={14} />} />
-        <StatCard label="Payable to confirm" value={completed.data ? toConfirm.length : "—"} hint="Completed, not yet confirmed by HR" tone={toConfirm.length > 0 ? "warn" : "neutral"} loading={completed.loading} icon={<CheckCheck size={14} />} />
+        <StatCard label="Payable to confirm" value={completed.data ? completed.data.total : "—"} hint="Completed, not yet confirmed by HR" tone={(completed.data?.total ?? 0) > 0 ? "warn" : "neutral"} loading={completed.loading} icon={<CheckCheck size={14} />} />
       </div>
       <Callout className="mt-4" tone="info">{OVERTIME_NOTE}</Callout>
 
@@ -79,6 +81,7 @@ function Approvals() {
           : completed.error && !completed.data ? <ErrorState className="m-4" title="Couldn't load" body={errorMessage(completed.error)} retryLabel="Try again" onRetry={() => void completed.reload()} />
           : toConfirm.length === 0 ? <EmptyState className="m-4" icon={<CheckCheck size={18} />} title="Nothing to confirm" body="Completed overtime with unconfirmed payable minutes appears here." />
           : <OvertimeTable rows={toConfirm} onAction={(a, o) => setActing({ a, o })} testId="ot-to-confirm" />}
+        {completed.data && (completed.data.total > completed.data.pageSize || confirmPage > 1) && <Pagination page={confirmPage} pageSize={completed.data.pageSize} total={completed.data.total} onPage={setConfirmPage} />}
       </Panel>
       <OvertimeActionDialog open={!!acting} action={acting?.a ?? "approve"} overtime={acting?.o ?? null} onClose={() => setActing(null)} onDone={() => { setActing(null); reload(); }} />
     </div>

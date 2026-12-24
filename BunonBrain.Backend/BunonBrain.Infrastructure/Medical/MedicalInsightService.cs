@@ -160,7 +160,7 @@ public sealed class MedicalInsightService : IMedicalInsightService
                 .OrderBy(x => x.DueDate).Take(20), ct));
         }
         if (caller.Has(Permissions.MedicalCheckupsManage))
-            parts.Add(async p => campaigns = (await p.Checkups.CampaignsAsync(caller, f, null, ct)).Value?.Where(c => c.Status is "PLANNED" or "IN_PROGRESS").Take(5).ToList());
+            parts.Add(async p => campaigns = (await p.Checkups.CampaignsAsync(caller, f, null, null, null, ct)).Value?.Where(c => c.Status is "PLANNED" or "IN_PROGRESS").Take(5).ToList());
         if (caller.Has(Permissions.MedicalAuditView))
             parts.Add(async p => activity = await p.Db.MedicalAuditLog.AsNoTracking().Where(a => a.FactoryId == f && !a.Action.EndsWith(".viewed") && a.Action != "document.downloaded")
                 .OrderByDescending(a => a.OccurredAt).Take(15)

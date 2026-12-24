@@ -181,8 +181,8 @@ const q = (factoryId: string | null) => (factoryId ? `factoryId=${encodeURICompo
 
 export const excelAiPaths = {
   status: (factoryId: string | null) => `/api/excel-ai/status?${q(factoryId)}`,
-  sessions: (factoryId: string | null, search = "") =>
-    `/api/excel-ai/sessions?pageSize=50&${q(factoryId)}${search ? `&search=${encodeURIComponent(search)}` : ""}`,
+  sessions: (factoryId: string | null, search = "", when: { from?: string; to?: string; page?: number } = {}) =>
+    `/api/excel-ai/sessions?pageSize=50&${q(factoryId)}${search ? `&search=${encodeURIComponent(search)}` : ""}${when.from ? `&from=${when.from}` : ""}${when.to ? `&to=${when.to}` : ""}${(when.page ?? 1) > 1 ? `&page=${when.page}` : ""}`,
   datasets: (sessionId: string) => `/api/excel-ai/datasets?sessionId=${encodeURIComponent(sessionId)}`,
   dataset: (id: string) => `/api/excel-ai/datasets/${encodeURIComponent(id)}`,
   catalog: (factoryId: string | null) => `/api/excel-ai/catalog?${q(factoryId)}`,

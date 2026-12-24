@@ -62,6 +62,7 @@ public sealed class OvertimeService : IOvertimeService
                 var statuses = q.Status.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(OvertimeStatuses.Parse).Where(s => s is not null).ToList();
                 rows = statuses.Count == 0 ? rows.Where(_ => false) : rows.Where(o => statuses.Contains(o.Status));
             }
+            if (q.Unconfirmed) rows = rows.Where(o => o.PayableMinutes == null);
             if (q.From is { } from) rows = rows.Where(o => o.WorkDate >= from);
             if (q.To is { } to) rows = rows.Where(o => o.WorkDate <= to);
             if (!string.IsNullOrWhiteSpace(q.Search))

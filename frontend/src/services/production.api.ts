@@ -41,7 +41,7 @@ export const productionPaths = {
   styles: (includeInactive = false) => `${BASE}/styles${query({ includeInactive })}`,
   summary: (p: { from?: string; to?: string; lineId?: string; orderId?: string; shift?: string }) => `${BASE}/summary${query(p)}`,
   lineDetail: (id: string, p: { date?: string; shift?: string }) => `${BASE}/lines/${encodeURIComponent(id)}/detail${query(p)}`,
-  orders: (p: { q?: string; status?: string; styleId?: string; page?: number; pageSize?: number; sort?: string; includeRisk?: boolean }) =>
+  orders: (p: { q?: string; status?: string; styleId?: string; page?: number; pageSize?: number; sort?: string; includeRisk?: boolean; dueFrom?: string; dueTo?: string }) =>
     `${BASE}/orders${query({ ...p, includeRisk: p.includeRisk === false ? "false" : undefined })}`,
   order: (id: string) => `${BASE}/orders/${encodeURIComponent(id)}`,
   plans: (p: { status?: string; lineId?: string; orderId?: string; from?: string; to?: string; page?: number; pageSize?: number }) => `${BASE}/plans${query(p)}`,
@@ -51,7 +51,7 @@ export const productionPaths = {
     includeSuperseded?: boolean; page?: number; pageSize?: number; sort?: string;
   }) => `${BASE}/output${query(p)}`,
   observations: (p: { lineId?: string; styleId?: string; limit?: number }) => `${BASE}/observations${query(p)}`,
-  proposals: (p: { lineId?: string; styleId?: string; status?: string; page?: number; pageSize?: number }) => `${BASE}/balance/proposals${query(p)}`,
+  proposals: (p: { lineId?: string; styleId?: string; status?: string; from?: string; to?: string; page?: number; pageSize?: number }) => `${BASE}/balance/proposals${query(p)}`,
   proposal: (id: string) => `${BASE}/balance/proposals/${encodeURIComponent(id)}`
 };
 

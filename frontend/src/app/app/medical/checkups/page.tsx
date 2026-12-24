@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
+import { HistoryRange } from "@/components/history/HistoryRange";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -35,19 +36,20 @@ function Checkups() {
   const s = useMedScope(BASE);
   const manage = useCan(P.MedicalCheckupsManage);
   const [open, setOpen] = useState(false);
-  const list = useResource<MedCampaign[]>(s.ready ? medApi.campaignsPath({ factoryId: s.factoryId, status: s.q.get("status") }) : null);
+  const list = useResource<MedCampaign[]>(s.ready ? medApi.campaignsPath({ factoryId: s.factoryId, status: s.q.get("status"), from: s.q.get("from"), to: s.q.get("to") }) : null);
   return (
     <div className="page" data-testid="medical-checkups">
       <PageHeader eyebrow="Medical centre" title="Health checkups" description="Plan a campaign, add workers by department or line, record measurements and review the results."
         actions={<>{s.picker}{manage && <Button variant="primary" iconLeft={<Plus size={14} />} onClick={() => setOpen(true)} data-testid="campaign-new">New campaign</Button>}</>} />
       {s.noFactory ? <NoFactory /> : (
         <Panel flush>
-          <div className="p-3 border-b border-border-subtle">
+          <div className="p-3 border-b border-border-subtle flex flex-wrap items-center gap-3">
             <FilterSelect label="Status" value={s.q.get("status")} onChange={(v) => s.q.set({ status: v })}><Options values={["PLANNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]} empty="All" /></FilterSelect>
+            <HistoryRange from={s.q.get("from")} to={s.q.get("to")} onChange={(d) => s.q.set(d)} label="Dates" testId="campaigns-range" ahead />
           </div>
           <Loaded res={list}>
             {(rows) => (
-              <DataTable testId="campaign-table" columns={["Campaign", "Kind", "Dates", "Status", "Scheduled", "Measured", "Reviewed", "Absent", "Needs follow-up"]} empty="No campaign yet."
+              <DataTable testId="campaign-table" columns={["Campaign", "Kind", "Dates", "Status", "Scheduled", "Measured", "Reviewed", "Absent", "Needs follow-up"]} empty={s.q.get("from") || s.q.get("to") || s.q.get("status") ? "No campaign matches." : "No campaign yet."}
                 rows={rows.map((c) => [<Link key="t" className="hover:underline font-medium" href={`${BASE}/${c.id}`}>{c.title}</Link>, label(c.kind), `${fmtDay(c.startDate)} – ${fmtDay(c.endDate)}`,
                   <StatusBadge key="s" code={c.status} />, c.scheduled, c.measured, c.reviewed, c.absent, c.needsFollowUp])} />
             )}

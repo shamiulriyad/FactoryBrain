@@ -7,6 +7,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { errorMessage } from "@/lib/api";
+import { HistoryRange, type Range } from "@/components/history/HistoryRange";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -37,6 +39,10 @@ export default function WorkerHealthPage() {
 function WorkerHealth() {
   const { id } = useParams<{ id: string }>();
   const res = useResource<MedProfileDetail>(medApi.profilePath(id));
+  // The newest records come with the profile; a chosen period is read on its own.
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
+  const chosen = Boolean(range.from || range.to);
+  const past = useResource<MedProfileDetail>(chosen ? medApi.profilePath(id, range) : null);
   const canManage = useCan(P.MedicalRecordsManage);
   const { busy, run } = useAction();
   const [edit, setEdit] = useState(false);
@@ -46,7 +52,9 @@ function WorkerHealth() {
   return (
     <div className="page" data-testid="medical-worker">
       <Loaded res={res} rows={8}>
-        {(d) => (
+        {(d) => {
+          const h = chosen && past.data ? past.data : d;
+          return (
           <>
             <PageHeader eyebrow={<Link href={`${MED}/workers`} className="hover:underline">Worker health records</Link>} title={d.worker.fullName}
               description={<span className="font-mono">{d.worker.workerCode}{d.worker.department ? ` · ${d.worker.department}` : ""}{d.worker.designation ? ` · ${d.worker.designation}` : ""}</span>}
@@ -67,26 +75,29 @@ function WorkerHealth() {
               </Panel>
             </div>
             <div className="mt-4">
+              <div className="surface p-3 mb-3"><HistoryRange from={range.from} to={range.to} onChange={setRange} label="Records of" testId="worker-health-range" openLabel="Newest records" />
+                {chosen && past.error ? <p className="mt-2 text-caption text-risk-high">{errorMessage(past.error)}</p> : chosen && !past.data ? <p className="mt-2 text-caption text-fg-tertiary">Loading…</p> : null}
+              </div>
               <Tabs<Tab> label="History" value={tab} onChange={setTab} items={[
-                { id: "visits", label: "Visits", count: d.visits.length }, { id: "prescriptions", label: "Prescriptions", count: d.prescriptions.length },
-                { id: "appointments", label: "Appointments", count: d.appointments.length }, { id: "followups", label: "Follow-ups", count: d.followUps.length },
-                { id: "referrals", label: "Referrals", count: d.referrals.length }, { id: "checkups", label: "Checkups", count: d.checkups.length },
-                { id: "documents", label: "Documents", count: d.documents.length }, { id: "consents", label: "Consents", count: d.consents.length }
+                { id: "visits", label: "Visits", count: h.visits.length }, { id: "prescriptions", label: "Prescriptions", count: h.prescriptions.length },
+                { id: "appointments", label: "Appointments", count: h.appointments.length }, { id: "followups", label: "Follow-ups", count: h.followUps.length },
+                { id: "referrals", label: "Referrals", count: h.referrals.length }, { id: "checkups", label: "Checkups", count: h.checkups.length },
+                { id: "documents", label: "Documents", count: h.documents.length }, { id: "consents", label: "Consents", count: d.consents.length }
               ]} />
               <Panel flush className="mt-2">
-                {tab === "visits" && <DataTable columns={["Reference", "Arrived", "Type", "Complaint", "Status", "Outcome"]} empty="No visit." rows={d.visits.map((v) => [
+                {tab === "visits" && <DataTable columns={["Reference", "Arrived", "Type", "Complaint", "Status", "Outcome"]} empty="No visit." rows={h.visits.map((v) => [
                   <Link key="r" className="font-mono hover:underline" href={`${MED}/visits/${v.id}`}>{v.reference}</Link>, fmtTime(v.arrivedAt), label(v.visitType), v.chiefComplaint, <StatusBadge key="s" code={v.status} />, label(v.outcome)])} />}
-                {tab === "prescriptions" && <DataTable columns={["Reference", "Status", "Items", "Prescriber", "Finalised"]} empty="No prescription." rows={d.prescriptions.map((p) => [
+                {tab === "prescriptions" && <DataTable columns={["Reference", "Status", "Items", "Prescriber", "Finalised"]} empty="No prescription." rows={h.prescriptions.map((p) => [
                   <Link key="r" className="font-mono hover:underline" href={`${MED}/prescriptions/${p.id}`}>{p.reference}</Link>, <StatusBadge key="s" code={p.status} />, p.items, p.prescriberEmail, fmtTime(p.finalizedAt)])} />}
-                {tab === "appointments" && <DataTable columns={["When", "Kind", "Reason", "Status"]} empty="No appointment." rows={d.appointments.map((a) => [
+                {tab === "appointments" && <DataTable columns={["When", "Kind", "Reason", "Status"]} empty="No appointment." rows={h.appointments.map((a) => [
                   a.scheduledAt ? fmtTime(a.scheduledAt) : `Preferred ${fmtDay(a.preferredDate)}`, label(a.kind), a.reason, <StatusBadge key="s" code={a.status} />])} />}
-                {tab === "followups" && <DataTable columns={["Due", "Reason", "From", "Status"]} empty="No follow-up." rows={d.followUps.map((f) => [
+                {tab === "followups" && <DataTable columns={["Due", "Reason", "From", "Status"]} empty="No follow-up." rows={h.followUps.map((f) => [
                   fmtDay(f.dueDate), f.reason, f.sourceReference ?? label(f.sourceType), <StatusBadge key="s" code={f.status} />])} />}
-                {tab === "referrals" && <DataTable columns={["Reference", "Hospital", "Urgency", "Status", "Created"]} empty="No referral." rows={d.referrals.map((r) => [
+                {tab === "referrals" && <DataTable columns={["Reference", "Hospital", "Urgency", "Status", "Created"]} empty="No referral." rows={h.referrals.map((r) => [
                   <Link key="r" className="font-mono hover:underline" href={`${MED}/referrals/${r.id}`}>{r.reference}</Link>, r.hospitalName, <StatusBadge key="u" code={r.urgency} />, <StatusBadge key="s" code={r.status} />, fmtTime(r.createdAt)])} />}
-                {tab === "checkups" && <DataTable columns={["Campaign", "Date", "BP", "BMI", "Result", "Status"]} empty="No checkup." rows={d.checkups.map((c) => [
+                {tab === "checkups" && <DataTable columns={["Campaign", "Date", "BP", "BMI", "Result", "Status"]} empty="No checkup." rows={h.checkups.map((c) => [
                   <Link key="c" className="hover:underline" href={`${MED}/checkups/${c.campaignId}`}>{c.campaignTitle}</Link>, fmtDay(c.scheduledOn), c.systolicBp ? `${c.systolicBp}/${c.diastolicBp}` : null, c.bmi, <StatusBadge key="r" code={c.result} />, <StatusBadge key="s" code={c.status} />])} />}
-                {tab === "documents" && <DataTable columns={["Document", "Type", "Status", "Created"]} empty="No document." rows={d.documents.map((x) => [
+                {tab === "documents" && <DataTable columns={["Document", "Type", "Status", "Created"]} empty="No document." rows={h.documents.map((x) => [
                   <Link key="d" className="hover:underline" href={`${MED}/documents/${x.id}`}>{x.title}</Link>, x.kindName, <StatusBadge key="s" code={x.status} />, fmtTime(x.createdAt)])} />}
                 {tab === "consents" && <DataTable columns={["Kind", "Given", "Note", "Recorded", "Withdrawn", ""]} empty="No consent recorded." rows={d.consents.map((c) => [
                   label(c.kind), c.granted ? <Badge tone="success">Yes</Badge> : <Badge tone="danger">Refused</Badge>, c.note, `${fmtTime(c.recordedAt)} · ${c.recordedByEmail}`,
@@ -99,7 +110,8 @@ function WorkerHealth() {
             <ConsentDialog open={consent} busy={busy !== null} onClose={() => setConsent(false)}
               onSave={async (b) => { if (await run("c", () => medApi.recordConsent(d.worker.id, b), "Consent recorded")) { setConsent(false); void res.reload(); } }} />
           </>
-        )}
+          );
+        }}
       </Loaded>
     </div>
   );

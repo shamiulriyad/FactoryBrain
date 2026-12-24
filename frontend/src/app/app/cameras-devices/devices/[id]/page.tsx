@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Activity, Cpu, FlaskConical, HeartPulse, Pencil, PlugZap, RefreshCw, Trash2 } from "lucide-react";
+import { HistoryRange, type Range } from "@/components/history/HistoryRange";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -29,6 +30,7 @@ import { apiJson, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { P, type PagedResult } from "@/lib/access";
+import { dhakaInputToIso, qs } from "@/lib/monitoring";
 import { DEVICE_CATEGORY_LABEL, DEVICE_STATUSES, EVENT_TYPE_LABEL, SIMULATED_DEVICE_NOTE, seconds, type Device, type DeviceEvent, type DeviceHeartbeat } from "@/lib/cameras";
 
 export default function DeviceDetailPage() {
@@ -148,14 +150,19 @@ function Detail() {
   );
 }
 
+/** Whole factory days as the moments the device lists take. */
+const moments = (r: Range) => ({ from: dhakaInputToIso(r.from && `${r.from}T00:00:00`), to: dhakaInputToIso(r.to && `${r.to}T23:59:59.999`) });
+
 function EventsPanel({ deviceId, refreshKey }: { deviceId: string; refreshKey: number }) {
   const [type, setType] = useState("");
   const [page, setPage] = useState(1);
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
   useEffect(() => setPage(1), [type]);
-  const events = useResource<PagedResult<DeviceEvent>>(`/api/devices/${deviceId}/events?page=${page}&pageSize=15${type ? `&type=${type}` : ""}&k=${refreshKey}`);
+  const events = useResource<PagedResult<DeviceEvent>>(`/api/devices/${deviceId}/events${qs({ page, pageSize: 15, type, ...moments(range), k: refreshKey })}`);
   return (
     <Panel flush title="Connection & event history" icon={<Activity size={14} />}
       right={<FilterSelect label="Type" value={type} onChange={setType}><option value="">All</option>{Object.entries(EVENT_TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</FilterSelect>}>
+      <div className="p-3 border-b border-border-subtle"><HistoryRange from={range.from} to={range.to} onChange={(r) => { setRange(r); setPage(1); }} testId="device-history-range" /></div>
       {events.loading ? <div className="p-4"><SkeletonRows rows={4} /></div>
         : events.error ? <ErrorState className="m-4" title="Couldn't load events" body={errorMessage(events.error)} retryLabel="Try again" onRetry={() => void events.reload()} />
         : (events.data?.items.length ?? 0) === 0 ? <EmptyState className="m-4" icon={<Activity size={18} />} title="No events" body="Connections, missed heartbeats, errors and status changes appear here." />
@@ -166,13 +173,15 @@ function EventsPanel({ deviceId, refreshKey }: { deviceId: string; refreshKey: n
 
 function HeartbeatsPanel({ deviceId, refreshKey }: { deviceId: string; refreshKey: number }) {
   const [page, setPage] = useState(1);
-  const beats = useResource<PagedResult<DeviceHeartbeat>>(`/api/devices/${deviceId}/heartbeats?page=${page}&pageSize=15&k=${refreshKey}`);
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
+  const beats = useResource<PagedResult<DeviceHeartbeat>>(`/api/devices/${deviceId}/heartbeats${qs({ page, pageSize: 15, ...moments(range), k: refreshKey })}`);
   const { th, td } = tableCls;
   return (
     <Panel flush title="Heartbeats" icon={<HeartPulse size={14} />} subtitle={beats.data ? `${beats.data.total} recorded` : undefined}>
+      <div className="p-3 border-b border-border-subtle"><HistoryRange from={range.from} to={range.to} onChange={(r) => { setRange(r); setPage(1); }} testId="heartbeats-range" /></div>
       {beats.loading ? <div className="p-4"><SkeletonRows rows={4} /></div>
         : beats.error ? <ErrorState className="m-4" title="Couldn't load heartbeats" body={errorMessage(beats.error)} retryLabel="Try again" onRetry={() => void beats.reload()} />
-        : (beats.data?.items.length ?? 0) === 0 ? <EmptyState className="m-4" icon={<HeartPulse size={18} />} title="No heartbeats yet" body="This device has never sent a heartbeat." />
+        : (beats.data?.items.length ?? 0) === 0 ? <EmptyState className="m-4" icon={<HeartPulse size={18} />} title={range.from || range.to ? "No heartbeats in this period" : "No heartbeats yet"} body={range.from || range.to ? "Choose other dates to see more." : "This device has never sent a heartbeat."} />
         : (
           <>
             <div className="overflow-x-auto">

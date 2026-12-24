@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Assignments;
@@ -134,7 +135,7 @@ public sealed class AssignmentService : IAssignmentService
     private async Task<bool> IsOwnAsync(AccessContext caller, Guid workerId, CancellationToken ct) =>
         caller.Has(Permissions.SelfView) && await _db.Workers.AnyAsync(w => w.Id == workerId && w.UserId == caller.UserId, ct);
 
-    public async Task<AccessResult<IReadOnlyList<AssignmentDto>>> WorkerHistoryAsync(AccessContext caller, string workerIdOrCode, CancellationToken ct)
+    public async Task<AccessResult<IReadOnlyList<AssignmentDto>>> WorkerHistoryAsync(AccessContext caller, string workerIdOrCode, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var workers = _db.Workers.AsNoTracking();
         if (workerIdOrCode.Equals("me", StringComparison.OrdinalIgnoreCase)) workers = workers.Where(w => w.UserId == caller.UserId);
@@ -150,16 +151,25 @@ public sealed class AssignmentService : IAssignmentService
         var own = w.UserId == caller.UserId && caller.Has(Permissions.SelfView);
         if (!own && !(caller.Has(Permissions.WorkersView) && Reaches(caller, w))) return WorkerNotFound<IReadOnlyList<AssignmentDto>>();
         // A worker's whole history: someone who can see the worker sees where they have been.
-        var rows = await _db.Assignments.AsNoTracking().Where(a => a.WorkerId == w.Id)
+        var rows = await During(_db.Assignments.AsNoTracking().Where(a => a.WorkerId == w.Id), from, to)
             .OrderByDescending(a => a.StartAt).ThenByDescending(a => a.CreatedAt).Take(500).ToListAsync(ct);
         return AccessResult<IReadOnlyList<AssignmentDto>>.Ok(await ToDtosAsync(rows, ct));
     }
 
-    public async Task<AccessResult<IReadOnlyList<AssignmentDto>>> WorkstationHistoryAsync(AccessContext caller, Guid workstationId, int limit, CancellationToken ct)
+    /// <summary>Assignments that were running on any of the chosen days, including those that started earlier or are still open.</summary>
+    private static IQueryable<WorkstationAssignment> During(IQueryable<WorkstationAssignment> rows, DateOnly? from, DateOnly? to)
+    {
+        var days = HistoryWindow.Of(from, to);
+        if (days.From is { } since) rows = rows.Where(a => a.EndAt == null || a.EndAt >= since);
+        if (days.Before is { } before) rows = rows.Where(a => a.StartAt < before);
+        return rows;
+    }
+
+    public async Task<AccessResult<IReadOnlyList<AssignmentDto>>> WorkstationHistoryAsync(AccessContext caller, Guid workstationId, DateOnly? from, DateOnly? to, int limit, CancellationToken ct)
     {
         if (!await WorkstationService.InScope(_db, caller).AnyAsync(w => w.Id == workstationId, ct))
             return AccessResult<IReadOnlyList<AssignmentDto>>.NotFound("workstation_not_found", "Workstation not found.");
-        var rows = await _db.Assignments.AsNoTracking().Where(a => a.WorkstationId == workstationId)
+        var rows = await During(_db.Assignments.AsNoTracking().Where(a => a.WorkstationId == workstationId), from, to)
             .OrderByDescending(a => a.StartAt).ThenByDescending(a => a.CreatedAt).Take(Math.Clamp(limit, 1, 500)).ToListAsync(ct);
         return AccessResult<IReadOnlyList<AssignmentDto>>.Ok(await ToDtosAsync(rows, ct));
     }

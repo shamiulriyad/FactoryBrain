@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Sparkles } from "lucide-react";
+import { HistoryRange, type Range } from "@/components/history/HistoryRange";
 import { RequirePermission } from "@/components/auth/RequireRole";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -49,7 +50,8 @@ function Awareness() {
 
 function Sessions({ factoryId }: { factoryId: string }) {
   const router = useRouter();
-  const list = useResource<MedAwarenessSession[]>(medApi.sessionsPath({ factoryId }));
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
+  const list = useResource<MedAwarenessSession[]>(medApi.sessionsPath({ factoryId, ...range }));
   const content = useResource<MedAwarenessContent[]>(medApi.contentPath({ factoryId }));
   const [open, setOpen] = useState(false);
   const org = useResource<MedOrg>(open ? medApi.orgPath(factoryId) : null);
@@ -57,9 +59,10 @@ function Sessions({ factoryId }: { factoryId: string }) {
   const [f, setF] = useState({ title: "", category: "HYGIENE", contentId: "", sessionDate: todayDhaka(), location: "", facilitator: "", targetDepartmentId: "", notes: "" });
   return (
     <Panel flush title="Sessions" right={<Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setOpen(true)} data-testid="session-new">New session</Button>}>
+      <div className="p-3 border-b border-border-subtle"><HistoryRange from={range.from} to={range.to} onChange={setRange} label="Session date" testId="sessions-range" ahead /></div>
       <Loaded res={list}>
         {(rows) => (
-          <DataTable testId="session-table" columns={["Date", "Session", "Topic", "Department", "Status", "Attended", "Rating"]} empty="No session yet."
+          <DataTable testId="session-table" columns={["Date", "Session", "Topic", "Department", "Status", "Attended", "Rating"]} empty={range.from || range.to ? "No session in this period." : "No session yet."}
             rows={rows.map((x) => [fmtDay(x.sessionDate), <Link key="t" className="hover:underline font-medium" href={`${BASE}/sessions/${x.id}`}>{x.title}</Link>, label(x.category), x.targetDepartment ?? "All",
               <StatusBadge key="s" code={x.status} />, `${x.attended}/${x.participants}`, x.averageRating != null ? `${x.averageRating.toFixed(1)} / 5` : null])} />
         )}

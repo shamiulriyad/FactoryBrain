@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Bell, CheckCheck, ExternalLink, RefreshCw } from "lucide-react";
+import { HistoryRange, type Range } from "@/components/history/HistoryRange";
+import { qs } from "@/lib/monitoring";
 import { useT } from "@/lib/useT";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -32,7 +34,9 @@ export default function FloorAlertsPage() {
   const { t, locale } = useT();
   const toast = useToast();
   const operator = useCan(P.MonitoringAlertsReview, P.ProductionAlertsReview);
-  const alerts = useResource<FloorAlertList>("/api/floor-alerts", { pollMs: 10_000 });
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
+  const chosen = Boolean(range.from || range.to);
+  const alerts = useResource<FloorAlertList>(`/api/floor-alerts${qs(range)}`, { pollMs: 10_000 });
   useOnDataChanged(() => void alerts.reload());
 
   const [view, setView] = useState<View>("unread");
@@ -43,8 +47,9 @@ export default function FloorAlertsPage() {
   const [visible, setVisible] = useState(PAGE_SIZE);
 
   useEffect(() => {
-    if (alerts.data) setUnreadFrom(alerts.data);
-  }, [alerts.data]);
+    // The sidebar badge counts every unread alert, not only those of a chosen period.
+    if (alerts.data && !chosen) setUnreadFrom(alerts.data);
+  }, [alerts.data, chosen]);
 
   const all = useMemo(() => alerts.data?.alerts ?? [], [alerts.data]);
   const unreadCount = all.filter((a) => !a.read).length;
@@ -143,6 +148,7 @@ export default function FloorAlertsPage() {
             <option value="info">Info</option>
           </FilterSelect>
         </div>
+        <div className="px-4 pb-3"><HistoryRange from={range.from} to={range.to} onChange={(r) => { setRange(r); setVisible(PAGE_SIZE); if (r.from || r.to) setView("all"); }} label="Raised" testId="floor-alerts-range" /></div>
         <div className="border-t border-border-subtle">
           {alerts.error && !alerts.data ? (
             <div className="p-4">
@@ -155,8 +161,8 @@ export default function FloorAlertsPage() {
           ) : rows.length === 0 ? (
             <EmptyState
               icon={<Bell size={22} />}
-              title={view === "unread" ? "No unread alerts." : t("floor.alerts.emptyTitle")}
-              body={view === "unread" ? "Everything has been acknowledged." : t("floor.alerts.emptyBody")}
+              title={chosen ? "No alerts in this period." : view === "unread" ? "No unread alerts." : t("floor.alerts.emptyTitle")}
+              body={chosen ? "Choose other dates to see more." : view === "unread" ? "Everything has been acknowledged." : t("floor.alerts.emptyBody")}
             />
           ) : (
             <ul className="divide-y divide-border-subtle" data-testid="floor-alerts">

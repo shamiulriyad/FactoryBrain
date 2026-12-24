@@ -16,7 +16,8 @@ import { formatDateTime } from "@/lib/format";
 import { useT } from "@/lib/useT";
 import { P } from "@/lib/access";
 import { NOT_PRESENCE_NOTE, duration, type Assignment } from "@/lib/assignments";
-import { AssignDialog, AssignmentHistoryTable, EndAssignmentDialog, TransferDialog } from "./shared";
+import { AssignmentPeriod } from "./AssignmentPeriod";
+import { AssignDialog, EndAssignmentDialog, TransferDialog } from "./shared";
 
 export function WorkerAssignmentsPanel({ worker, onChanged, className }: {
   worker: { id: string; workerCode: string; fullName: string; factoryId: string; status: string; lineId?: string | null };
@@ -69,7 +70,7 @@ export function WorkerAssignmentsPanel({ worker, onChanged, className }: {
               </span>
             )}
           </div>
-          <AssignmentHistoryTable rows={history.data ?? []} testId="worker-assignment-history" />
+          <AssignmentPeriod path={`/api/workers/${worker.id}/assignments`} all={history.data ?? []} testId="worker-assignment-history" rangeId="worker-assignments-range" />
         </>
       )}
       <AssignDialog open={assigning} factoryId={worker.factoryId} worker={worker} onClose={() => setAssigning(false)} onDone={() => { setAssigning(false); done(); }} />

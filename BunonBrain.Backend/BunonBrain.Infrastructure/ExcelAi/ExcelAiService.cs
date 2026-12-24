@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using System.Text.Json;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
@@ -99,6 +100,9 @@ public sealed class ExcelAiService : IExcelAiService
         var size = Math.Clamp(query.PageSize, 1, MaxPageSize);
         var q = _db.ExcelAiSessions.AsNoTracking().Where(s => s.FactoryId == f.Factory.Id && s.Status == "ACTIVE");
         if (!query.All) q = q.Where(s => s.UserId == caller.UserId);
+        var days = HistoryWindow.Of(query.From, query.To);
+        if (days.From is { } since) q = q.Where(s => s.LastActiveAt >= since);
+        if (days.Before is { } before) q = q.Where(s => s.LastActiveAt < before);
         if (Clean(query.Search) is { } search)
         {
             var pattern = $"%{search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";

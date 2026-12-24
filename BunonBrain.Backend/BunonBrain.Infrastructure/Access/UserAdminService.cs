@@ -1,3 +1,4 @@
+using BunonBrain.Application.History;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Access;
 using BunonBrain.Application.Dtos.Access;
@@ -110,12 +111,17 @@ public sealed class UserAdminService : IUserAdminService
         return detail is null ? NotFound<UserDetail>() : AccessResult<UserDetail>.Ok(detail);
     }
 
-    public async Task<AccessResult<IReadOnlyList<AuditEntryDto>>> ActivityAsync(AccessContext caller, Guid userId, int limit, CancellationToken ct)
+    public async Task<AccessResult<IReadOnlyList<AuditEntryDto>>> ActivityAsync(AccessContext caller, Guid userId, DateOnly? from, DateOnly? to, long? before, int limit, CancellationToken ct)
     {
         if (!await VisibleUsers(caller).AnyAsync(u => u.Id == userId, ct)) return NotFound<IReadOnlyList<AuditEntryDto>>();
         var id = userId.ToString();
-        var rows = await _db.AuditLog.AsNoTracking()
-            .Where(e => (e.EntityType == AccessAudit.EntityUser && e.EntityId == id) || e.ActorUserId == userId)
+        var entries = _db.AuditLog.AsNoTracking()
+            .Where(e => (e.EntityType == AccessAudit.EntityUser && e.EntityId == id) || e.ActorUserId == userId);
+        var days = HistoryWindow.Of(from, to);
+        if (days.FromUtc is { } since) entries = entries.Where(e => e.OccurredAt >= since);
+        if (days.BeforeUtc is { } until) entries = entries.Where(e => e.OccurredAt < until);
+        if (before is { } b) entries = entries.Where(e => e.Id < b);
+        var rows = await entries
             .OrderByDescending(e => e.Id).Take(Math.Clamp(limit, 1, 200))
             .Select(e => new AuditEntryDto(e.Id, e.OccurredAt, e.ActorUserId, e.ActorEmail, e.ActorRole, e.Action,
                 e.EntityType, e.EntityId, e.FromState, e.ToState, e.Reason, e.TraceId, e.FactoryId))

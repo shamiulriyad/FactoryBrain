@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, ClipboardList, Plus, RefreshCw, Search } from "lucide-react";
+import { HistoryRange } from "@/components/history/HistoryRange";
 import { Panel } from "@/components/ui/Panel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -67,7 +68,7 @@ function ListState<T>({ res, empty, children }: { res: Resource<Paged<T>>; empty
 
 export function OrdersPanel({ operator, styles }: { operator: boolean; styles: ProductionStyle[] }) {
   const [q, setQ] = useState("");
-  const [f, setF] = useState({ q: "", status: "open", page: 1 });
+  const [f, setF] = useState({ q: "", status: "open", dueFrom: "", dueTo: "", page: 1 });
   useEffect(() => {
     const t = setTimeout(() => setF((x) => (x.q === q ? x : { ...x, q, page: 1 })), 300);
     return () => clearTimeout(t);
@@ -88,13 +89,14 @@ export function OrdersPanel({ operator, styles }: { operator: boolean; styles: P
           <option value="open">Open (planned + in progress)</option>
           {ORDER_STATUSES.map((s) => <option key={s} value={s}>{ORDER_STATUS_LABEL[s]}</option>)}
         </FilterSelect>
+        <HistoryRange from={f.dueFrom} to={f.dueTo} onChange={(d) => setF((x) => ({ ...x, dueFrom: d.from, dueTo: d.to, page: 1 }))} label="Due" testId="prod-orders-range" ahead />
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" onClick={() => void res.reload()} disabled={res.refreshing} aria-label="Refresh"><RefreshCw size={13} className={cn(res.refreshing && "animate-spin")} /></Button>
           {operator && <Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setCreating(true)} data-testid="order-new">New order</Button>}
         </div>
       </div>
       <ListState res={res} empty={
-        <div className="surface"><EmptyState icon={<ClipboardList size={20} />} title={f.q || f.status ? "No orders match" : "No production orders yet"}
+        <div className="surface"><EmptyState icon={<ClipboardList size={20} />} title={f.q || f.status || f.dueFrom || f.dueTo ? "No orders match" : "No production orders yet"}
           body={operator ? "Create an order for a style, then plan it on a line." : "Orders created by planners appear here."} /></div>
       }>
         {(data) => (
@@ -130,7 +132,7 @@ export function OrdersPanel({ operator, styles }: { operator: boolean; styles: P
 // ── Plans ───────────────────────────────────────────────────────────────────
 
 export function PlansPanel({ operator, lines, shifts }: { operator: boolean; lines: ProductionLine[]; shifts: ProductionShift[] }) {
-  const [f, setF] = useState({ status: "", lineId: "", page: 1 });
+  const [f, setF] = useState({ status: "", lineId: "", from: "", to: "", page: 1 });
   const router = useRouter();
   const res = useResource<Paged<PlanListItem>>(productionPaths.plans({ ...f, pageSize: PAGE_SIZE }));
   useOnDataChanged(() => void res.reload());
@@ -146,6 +148,7 @@ export function PlansPanel({ operator, lines, shifts }: { operator: boolean; lin
           <option value="">All lines</option>
           {lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </FilterSelect>
+        <HistoryRange from={f.from} to={f.to} onChange={(d) => setF((x) => ({ ...x, ...d, page: 1 }))} label="Dates" testId="prod-plans-range" ahead />
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" onClick={() => void res.reload()} disabled={res.refreshing} aria-label="Refresh"><RefreshCw size={13} className={cn(res.refreshing && "animate-spin")} /></Button>
           {operator && <Button size="sm" variant="primary" iconLeft={<Plus size={13} />} onClick={() => setCreating(true)} data-testid="plan-new">New plan</Button>}
@@ -212,12 +215,7 @@ export function HistoryPanel({ operator, lines, shifts, offset, fixed }: {
   return (
     <div className="space-y-3" data-testid="production-history">
       <div className="surface p-3 flex flex-wrap items-center gap-3" role="search">
-        {!fixed?.from && (
-          <>
-            <label className="flex items-center gap-2 text-caption text-fg-tertiary">From <input type="date" className="control !h-8 !w-auto !text-caption" value={f.from} onChange={(e) => set({ from: e.target.value })} data-testid="history-from" /></label>
-            <label className="flex items-center gap-2 text-caption text-fg-tertiary">To <input type="date" className="control !h-8 !w-auto !text-caption" value={f.to} onChange={(e) => set({ to: e.target.value })} /></label>
-          </>
-        )}
+        {!fixed?.from && <HistoryRange from={f.from} to={f.to} onChange={(d) => set(d)} testId="prod-output-range" />}
         {!fixed?.lineId && (
           <FilterSelect label="Line" value={f.lineId} onChange={(v) => set({ lineId: v })} testId="history-line">
             <option value="">All</option>

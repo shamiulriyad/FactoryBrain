@@ -40,6 +40,7 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Callout } from "@/components/ui/Callout";
 import { AUTH_SCOPE, AuthCard, AuthPage, EMAIL_SHAPE } from "@/components/auth/AuthCard";
 import { BrandLogo } from "@/components/v2/BrandMark";
+import { DemoStory } from "@/components/demo/DemoStory";
 import { DemoTeamPicker } from "@/components/demo/DemoTeamPicker";
 
 /** Only same-app paths are accepted as a destination (no open redirect). */
@@ -248,7 +249,8 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
             <Callout tone="warning" role="alert">{error}</Callout>
           </div>
         )}
-        <div className="mt-6">
+        {!teamId && <DemoStory />}
+        <div className={teamId ? "mt-6" : "mt-10"}>
           <DemoTeamPicker roles={session.roles} teamId={teamId} onTeamChange={openTeam} busyRoleId={busy} onChoose={choose} />
         </div>
       </main>
@@ -334,7 +336,8 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
             <Callout tone="warning" role="alert">{error}</Callout>
           </div>
         )}
-        <div className="mt-6">
+        {!teamId && <DemoStory />}
+        <div className={teamId ? "mt-6" : "mt-10"}>
           <DemoTeamPicker
             roles={roles}
             teamId={teamId}

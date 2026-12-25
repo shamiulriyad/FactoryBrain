@@ -627,7 +627,7 @@ export const UI = {
   rolesTitle: { en: "Find your job in the story", bn: "গল্পে নিজের কাজ খুঁজুন" },
   rolesLead: { en: "Pick a role to go to the moment it first appears.", bn: "যেকোনো রোলে চাপুন, গল্পে সে প্রথম যেখানে আসে সেখানে চলে যাবেন।" },
   tryTitle: { en: "Now walk through it yourself", bn: "এবার নিজে ঘুরে দেখুন" },
-  tryBody: { en: "The demo factory opens without a password. Choose any of these roles and you'll see the screens that person sees.", bn: "ডেমো কারখানা খুলতে পাসওয়ার্ড লাগে না। যেকোনো রোল বেছে নিন, সেই মানুষটা যা দেখেন আপনিও তা-ই দেখবেন।" },
+  tryBody: { en: "The demo factory opens without a password. Choose a role and you'll see the screens that person sees.", bn: "ডেমো কারখানা খুলতে পাসওয়ার্ড লাগে না। একটা রোল বেছে নিন, সেই মানুষটা যা দেখেন আপনিও তা-ই দেখবেন।" },
   tryButton: { en: "Open the demo factory", bn: "ডেমো কারখানা খুলুন" },
   note: {
     en: "The factory, the people and the numbers in this story are made up. Each step is something BunonBrain does, and machine alerts and automatic pictures need a sensor or a camera connected.",

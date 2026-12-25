@@ -300,7 +300,7 @@ flowchart LR
 
 **How it is built.** Tables become Markdown. A vision model describes each chart or scan, so the numbers inside pictures can be searched. Each company has its own store plus a shared library.
 
-**Connects to.** AI agents, which consult the same documents. Details in [MULTIMODAL_RAG.md](MULTIMODAL_RAG.md).
+**Connects to.** AI agents, which consult the same documents. Details in [rag/README.md](rag/README.md).
 
 <br clear="all" />
 
@@ -542,7 +542,7 @@ Tables, charts, diagrams, pictures and scanned pages are read by default. The vi
 with `PYRAG_VISION_PROVIDER` / `PYRAG_VISION_MODEL` (`google` or `openai`; unset, the answering model
 is used). `PYRAG_MULTIMODAL=false` gives the old text-only pipeline exactly.
 
-Details: [rag/README.md](rag/README.md) · [MULTIMODAL_RAG.md](MULTIMODAL_RAG.md)
+Details: [rag/README.md](rag/README.md)
 
 </details>
 
@@ -712,9 +712,7 @@ FactoryBrain/
 ├── computer-vision/                Python CV service (YOLO + ByteTrack)
 ├── deploy/                         local MQTT broker and example ESP32 firmware
 ├── .github/readme/                 the README images
-├── render.yaml                     Render services
-├── MULTIMODAL_RAG.md               how PDF tables, charts and scans reach Ask
-└── MEDICAL.md                      the medical centre in detail
+└── render.yaml                     Render services
 ```
 
 ---

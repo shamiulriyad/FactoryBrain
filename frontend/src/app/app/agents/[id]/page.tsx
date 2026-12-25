@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { ArrowLeft, Bell, Building2, Database, FileSearch, MessageSquareText, RefreshCw, ShieldCheck } from "lucide-react";
 import { useT } from "@/lib/useT";
+import { Bold } from "@/components/ui/Bold";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -234,7 +235,7 @@ export default function AgentDetailPage() {
                         ) : (
                           <p className="text-fg-tertiary">No reading was flagged at that time (routine check).</p>
                         )}
-                        <p className="whitespace-pre-wrap text-fg-secondary">{h.finding}</p>
+                        <p className="whitespace-pre-wrap text-fg-secondary"><Bold text={h.finding} /></p>
                         {h.sources.length > 0 && (
                           <p className="text-fg-tertiary">Cited: {h.sources.join(" · ")}</p>
                         )}

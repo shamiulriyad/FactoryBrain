@@ -4,6 +4,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { useT } from "@/lib/useT";
+import { Bold } from "@/components/ui/Bold";
 import { StageBadge, RiskPill } from "@/components/ui/StatusPill";
 import { EvidenceBlock } from "@/components/evidence/EvidenceBlock";
 import type { InsightPublic } from "@/services/types";
@@ -34,7 +35,7 @@ export function InsightCard({ insight, focused }: { insight: InsightPublic; focu
         </div>
 
         <p className="mt-2 text-caption text-fg-secondary line-clamp-2">
-          {insight.finding}
+          <Bold text={insight.finding} />
         </p>
 
         <div className="mt-3 flex items-center justify-between">

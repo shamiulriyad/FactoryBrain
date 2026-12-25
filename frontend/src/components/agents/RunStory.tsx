@@ -14,6 +14,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Bell, Check, Database, FileSearch, FileText, Lightbulb, Loader2, MessageSquareText, ShieldCheck, Sparkles, XCircle
 } from "lucide-react";
+import { Bold } from "@/components/ui/Bold";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Badge, RISK_TONE } from "@/components/ui/Badge";
@@ -334,13 +335,6 @@ function ReadStep({ story, company, reduce }: { story: RunStoryState; company: s
       )}
     </>
   );
-}
-
-/** The answer model writes **bold**: show it as bold instead of stars. */
-function Bold({ text }: { text: string }) {
-  const parts = text.split("**");
-  if (parts.length < 3) return <>{text}</>;
-  return <>{parts.map((p, i) => (i % 2 === 1 && i < parts.length - 1 ? <strong key={i} className="font-semibold text-fg-primary">{p}</strong> : <span key={i}>{i % 2 === 1 ? `**${p}` : p}</span>))}</>;
 }
 
 function countBySlice(readings: AgentReading[]) {

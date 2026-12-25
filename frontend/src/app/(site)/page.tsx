@@ -62,11 +62,11 @@ const ERP_VS_BRAIN: { topic: string; erp: string; brain: string }[] = [
 ];
 
 const LAYERS: { id: string; layer: LayerId; name: string; body: string; img: string; alt: string; off: string; h: string }[] = [
-  { id: "L01", layer: "senses", name: "Senses", body: "Cameras, machine sensors, card readers, hourly output and documents.", img: "/v2/layer-needle.webp", alt: "A sewing machine needle at work", off: "lg:mt-12", h: "h-56 lg:h-64" },
-  { id: "L02", layer: "memory", name: "Memory", body: "Each company's manuals, SOPs and buyer rules, and every stock movement.", img: "/v2/layer-feed.webp", alt: "Fabric held under the presser foot", off: "lg:mt-0", h: "h-44 lg:h-52" },
-  { id: "L03", layer: "thinking", name: "Thinking", body: "Eight AI agents, a verified Excel analyst, analysis and planning.", img: "/v2/layer-scissors.webp", alt: "Thread looping beside the needle", off: "lg:mt-24", h: "h-48 lg:h-56" },
-  { id: "L04", layer: "actions", name: "Actions", body: "Approvals, alerts to the right person, and the medical centre.", img: "/v2/layer-thread.webp", alt: "An operator drawing the thread through the needle", off: "lg:mt-6", h: "h-52 lg:h-60" },
-  { id: "L05", layer: "guard", name: "Guard", body: `${PLATFORM.roles} roles, factory and line scope, and an audit log nobody can edit.`, img: "/v2/layer-plate.webp", alt: "A sewing machine's needle plate", off: "lg:mt-16", h: "h-40 lg:h-48" },
+  { id: "L01", layer: "senses", name: "Senses", body: "Cameras, machine sensors, card readers, hourly output and documents.", img: "/v2/layer-senses.webp", alt: "A camera under a factory ceiling", off: "lg:mt-12", h: "h-56 lg:h-64" },
+  { id: "L02", layer: "memory", name: "Memory", body: "Each company's manuals, SOPs and buyer rules, and every stock movement.", img: "/v2/layer-memory.webp", alt: "Binders full of paper records, stacked", off: "lg:mt-0", h: "h-44 lg:h-52" },
+  { id: "L03", layer: "thinking", name: "Thinking", body: "Eight AI agents, a verified Excel analyst, analysis and planning.", img: "/v2/layer-thinking.webp", alt: "Chips on a circuit board, close up", off: "lg:mt-24", h: "h-48 lg:h-56" },
+  { id: "L04", layer: "actions", name: "Actions", body: "Approvals, alerts to the right person, and the medical centre.", img: "/v2/layer-actions.webp", alt: "An operator at work on a garment floor", off: "lg:mt-6", h: "h-52 lg:h-60" },
+  { id: "L05", layer: "guard", name: "Guard", body: `${PLATFORM.roles} roles, factory and line scope, and an audit log nobody can edit.`, img: "/v2/layer-guard.webp", alt: "A closed padlock on a door", off: "lg:mt-16", h: "h-40 lg:h-48" },
 ];
 
 const QUESTIONS = [

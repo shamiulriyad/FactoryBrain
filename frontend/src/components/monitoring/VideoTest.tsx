@@ -53,6 +53,7 @@ const SAMPLES = [
   { id: "folding-table", title: "Folding table", look: "One worker folds at the front, others are further back.", seconds: 27 },
   { id: "busy-line", title: "Busy sewing line", look: "People close together, partly hidden by machines.", seconds: 16 }
 ] as const;
+const sampleUrl = (id: string) => `/samples/${id}.mp4`;
 
 type Phase = "idle" | "loading" | "running" | "done";
 type Sending = { sent: number; waiting: number; error: string | null };
@@ -91,6 +92,12 @@ export function VideoTest() {
   /** Increases with every start / stop: an older loop sees it changed and ends. */
   const run = useRef(0);
 
+  // ?sample=… (the judge demo's link) has that sample ready to start.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("sample");
+    const sample = SAMPLES.find((v) => v.id === id);
+    if (sample) setFile({ name: sample.title, url: sampleUrl(sample.id) });
+  }, []);
   useEffect(() => () => { run.current++; worker.current?.terminate(); worker.current = null; }, []);
   useEffect(() => () => { if (file?.url.startsWith("blob:")) URL.revokeObjectURL(file.url); }, [file]);
 
@@ -272,7 +279,7 @@ export function VideoTest() {
       <Panel title="Want to test this model? Try one of these videos" subtitle="Choose a video, then press Start detection. Each person gets a box that shows what they are doing." icon={<Film size={15} />} testId="video-test-samples">
         <ul className="grid gap-3 sm:grid-cols-3">
           {SAMPLES.map((v) => {
-            const url = `/samples/${v.id}.mp4`, chosen = file?.url === url;
+            const url = sampleUrl(v.id), chosen = file?.url === url;
             return (
               <li key={v.id}>
                 <button type="button" disabled={busy} aria-pressed={chosen} onClick={() => { if (!chosen) open({ name: v.title, url }); }} data-testid={`video-test-sample-${v.id}`}

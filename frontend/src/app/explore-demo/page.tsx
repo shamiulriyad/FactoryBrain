@@ -18,7 +18,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, BookOpen, LogIn, LogOut, RefreshCw } from "lucide-react";
+import { BookOpen, LogIn, LogOut, RefreshCw } from "lucide-react";
 import {
   demoLogin,
   demoSwitchRole,
@@ -40,6 +40,7 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Callout } from "@/components/ui/Callout";
 import { AUTH_SCOPE, AuthCard, AuthPage, EMAIL_SHAPE } from "@/components/auth/AuthCard";
 import { BrandLogo } from "@/components/v2/BrandMark";
+import { DemoHighlights } from "@/components/demo/DemoHighlights";
 import { DemoStory } from "@/components/demo/DemoStory";
 import { DemoTeamPicker } from "@/components/demo/DemoTeamPicker";
 
@@ -270,9 +271,6 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
   );
 }
 
-/** The role that sees the machine and decides on the repair. */
-const LIVE_ROLE = "FactoryManager";
-
 /** Judge demo: the company's roles by team; choosing one opens its dashboard as the company's own account. */
 function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
   const router = useRouter();
@@ -328,40 +326,33 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14" data-testid="judge-demo">
+      <main className="mx-auto max-w-6xl px-5 py-8" data-testid="judge-demo">
         <p className="v2-mono flex items-center gap-2 text-[0.62rem] text-accent">
           <span aria-hidden className="size-1.5 bg-[#CFDC5A]" />
           Explore Judge Demo
         </p>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
-          <h1 className="text-[2rem] font-light leading-[1.08] tracking-[-0.03em] text-fg-primary sm:text-[2.6rem]">
-            {teamId ? `Choose a role at ${info.factoryName}` : `${info.factoryName}: choose a team, then a role`}
-          </h1>
-          {!teamId && info.roles.some((r) => r.roleId === LIVE_ROLE) && (
-            <Button variant="primary" disabled={busy !== null} iconLeft={<Activity size={15} />} data-testid="demo-live-open"
-              onClick={() => void open(LIVE_ROLE, "/app/fault-to-repair", "live")}>
-              {busy === "live" ? "Opening…" : "Live machine fault"}
-            </Button>
-          )}
-        </div>
-        <Intro story={!teamId}>
-          <p className="text-[1rem] leading-relaxed text-fg-secondary">
-            {`This is ${info.factoryName}'s live workspace, not a copy. Each role opens as one of the company's own staff accounts, with no password, and every feature is on, AI included. Come back here any time to switch role.`}
-          </p>
-          <p className="mt-1 text-caption text-fg-tertiary">
-            {`Changes you make are real and visible to the company. You stay signed in for ${info.sessionHours} hours while you use it.`}
-          </p>
-          <p className="mt-3 text-caption text-fg-secondary">
-            Some pages fill during the working day, so today can look empty.{" "}
-            <Link href="/explore-demo/guide" className="text-accent underline underline-offset-4">See how the demo&apos;s data works</Link>
-          </p>
-        </Intro>
+        <h1 className="mt-3 text-[2rem] font-light leading-[1.08] tracking-[-0.03em] text-fg-primary sm:text-[2.6rem]">
+          {teamId ? `Choose a role at ${info.factoryName}` : `${info.factoryName}: see it working, or choose a role`}
+        </h1>
+        {!teamId && <DemoHighlights roleIds={info.roles.map((r) => r.roleId)} busy={busy} onOpen={(h) => void open(h.roleId, h.path, h.id)} />}
         {error && (
           <div className="mt-4">
             <Callout tone="warning" role="alert">{error}</Callout>
           </div>
         )}
-        <div className={teamId ? "mt-6" : "mt-8"}>
+        <Intro story={!teamId}>
+          <p className="text-[0.95rem] leading-normal text-fg-secondary">
+            {`This is ${info.factoryName}'s live workspace, not a copy. No password is needed and AI is on. Come back here any time to switch role.`}
+          </p>
+          <p className="mt-1.5 text-caption text-fg-tertiary">
+            {`Changes you make are real and visible to the company. You stay signed in for ${info.sessionHours} hours while you use it.`}
+          </p>
+          <p className="mt-1.5 text-caption text-fg-secondary">
+            Some pages fill during the working day, so today can look empty.{" "}
+            <Link href="/explore-demo/guide" className="text-accent underline underline-offset-4">See how the demo&apos;s data works</Link>
+          </p>
+        </Intro>
+        <div className="mt-6">
           <DemoTeamPicker
             roles={roles}
             teamId={teamId}

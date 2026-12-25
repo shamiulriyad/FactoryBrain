@@ -1074,6 +1074,22 @@
   html.v2-seen .v2-intro { display: none; }
   /* How-it-works progress bar: full and still when motion is reduced. */
   .v2-progress { width: 100%; }
+
+  /* /one-day: the cut-open factory. A room is lit (the story is there), near
+     (it takes part) or dim. */
+  .story-room { color: rgb(var(--site-fg) / 0.3); transition: color 0.6s ease; }
+  .story-room[data-state="near"] { color: rgb(var(--site-fg) / 0.7); }
+  .story-room[data-state="lit"] { color: rgb(var(--site-fg)); }
+  .story-light { fill: transparent; stroke: transparent; transition: fill 0.6s ease, stroke 0.6s ease; }
+  .story-room[data-state="near"] .story-light { fill: rgb(var(--v2-lime) / 0.07); }
+  .story-room[data-state="lit"] .story-light { fill: rgb(var(--v2-lime) / 0.2); stroke: rgb(var(--site-accent)); }
+  .story-room[data-state="lit"] .story-main { color: rgb(var(--site-accent)); }
+  .story-label { fill: rgb(var(--site-fg) / 0.7); }
+  .story-label[data-state="lit"] { fill: rgb(var(--site-fg)); }
+  .story-move { transition: transform 1.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease; }
+  /* Bangla: no Latin letter-spacing or capitals, which break its conjuncts. */
+  .story-bn, .story-bn .v2-mono { letter-spacing: 0; text-transform: none; }
+  .story-bn .v2-mono { font-family: inherit; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1110,6 +1126,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .v2-intro { display: none; }
+  .story-room, .story-light, .story-move { transition: none; }
 }
 
 

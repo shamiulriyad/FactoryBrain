@@ -368,7 +368,11 @@ export default async function HomePage() {
                 </>
               }
               note="A reading on the floor travels through analysis, an alert and a decision, and leaves a record behind. That is what connected means."
-            />
+            >
+              <BracketLink href="/one-day" dark={false} className="mt-2">
+                Read one whole day as a story
+              </BracketLink>
+            </Head>
           </div>
           <div className="mt-12">
             <Journeys ids={["line", "defect", "machine", "ask"]} />

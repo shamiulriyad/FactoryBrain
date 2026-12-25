@@ -29,6 +29,7 @@ export const NAV: NavMenu[] = [
         title: "Understand it",
         links: [
           { label: "The Factory Brain", href: "/platform", description: "Five layers, eighteen connected parts, one core." },
+          { label: "One day in the factory", href: "/one-day", description: "One order, one day and all 23 roles, told as a story." },
           { label: "How it works", href: "/how-it-works", description: "From the first login to the whole factory." },
           { label: "Impact", href: "/impact", description: "What changes in each department, and how we measure it." },
           { label: "Why BunonBrain", href: "/why-bunonbrain", description: "Why it is not another ERP." },
@@ -138,6 +139,7 @@ export const FOOTER: NavGroup[] = [
     title: "Platform",
     links: [
       { label: "The Factory Brain", href: "/platform" },
+      { label: "One day in the factory", href: "/one-day" },
       { label: "How it works", href: "/how-it-works" },
       { label: "Impact", href: "/impact" },
       { label: "Why BunonBrain", href: "/why-bunonbrain" },

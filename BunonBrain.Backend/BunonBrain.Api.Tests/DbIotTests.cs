@@ -424,6 +424,16 @@ public sealed class DbIotTests
         Assert.Contains(await Alerts(r, r.Machine2), a => S(a, "alertType") == "MACHINE_OFFLINE" && S(a, "sourceType") == "SIMULATED");
         var deviceEvents = await Rag.WithDb(Api, db => db.DeviceEvents.Where(e => e.FactoryId == r.Factory && e.Code == "IOT_PAYLOAD_INVALID").CountAsync());
         Assert.Equal(1, deviceEvents);
+        // A continuous run sends on its own until it is stopped.
+        var started = await Post("/api/iot/simulator/runs", r.Admin.Token, new { factoryId = r.Factory, machineId = r.Machine2, durationMinutes = 5, intervalSeconds = 2, profile = "BUSY" });
+        Is(HttpStatusCode.OK, started);
+        async Task<JsonElement> Run() => (await Get("/api/iot/simulator/runs", r.Admin.Token)).Body.EnumerateArray().Single(x => S(x, "id") == S(started.Body, "id"));
+        for (var i = 0; i < 60 && N(await Run(), "messagesSent") < 4; i++) await Task.Delay(250);
+        var going = await Run();
+        Assert.Equal(("RUNNING", 0), (S(going, "status"), N(going, "messagesRejected")));
+        Assert.True(N(going, "messagesSent") >= 4);
+        Is(HttpStatusCode.OK, await Post($"/api/iot/simulator/runs/{S(started.Body, "id")}/stop", r.Admin.Token, new { }));
+        Assert.Equal("STOPPED", S(await Run(), "status"));
         // Real machine, real devices: the simulator has nothing to drive there.
         Is(HttpStatusCode.BadRequest, await Post("/api/iot/simulator/send", r.Admin.Token, new { scenario = "RUNNING", factoryId = r.Factory, machineId = r.Machine }),
             "no_simulated_machines");

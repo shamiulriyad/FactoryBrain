@@ -812,6 +812,12 @@ builder.Services.AddScoped<ISensorService,     SensorService>();
 builder.Services.AddScoped<IAgentRunService,   AgentRunService>();
 builder.Services.AddScoped<IBriefService,      BriefService>();
 builder.Services.AddScoped<IApprovalService,   ApprovalService>();
+builder.Services.AddScoped<BunonBrain.Infrastructure.Agents.MachineWorkOrders>();
+// The maintenance agent started by machine sensor alerts (paid model calls: off unless AGENT_AUTO_RUN_ENABLED=true).
+var machineAgent = BunonBrain.Application.Agents.MachineAgentOptions.FromEnvironment(Environment.GetEnvironmentVariable);
+builder.Services.AddSingleton(machineAgent);
+if (machineAgent.Enabled && !builder.Environment.IsEnvironment("Testing"))
+    builder.Services.AddHostedService<BunonBrain.Infrastructure.Agents.MachineAgentWorker>();
 builder.Services.AddScoped<IOperationsViewService, BunonBrain.Infrastructure.Operations.OperationsViewService>();
 builder.Services.AddScoped<BunonBrain.Infrastructure.Brain.IBrainMapService, BunonBrain.Infrastructure.Brain.BrainMapService>();
 

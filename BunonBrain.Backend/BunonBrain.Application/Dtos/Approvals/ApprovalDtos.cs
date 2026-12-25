@@ -41,7 +41,12 @@ public record ApprovalDto(
     string? DecisionReason,
     ApprovalInsightDto? Insight,
     /// <summary>When the item is an Excel AI allocation proposal: what approving it creates, why, and from which answer (null otherwise).</summary>
-    BunonBrain.Application.Dtos.ExcelAi.ExcelAiProposalDto? ExcelAi = null);
+    BunonBrain.Application.Dtos.ExcelAi.ExcelAiProposalDto? ExcelAi = null,
+    /// <summary>The draft maintenance record that approving a machine finding created (null for other items and before the decision).</summary>
+    ApprovalWorkOrderDto? WorkOrder = null);
+
+/// <param name="Error">Why no record was created although the item was approved.</param>
+public record ApprovalWorkOrderDto(Guid? DocumentId, string? Reference, string? Error);
 
 /// <param name="PendingCount">Everything waiting in the caller's scope, whatever the filters.</param>
 /// <param name="Total">Items matching the filters, over all pages.</param>

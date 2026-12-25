@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: "*",
         allow: "/",
         // The signed-in application, onboarding, auth flows and the API are not for search engines.
-        disallow: ["/app", "/api/", "/onboarding", "/dev", "/login", "/register", "/forgot-password", "/reset-password"],
+        disallow: ["/app", "/api/", "/onboarding", "/dev", "/login", "/register", "/forgot-password", "/reset-password", "/sensor"],
       },
     ],
     sitemap: `${SITE.url}/sitemap.xml`,

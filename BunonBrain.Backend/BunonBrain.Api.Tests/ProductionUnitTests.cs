@@ -143,6 +143,41 @@ public sealed class EfficiencyCalculatorTests
     }
 }
 
+public sealed class OeeCalculatorTests
+{
+    private static double NoBreaks(DateTime a, DateTime b) => 0;
+    private static readonly DateTime T0 = Prod.Utc(2026, 10, 26, 2);
+
+    [Fact]
+    public void Oee_is_availability_times_performance_times_quality()
+    {
+        // 20 operators × 60 min = 1200; 15 min stopped = 300; 90 good × 8 SMV = 720; 90 of 100 pieces passed.
+        var r = OeeCalculator.Calculate(new[] { new OeeInput(new EfficiencyInput(90, 8, 20, T0, T0.AddHours(1), 15), 7, 3) }, NoBreaks);
+        Assert.Equal(new OeeResult(75, 80, 90, 54), r);
+    }
+
+    [Fact]
+    public void Nothing_to_calculate_from_is_no_figure_never_zero()
+    {
+        var none = new OeeResult(null, null, null, null);
+        Assert.Equal(none, OeeCalculator.Calculate(Array.Empty<OeeInput>(), NoBreaks));
+        Assert.Equal(none, OeeCalculator.Calculate(new[] { new OeeInput(new EfficiencyInput(90, null, 20, T0, T0.AddHours(1), 15), 7, 3) }, NoBreaks));
+        // Time was there but no piece came: there is no quality to multiply, so no OEE is claimed.
+        Assert.Null(OeeCalculator.Calculate(new[] { new OeeInput(new EfficiencyInput(0, 8, 20, T0, T0.AddHours(1), 60), 0, 0) }, NoBreaks).OeePct);
+    }
+
+    [Fact]
+    public void Without_recorded_downtime_availability_and_performance_stay_open_and_unusable_records_dont_touch_quality()
+    {
+        var r = OeeCalculator.Calculate(new[]
+        {
+            new OeeInput(new EfficiencyInput(90, 8, 20, T0, T0.AddHours(1), null), 7, 3),
+            new OeeInput(new EfficiencyInput(10, 8, null, T0, T0.AddHours(1), null), 0, 90),
+        }, NoBreaks);
+        Assert.Equal(new OeeResult(null, null, 90, 54), r);
+    }
+}
+
 public sealed class WipCalculatorTests
 {
     [Fact]

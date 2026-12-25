@@ -103,6 +103,36 @@ public static class EfficiencyCalculator
     }
 }
 
+/// <summary>A sewing-output record with the pieces that didn't pass.</summary>
+public sealed record OeeInput(EfficiencyInput Record, int Rework, int Reject);
+
+/// <summary>Percentages; null = not calculable. OEE can be there without availability and performance (nobody recorded downtime).</summary>
+public sealed record OeeResult(double? AvailabilityPct, double? PerformancePct, double? QualityPct, double? OeePct);
+
+/// <summary>
+/// Overall equipment effectiveness of a sewing line, every part from the same
+/// output records: availability = (available − downtime) ÷ available
+/// operator-minutes; performance = earned standard minutes ÷ (available −
+/// downtime); quality = good ÷ (good + rework + rejected). Availability ×
+/// performance is the line efficiency, so OEE = line efficiency × quality.
+/// </summary>
+public static class OeeCalculator
+{
+    public static OeeResult Calculate(IEnumerable<OeeInput> records, Func<DateTime, DateTime, double> breakMinutes)
+    {
+        var used = records.Where(x => EfficiencyCalculator.Calculate(new[] { x.Record }, breakMinutes).RecordsUsed == 1).ToList();
+        var e = EfficiencyCalculator.Calculate(used.Select(x => x.Record), breakMinutes);
+        double good = used.Sum(x => (double)x.Record.Quantity), pieces = good + used.Sum(x => (double)x.Rework + x.Reject);
+        if (e.AvailableMinutes <= 0) return new OeeResult(null, null, null, null);
+        var downtimeKept = used.Any(x => x.Record.DowntimeMinutes is not null);
+        return new OeeResult(
+            downtimeKept ? ProductionMetrics.Round1((e.AvailableMinutes - e.DowntimeOperatorMinutes) / e.AvailableMinutes * 100) : null,
+            downtimeKept ? e.EfficiencyExcludingDowntimePct : null,
+            pieces > 0 ? ProductionMetrics.Round1(good / pieces * 100) : null,
+            pieces > 0 ? ProductionMetrics.Round1(e.EarnedMinutes / e.AvailableMinutes * (good / pieces) * 100) : null);
+    }
+}
+
 public sealed record StageCount(ProductionStage Stage, int Good, int Reject, int Rework, int Records);
 
 public sealed record WipBuffer(

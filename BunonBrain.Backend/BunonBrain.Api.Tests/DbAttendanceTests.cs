@@ -358,6 +358,34 @@ public sealed class DbAttendanceTests
     }
 
     [DockerFact]
+    public async Task A_missed_earlier_day_can_be_recorded_later_but_never_over_another_session()
+    {
+        var s = await NewSite();
+        var w = await Worker(s, shift: s.Morning, name: "Backfill");
+        Is(HttpStatusCode.OK, await Punch(s.Hr, "check-in", w, At(D, 8)));
+        Is(HttpStatusCode.OK, await Punch(s.Hr, "check-out", w, At(D, 17)));
+
+        // Inside the recorded day, or earlier on the same day: refused as before.
+        Is(HttpStatusCode.Conflict, await Punch(s.Hr, "check-in", w, At(D, 9)), "overlaps_previous_session");
+        Is(HttpStatusCode.Conflict, await Punch(s.Hr, "check-in", w, At(D, 7)), "overlaps_previous_session");
+
+        // The day before, with the later day already there.
+        var before = D.AddDays(-1);
+        Is(HttpStatusCode.OK, await Punch(s.Hr, "check-in", w, At(before, 8)));
+        Is(HttpStatusCode.OK, await Punch(s.Hr, "check-out", w, At(before, 17)));
+        var days = await Rag.WithDb(Api, db => db.AttendanceSessions.Where(x => x.WorkerId == Guid.Parse(w)).OrderBy(x => x.WorkDate).Select(x => new { x.WorkDate, x.Status }).ToListAsync());
+        Assert.Equal(new[] { (before, "Completed"), (D, "Completed") }, days.Select(x => (x.WorkDate, x.Status)));
+
+        // Without a shift the late evening before can stay open until the morning, but not into the next session.
+        var free = await Worker(s, name: "Backfill evening");
+        Is(HttpStatusCode.OK, await Punch(s.Hr, "check-in", free, At(D, 8)));
+        Is(HttpStatusCode.OK, await Punch(s.Hr, "check-out", free, At(D, 17)));
+        Is(HttpStatusCode.OK, await Punch(s.Hr, "check-in", free, At(before, 22)));
+        Is(HttpStatusCode.Conflict, await Punch(s.Hr, "check-out", free, At(D, 8, 30)), "overlaps_later_session");
+        Is(HttpStatusCode.OK, await Punch(s.Hr, "check-out", free, At(D, 6)));
+    }
+
+    [DockerFact]
     public async Task Missing_check_ins_and_check_outs_are_flagged_for_review_never_left_open()
     {
         var s = await NewSite();

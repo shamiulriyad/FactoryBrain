@@ -48,7 +48,7 @@ internal sealed class OutputModule : IAnalyticsModule
     }
 
     private sealed record Row(DateOnly Day, string Line, Guid Order, int Good, int Rework, int Reject, double Downtime);
-    private sealed record Timed(DateOnly Day, string Line, Guid Style, int Good, int? Operators, DateTime Start, DateTime End, double? Downtime);
+    private sealed record Timed(DateOnly Day, string Line, Guid Style, int Good, int? Operators, DateTime Start, DateTime End, double? Downtime, int Rework, int Reject);
     private sealed record Reason(string? Name, double Minutes, int Times);
 
     public async Task<ModuleResult> BuildAsync(ModuleContext c)
@@ -71,8 +71,8 @@ internal sealed class OutputModule : IAnalyticsModule
         var timedT = r.Run(async db => (await (from e in Dated(db, c)
                                                join o in db.ProductionOrders on e.OrderId equals o.Id
                                                orderby e.IntervalStartUtc descending
-                                               select new { e.ProductionDate, e.LineId, o.StyleId, e.Quantity, e.OperatorsPresent, e.IntervalStartUtc, e.IntervalEndUtc, e.DowntimeMinutes })
-            .Take(ModuleContext.RowCap).ToListAsync(ct)).Select(x => new Timed(x.ProductionDate, x.LineId, x.StyleId, x.Quantity, x.OperatorsPresent, x.IntervalStartUtc, x.IntervalEndUtc, (double?)x.DowntimeMinutes)).ToList());
+                                               select new { e.ProductionDate, e.LineId, o.StyleId, e.Quantity, e.OperatorsPresent, e.IntervalStartUtc, e.IntervalEndUtc, e.DowntimeMinutes, e.ReworkQuantity, e.RejectQuantity })
+            .Take(ModuleContext.RowCap).ToListAsync(ct)).Select(x => new Timed(x.ProductionDate, x.LineId, x.StyleId, x.Quantity, x.OperatorsPresent, x.IntervalStartUtc, x.IntervalEndUtc, (double?)x.DowntimeMinutes, x.ReworkQuantity, x.RejectQuantity)).ToList());
         var stylesT = r.Run(db => ProductionScope.Styles(db, c.Caller, c.FactoryId).Include(s => s.Operations).ToListAsync(ct));
         var calT = r.Run(db => new ProductionReadModel(db, _options).CalendarAsync(ct));
         var namesT = r.Run(db => ProductionScope.Lines(db, c.Caller, c.FactoryId).Select(l => new { l.Id, l.Name }).ToDictionaryAsync(l => l.Id, l => l.Name, ct));
@@ -106,6 +106,12 @@ internal sealed class OutputModule : IAnalyticsModule
             timed.Where(x => pick(x.Day) && (line is null || x.Line == line))
                 .Select(x => new EfficiencyInput(x.Good, smv.GetValueOrDefault(x.Style), x.Operators, x.Start, x.End, x.Downtime)),
             cal.BreakMinutesWithin).EfficiencyPct;
+        OeeResult Oee(Func<DateOnly, bool> pick, string? line = null) => OeeCalculator.Calculate(
+            timed.Where(x => pick(x.Day) && (line is null || x.Line == line))
+                .Select(x => new OeeInput(new EfficiencyInput(x.Good, smv.GetValueOrDefault(x.Style), x.Operators, x.Start, x.End, x.Downtime), x.Rework, x.Reject)),
+            cal.BreakMinutesWithin);
+        var oee = Oee(c.InPeriod);
+        var oeeBefore = c.Prev is null ? null : Oee(c.InPrev);
 
         double good = now.Sum(x => x.Good), prevGood = old.Sum(x => x.Good);
         double rework = now.Sum(x => x.Rework), reject = now.Sum(x => x.Reject);
@@ -131,6 +137,12 @@ internal sealed class OutputModule : IAnalyticsModule
             ModuleKpi.Ratio("output.rework_rate", "Rework rate", rework, good + rework + reject, "Rework pieces ÷ (good + rework + rejected) × 100.", prevRework, prevGood + prevRework + prevReject, ModuleKpi.Down),
             ModuleKpi.Ratio("output.reject_rate", "Reject rate", reject, good + rework + reject, "Rejected pieces ÷ (good + rework + rejected) × 100.", prevReject, prevGood + prevRework + prevReject, ModuleKpi.Down),
             ModuleKpi.Of("output.downtime", "Recorded downtime", now.Count == 0 ? null : now.Sum(x => x.Downtime), "minutes", "Sum of the downtime minutes entered with the output records.", c.Before(old.Sum(x => x.Downtime), old.Count > 0), ModuleKpi.Down),
+            ModuleKpi.Of("output.oee", "OEE", oee.OeePct, "%", "Availability × performance × quality, all three from the same output records.", oeeBefore?.OeePct, ModuleKpi.Up, MetricKinds.Derived,
+                "Only records with operators present and a style with an SMV. Time comes from what people recorded, not from machine sensors."),
+            ModuleKpi.Of("output.oee_availability", "OEE: availability", oee.AvailabilityPct, "%", "(Available operator-minutes − recorded downtime) ÷ available operator-minutes × 100; breaks excluded.", oeeBefore?.AvailabilityPct, ModuleKpi.Up, MetricKinds.Derived,
+                oee.AvailabilityPct is null ? null : "A record without downtime entered counts as no stop."),
+            ModuleKpi.Of("output.oee_performance", "OEE: performance", oee.PerformancePct, "%", "Good pieces × the style's SMV ÷ operator-minutes left after downtime × 100.", oeeBefore?.PerformancePct, ModuleKpi.Up, MetricKinds.Derived),
+            ModuleKpi.Of("output.oee_quality", "OEE: quality", oee.QualityPct, "%", "Good pieces ÷ (good + rework + rejected) × 100.", oeeBefore?.QualityPct, ModuleKpi.Up, MetricKinds.Derived),
         };
 
         var trend = c.Trend("output-trend", "Output over time", "pieces", "Good pieces per period at sewing output. A gap means no output was recorded, not zero.", "Good output", days, zero: false, average: true);
@@ -193,6 +205,12 @@ internal sealed class OutputModule : IAnalyticsModule
                     var before = old.Where(x => x.Line == g.Id).Sum(x => (double)x.Good);
                     return (IReadOnlyList<object?>)new object?[] { Line(g.Id), q, t > 0 ? Math.Round(t) : null, Share(q, t), Efficiency(c.InPeriod, g.Id), Share(w, q + w + j), Share(j, q + w + j),
                         g.Rows.Sum(x => x.Downtime), g.Rows.Select(x => x.Day).Distinct().Count(), ModuleMath.ChangePct(q, before) };
+                }).ToList()),
+            new("oee", "OEE by line", new[] { "Line", "Availability %", "Performance %", "Quality %", "OEE %" },
+                byLine.Select(g =>
+                {
+                    var o = Oee(c.InPeriod, g.Id);
+                    return (IReadOnlyList<object?>)new object?[] { Line(g.Id), o.AvailabilityPct, o.PerformancePct, o.QualityPct, o.OeePct };
                 }).ToList()),
             new("styles", "Style performance", new[] { "Style", "Good", "Per working day", "Rework %", "Reject %", "Lines", "SMV" },
                 byStyle.OrderByDescending(g => g.Sum(x => x.Good)).Select(g =>

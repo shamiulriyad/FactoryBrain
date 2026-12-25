@@ -432,6 +432,51 @@ public sealed class DbIotTests
         Is(HttpStatusCode.Conflict, await Telemetry(r, new { state = "RUNNING" }, device: simSensor), "device_is_simulated");
     }
 
+    // ─── Alert → agent → approval → maintenance record ─────────────────────
+
+    [DockerFact]
+    public async Task A_vibration_alert_starts_the_maintenance_agent_once_and_approving_it_drafts_the_maintenance_record()
+    {
+        var r = await NewRig();
+        var worker = new BunonBrain.Infrastructure.Agents.MachineAgentWorker(Api.Services.GetRequiredService<IServiceScopeFactory>(),
+            new BunonBrain.Application.Agents.MachineAgentOptions(true, 1000, 30),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<BunonBrain.Infrastructure.Agents.MachineAgentWorker>.Instance);
+        Task<int> Pass() => worker.RunOnceAsync(DateTimeOffset.UtcNow, default, r.Factory);
+
+        // A healthy machine starts nothing.
+        Is(HttpStatusCode.Created, await Telemetry(r, new { state = "RUNNING", vibrationMmS = 4.0, temperatureC = 44.0 }));
+        Assert.Equal(0, await Pass());
+
+        Is(HttpStatusCode.Created, await Telemetry(r, new { state = "RUNNING", vibrationMmS = 15.5, temperatureC = 46.0 }));
+        Assert.Equal(1, await Pass());
+        Assert.Contains(Api.RagQuestions, q => q.Question.Contains(r.MachineCode) && q.Question.Contains("vibration 15.5 mm/s"));
+        // The same alert, and another one within the pause, ask nothing more.
+        Assert.Equal(0, await Pass());
+        Is(HttpStatusCode.Created, await Telemetry(r, new { state = "RUNNING", vibrationMmS = 3.0, temperatureC = 95.0 }));
+        Assert.Equal(0, await Pass());
+
+        var pending = Assert.Single((await Get("/api/approvals", r.Manager.Token)).Body.GetProperty("items").EnumerateArray());
+        var id = S(pending, "id")!;
+        Assert.Equal($"{r.MachineCode}: high vibration", S(pending, "title"));
+        Assert.Contains("draft maintenance record", S(pending, "insight", "recommendation", "action"));
+        Assert.Null(S(pending, "workOrder"));
+
+        var approved = await Post($"/api/approvals/{id}/approve", r.Manager.Token, new { });
+        Is(HttpStatusCode.OK, approved);
+        Assert.Null(S(approved.Body, "workOrder", "error"));
+        var docId = Guid.Parse(S(approved.Body, "workOrder", "documentId")!);
+        Is(HttpStatusCode.Conflict, await Post($"/api/approvals/{id}/approve", r.Manager.Token, new { }));
+
+        var docs = await Rag.WithDb(Api, db => db.FactoryDocuments.AsNoTracking().Where(d => d.FactoryId == r.Factory).ToListAsync());
+        var doc = Assert.Single(docs);
+        Assert.Equal((docId, "maintenance.record", "DRAFT", r.Manager.Email), (doc.Id, doc.TypeCode, doc.Status, doc.CreatedByEmail));
+        var detail = await Get($"/api/documents/{docId}", r.Manager.Token);
+        Is(HttpStatusCode.OK, detail);
+        Assert.Contains(r.MachineCode, detail.Raw);
+        var listed = Assert.Single((await Get("/api/approvals?status=approved", r.Manager.Token)).Body.GetProperty("items").EnumerateArray());
+        Assert.Equal((docId.ToString(), doc.Reference), (S(listed, "workOrder", "documentId"), S(listed, "workOrder", "reference")));
+    }
+
     // ─── History and real time ─────────────────────────────────────────────
 
     [DockerFact]

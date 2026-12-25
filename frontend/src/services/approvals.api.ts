@@ -29,6 +29,8 @@ export type ServerApproval = {
   insight: InsightPublic | null;
   /** An Excel AI allocation proposal: what approving it creates (approving creates it as the approver; its proposer can't approve). */
   excelAi?: ExcelAiProposal | null;
+  /** The draft maintenance record that approving a machine finding created. */
+  workOrder?: { documentId?: string | null; reference?: string | null; error?: string | null } | null;
 };
 
 type ApprovalList = { pendingCount: number; items: ServerApproval[]; total: number; page: number; pageSize: number };

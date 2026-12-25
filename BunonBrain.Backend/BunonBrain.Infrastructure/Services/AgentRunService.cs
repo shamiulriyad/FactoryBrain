@@ -1,4 +1,6 @@
 using BunonBrain.Application.Access;
+using BunonBrain.Application.Agents;
+using BunonBrain.Application.Iot;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -73,6 +75,56 @@ public sealed class AgentRunService : IAgentRunService
             Warning: null
         );
     }
+
+    public async Task<AgentRunResponse?> RunForMachineAsync(AccessContext caller, MachineAlert alert, CancellationToken ct)
+    {
+        var insightId = MachineInsightId.Of(alert.MachineId, alert.EventId);
+        if (await _db.Insights.AsNoTracking().AnyAsync(i => i.Id == insightId, ct)) return null;
+        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == MachineAgentRules.AgentId, ct)
+            ?? throw new KeyNotFoundException($"agent_not_found:{MachineAgentRules.AgentId}");
+        var factory = await ResolveFactoryAsync(caller, alert.FactoryId, ct);
+        var machine = await _db.Machines.AsNoTracking().FirstOrDefaultAsync(m => m.Id == alert.MachineId && m.FactoryId == factory.Id, ct)
+            ?? throw new KeyNotFoundException($"machine_not_found:{alert.MachineId}");
+        var line = await _db.Workstations.AsNoTracking().Where(w => w.Id == machine.WorkstationId)
+            .Join(_db.ProductionLines, w => w.LineId, l => l.Id, (w, l) => l.Name).FirstOrDefaultAsync(ct);
+
+        var context = await ReadMachineAsync(machine, alert, ct);
+        var question = MachineAgentRules.Question(agent.Purpose, factory.Name, machine.Code, machine.MachineType, line, alert.Condition, alert.Reason,
+            context.Select(c => (c.Label, c.Value)));
+        var result = await _rag.QueryAsync(question, _rag.Options.ScopeFor(factory.Id), ct);
+        if (result.Sources.Count == 0 || string.IsNullOrWhiteSpace(result.Answer)) throw new AgentNoSourceException(result.Answer);
+
+        var persist = await PersistRunAsync(agent, result, context, factory.Id, ct,
+            new MachineRun(insightId, MachineAgentRules.Title(machine.Code, alert.Condition, alert.Simulated), MachineAgentRules.Action(machine.Code)));
+        return new AgentRunResponse(RunSource, agent.Id, ToLite(persist.Insight), persist.ApprovalPending, persist.ApprovalReason,
+            persist.FloorAlertId, persist.ActivityEventId, null, null);
+    }
+
+    /// <summary>One machine's sensors: the alert, the state and readings now, and the highest values of the last hour.</summary>
+    private async Task<IReadOnlyList<AgentReading>> ReadMachineAsync(Machine machine, MachineAlert alert, CancellationToken ct)
+    {
+        var src = alert.Simulated ? "Machine sensor (SIMULATED)" : "Machine sensor";
+        var list = new List<AgentReading> { new("machines", "Alert", alert.Reason, src) };
+        var s = await _db.MachineStates.AsNoTracking().FirstOrDefaultAsync(x => x.MachineId == machine.Id, ct);
+        if (s is not null) list.Add(new("machines", "Now", SensorText(s), src));
+        var hour = DateTimeOffset.UtcNow.AddHours(-1);
+        var max = await _db.MachineTelemetry.AsNoTracking().Where(t => t.MachineId == machine.Id && t.OccurredAt >= hour)
+            .GroupBy(t => 1).Select(g => new { N = g.Count(), Temp = g.Max(t => t.TemperatureC), Vib = g.Max(t => t.VibrationMmS) }).FirstOrDefaultAsync(ct);
+        if (max is not null && (max.Temp ?? max.Vib) is not null)
+            list.Add(new("machines", "Highest in the last hour", string.Join(", ", new[] { Degrees(max.Temp), Vibration(max.Vib) }.OfType<string>()) + $" ({max.N} readings)", src));
+        list.Add(new("machines", "Data source", alert.Simulated ? "SIMULATED: from the IoT simulator, not a real machine" : "REAL: from a registered sensor", src));
+        return list;
+    }
+
+    private static string? Degrees(double? v) => v is { } x ? string.Create(CultureInfo.InvariantCulture, $"temperature {x:0.#} °C") : null;
+    private static string? Vibration(double? v) => v is { } x ? string.Create(CultureInfo.InvariantCulture, $"vibration {x:0.#} mm/s") : null;
+
+    private static string SensorText(MachineState s) => string.Join(", ", new[]
+    {
+        $"state {s.State}", Degrees(s.TemperatureC), Vibration(s.VibrationMmS),
+        s.PowerWatts is { } w ? string.Create(CultureInfo.InvariantCulture, $"power {w:0} W") : null,
+        string.IsNullOrWhiteSpace(s.ErrorCode) ? null : $"error {s.ErrorCode}",
+    }.OfType<string>());
 
     /// <summary>
     /// One entry per agent per company the caller reaches, with that
@@ -243,6 +295,20 @@ public sealed class AgentRunService : IAgentRunService
                     string.Create(inv, $"{s.Minutes:0.#} min stopped in {s.Times} hourly records, reason: {(string.IsNullOrWhiteSpace(s.DowntimeReason) ? "not given" : s.DowntimeReason)}"),
                     "Hourly output records (downtime)"));
 
+            // Machines whose own sensors show a problem now (an alert raised, stopped or in error).
+            var sensors = await _db.MachineStates.AsNoTracking()
+                .Where(s => s.FactoryId == factoryId && !s.InMaintenance)
+                .Join(_db.Machines, s => s.MachineId, m => m.Id, (s, m) => new { State = s, m.Code, m.WorkstationId })
+                .Where(x => _db.Workstations.Any(w => w.Id == x.WorkstationId && lineIds.Contains(w.LineId)))
+                .OrderBy(x => x.Code).ToListAsync(ct);
+            foreach (var x in sensors
+                .Select(x => new { x.State, x.Code, Raised = JsonSerializer.Deserialize<string[]>(x.State.ActiveConditions) ?? Array.Empty<string>() })
+                .Where(x => x.Raised.Length > 0 || x.State.State is MachineStates.Error or MachineStates.Stopped)
+                .OrderByDescending(x => x.Raised.Length).Take(MaxPerSlice))
+                readings.Add(new AgentReading("machines", $"Machine {x.Code}",
+                    SensorText(x.State) + (x.Raised.Length == 0 ? "" : $"; alerts: {string.Join(", ", x.Raised.Select(MachineAgentRules.Label))}"),
+                    x.State.SourceType == IotSourceTypes.Simulated ? "Machine sensor (SIMULATED)" : "Machine sensor"));
+
             var devices = await _db.Devices.AsNoTracking()
                 .Where(d => d.FactoryId == factoryId && d.Status != "Disabled" && (d.Status == "Maintenance" || d.ConnectionStatus == "Offline"))
                 .OrderBy(d => d.Code).Take(MaxPerSlice).ToListAsync(ct);
@@ -333,13 +399,13 @@ public sealed class AgentRunService : IAgentRunService
 
     // ── Persist: insight, approval, alert, activity ─────────────────────────
 
-    private async Task<PersistResult> PersistRunAsync(AgentDefinition agent, PyRagAnswer result, IReadOnlyList<AgentReading> context, Guid factoryId, CancellationToken ct)
+    private async Task<PersistResult> PersistRunAsync(AgentDefinition agent, PyRagAnswer result, IReadOnlyList<AgentReading> context, Guid factoryId, CancellationToken ct, MachineRun? machine = null)
     {
-        var title = Headline(result.Answer);
+        var title = machine?.Title ?? Headline(result.Answer);
         var risk = agent.Risk;
         var insight = new Insight
         {
-            Id = $"ins-{Guid.NewGuid():N}",
+            Id = machine?.InsightId ?? $"ins-{Guid.NewGuid():N}",
             FactoryId = factoryId,
             AgentId = agent.Id,
             AgentLabel = agent.Name,
@@ -353,8 +419,8 @@ public sealed class AgentRunService : IAgentRunService
             {
                 Title = title,
                 TitleBn = title,
-                Action = string.Empty,
-                ActionBn = string.Empty,
+                Action = machine?.Action ?? string.Empty,
+                ActionBn = machine?.Action ?? string.Empty,
                 RiskTier = risk,
                 TargetStage = Stage.PendingApproval
             },
@@ -444,6 +510,9 @@ public sealed class AgentRunService : IAgentRunService
         i.Recommendation.Title, i.Recommendation.Action,
         i.Recommendation.RiskTier.ToString().ToLowerInvariant(),
         i.Stage.ToString().ToLowerInvariant(), i.Confidence);
+
+    /// <summary>What a run about one machine stores instead of the general wording.</summary>
+    private sealed record MachineRun(string InsightId, string Title, string Action);
 
     private sealed record PersistResult(
         Insight Insight, bool ApprovalPending, string? ApprovalReason,

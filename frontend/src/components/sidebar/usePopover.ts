@@ -7,6 +7,10 @@ export type Placement = "below" | "right" | "above";
 const MENU_WIDTH = 240;
 const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"]';
 
+/** The items on screen: some are hidden at some widths, and focus can't move to those. */
+const itemsOf = (menu: HTMLElement | null) =>
+  Array.from(menu?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []).filter((el) => el.getClientRects().length > 0);
+
 /**
  * A menu anchored to a button. The menu is position: fixed so the sidebar's
  * overflow (it scrolls, and clips while its width animates) never cuts it off.
@@ -36,9 +40,9 @@ export function usePopover(placement: Placement) {
   useEffect(() => {
     if (!open) return;
     // Move focus into the menu: the checked item, or the first one.
-    const items = menuRef.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR);
+    const items = itemsOf(menuRef.current);
     const checked = menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
-    (checked ?? items?.[0])?.focus();
+    (checked ?? items[0])?.focus();
 
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Node;
@@ -64,7 +68,7 @@ export function usePopover(placement: Placement) {
   /** Arrow keys, Home and End move between menu items; Tab leaves the menu. */
   const onMenuKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
-      const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
+      const items = itemsOf(menuRef.current);
       if (items.length === 0) return;
       const i = items.indexOf(document.activeElement as HTMLElement);
       let next = -1;
@@ -85,7 +89,7 @@ export function usePopover(placement: Placement) {
 }
 
 export const menuPanel =
-  "fixed z-[60] rounded-lg border border-sb-border bg-sb-input p-1 font-plex text-sb-text shadow-[0_12px_32px_rgba(0,0,0,0.45)]";
+  "fixed z-[60] rounded-lg border border-sb-border bg-sb-input p-1 font-plex text-sb-text shadow-[0_12px_32px_rgba(0,0,0,0.45)] light:shadow-[0_12px_28px_rgba(12,12,12,0.12)]";
 
 export const menuItem =
   "flex min-h-11 w-full items-center gap-3 rounded-md px-2.5 text-left text-[14px] text-sb-dim transition-colors " +

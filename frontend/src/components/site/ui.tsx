@@ -45,7 +45,7 @@ export function Container({ children, className, wide = false }: { children: Rea
 const TONES = {
   white: "bg-white",
   off: "bg-brand-offwhite",
-  navy: "site-on-dark bg-brand-navy-deep text-white",
+  navy: "site-on-dark bg-brand-navy-deep text-site-fg",
   mint: "bg-brand-emerald-light/40",
   warm: "site-warm",
 } as const;
@@ -109,12 +109,12 @@ export function SectionHeader({
 
 /* Lime is the one call to action, as on the homepage; everything else is an outline. */
 const BUTTONS = {
-  primary: "bg-[#CFDC5A] text-[#0C0C0C] hover:bg-white",
-  accent: "bg-[#CFDC5A] text-[#0C0C0C] hover:bg-white",
-  secondary: "border border-white/20 text-white hover:border-[#CFDC5A] hover:text-[#CFDC5A]",
-  dark: "bg-white/10 text-white hover:bg-white/15",
-  onDark: "border border-white/20 text-white hover:border-[#CFDC5A] hover:text-[#CFDC5A]",
-  link: "px-0 text-[#CFDC5A] underline-offset-4 hover:underline",
+  primary: "bg-[#CFDC5A] text-[#0C0C0C] hover:bg-site-lime-hover",
+  accent: "bg-[#CFDC5A] text-[#0C0C0C] hover:bg-site-lime-hover",
+  secondary: "border border-site-fg/20 text-site-fg hover:border-site-accent hover:text-site-accent",
+  dark: "bg-site-fg/10 text-site-fg hover:bg-site-fg/15",
+  onDark: "border border-site-fg/20 text-site-fg hover:border-site-accent hover:text-site-accent",
+  link: "px-0 text-site-accent underline-offset-4 hover:underline",
 } as const;
 
 export function ButtonLink({
@@ -136,7 +136,7 @@ export function ButtonLink({
     <Link
       href={href}
       className={cn(
-        "group inline-flex items-center justify-center gap-2 font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#CFDC5A]",
+        "group inline-flex items-center justify-center gap-2 font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-site-accent",
         variant !== "link" && (size === "lg" ? "min-h-12 px-6 text-[1rem]" : "min-h-11 px-5 text-[0.95rem]"),
         variant === "link" && "min-h-11",
         BUTTONS[variant],
@@ -196,8 +196,8 @@ export function IconTile({ name, className, tone = "light" }: { name: IconName; 
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex size-11 shrink-0 items-center justify-center bg-white/[0.04] text-[#CFDC5A] ring-1 ring-white/10",
-        tone === "dark" && "bg-white/[0.06]",
+        "inline-flex size-11 shrink-0 items-center justify-center bg-site-fg/[0.04] text-site-accent ring-1 ring-site-fg/10",
+        tone === "dark" && "bg-site-fg/[0.06]",
         className,
       )}
     >
@@ -207,12 +207,12 @@ export function IconTile({ name, className, tone = "light" }: { name: IconName; 
 }
 
 export function Card({ children, className, href }: { children: ReactNode; className?: string; href?: string }) {
-  const base = "border border-white/10 bg-white/[0.02] p-6 md:p-7";
+  const base = "border border-site-fg/10 bg-site-fg/[0.02] p-6 md:p-7";
   if (href) {
     return (
       <Link
         href={href}
-        className={cn(base, "group block transition-[border-color,background-color] hover:border-[#CFDC5A]/60 hover:bg-white/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#CFDC5A]", className)}
+        className={cn(base, "group block transition-[border-color,background-color] hover:border-site-accent/60 hover:bg-site-fg/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-site-accent", className)}
       >
         {children}
       </Link>
@@ -229,9 +229,9 @@ export interface Crumb {
 export function Breadcrumbs({ items, className }: { items: Crumb[]; className?: string }) {
   return (
     <nav aria-label="Breadcrumb" className={className}>
-      <ol className="flex flex-wrap items-center gap-1.5 font-plexmono text-[0.66rem] uppercase tracking-[0.08em] text-white/45">
+      <ol className="flex flex-wrap items-center gap-1.5 font-plexmono text-[0.66rem] uppercase tracking-[0.08em] text-site-fg/45">
         <li>
-          <Link href="/" className="hover:text-[#CFDC5A]">
+          <Link href="/" className="hover:text-site-accent">
             Home
           </Link>
         </li>
@@ -239,11 +239,11 @@ export function Breadcrumbs({ items, className }: { items: Crumb[]; className?: 
           <li key={c.label} className="flex items-center gap-1.5">
             <ChevronRight size={12} aria-hidden />
             {c.href && i < items.length - 1 ? (
-              <Link href={c.href} className="hover:text-[#CFDC5A]">
+              <Link href={c.href} className="hover:text-site-accent">
                 {c.label}
               </Link>
             ) : (
-              <span aria-current="page" className="text-white/75">
+              <span aria-current="page" className="text-site-fg/75">
                 {c.label}
               </span>
             )}
@@ -273,7 +273,7 @@ export function PageHero({
   children?: ReactNode;
 }) {
   return (
-    <header className="site-hero relative overflow-hidden border-b border-white/10">
+    <header className="site-hero relative overflow-hidden border-b border-site-fg/10">
       <div aria-hidden className="site-grid pointer-events-none absolute inset-0" />
       <Container wide className={cn("relative pb-16 pt-10 md:pb-24 md:pt-14", aside && "grid items-center gap-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]")}>
         <div>
@@ -305,15 +305,15 @@ export function CtaBand({
   secondary?: { label: string; href: string } | null;
 }) {
   return (
-    <section aria-label="Next step" className="border-t border-white/10 py-20 md:py-24">
+    <section aria-label="Next step" className="border-t border-site-fg/10 py-20 md:py-24">
       <Container>
-        <div className="site-cta relative px-6 py-14 text-white sm:px-12 md:py-16">
+        <div className="site-cta relative px-6 py-14 text-site-fg sm:px-12 md:py-16">
           <Corners />
           <div className="relative grid items-center gap-8 md:grid-cols-[minmax(0,1.4fr)_auto]">
             <div>
-              <p className="site-eyebrow font-plexmono text-[0.68rem] font-medium uppercase text-[#CFDC5A]">Next step</p>
+              <p className="site-eyebrow font-plexmono text-[0.68rem] font-medium uppercase text-site-accent">Next step</p>
               <h2 className="mt-4 font-heading text-[1.9rem] font-light leading-tight md:text-[2.6rem]">{title}</h2>
-              <p className="mt-4 max-w-[38rem] text-[1.02rem] leading-relaxed text-white/65">{body}</p>
+              <p className="mt-4 max-w-[38rem] text-[1.02rem] leading-relaxed text-site-fg/65">{body}</p>
             </div>
             <div className="flex flex-wrap gap-3 md:justify-end">
               <ButtonLink href={primary.href} size="lg" arrow>
@@ -345,7 +345,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="border border-dashed border-white/15 bg-white/[0.02] px-6 py-14 text-center">
+    <div className="border border-dashed border-site-fg/15 bg-site-fg/[0.02] px-6 py-14 text-center">
       <IconTile name={icon} className="mx-auto" />
       <h3 className="mt-5 font-heading text-[1.35rem] text-brand-text">{title}</h3>
       <div className="mx-auto mt-2 max-w-[36rem] leading-relaxed text-brand-body">{body}</div>
@@ -360,7 +360,7 @@ export function CheckList({ items, className, tone = "light" }: { items: ReactNo
       {items.map((t, i) => (
         <li key={i} className="flex gap-3">
           <CheckCircle2 size={18} aria-hidden className={cn("mt-[3px] shrink-0", tone === "light" ? "text-brand-emerald" : "text-[rgb(var(--brand-emerald-on-dark))]")} />
-          <span className={tone === "light" ? "text-brand-body" : "text-white/80"}>{t}</span>
+          <span className={tone === "light" ? "text-brand-body" : "text-site-fg/80"}>{t}</span>
         </li>
       ))}
     </ul>

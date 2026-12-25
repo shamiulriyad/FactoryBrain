@@ -173,10 +173,10 @@ export function AnalyticsFilterBar({ f, set, factories, show = {} }: {
             </>
           )}
           <label className="flex items-center gap-2 text-caption text-fg-secondary">From
-            <Input type="date" className="h-9 [color-scheme:dark]" value={f.from} max={today} onChange={(e) => set({ from: e.target.value || null })} data-testid="analytics-from" />
+            <Input type="date" className="h-9" value={f.from} max={today} onChange={(e) => set({ from: e.target.value || null })} data-testid="analytics-from" />
           </label>
           <label className="flex items-center gap-2 text-caption text-fg-secondary">To
-            <Input type="date" className="h-9 [color-scheme:dark]" value={f.to} max={today} onChange={(e) => set({ to: e.target.value || null })} data-testid="analytics-to" />
+            <Input type="date" className="h-9" value={f.to} max={today} onChange={(e) => set({ to: e.target.value || null })} data-testid="analytics-to" />
           </label>
           {show.eventSource !== false && (
             <FilterSelect label="Event source" value={f.eventSource} onChange={(v) => set({ eventSource: v || null })}>

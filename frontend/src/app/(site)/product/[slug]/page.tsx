@@ -47,7 +47,7 @@ export default async function ModulePage({ params }: { params: Promise<{ slug: s
               caption={m.status === "available" ? undefined : "Demo screen · browser-only sample data"}
             />
           ) : (
-            <div className="site-cta relative overflow-hidden rounded-3xl p-10 text-white">
+            <div className="site-cta relative overflow-hidden rounded-3xl p-10 text-site-fg">
               <div aria-hidden className="site-weave pointer-events-none absolute inset-0" />
               <IconTile name={m.icon} tone="dark" className="relative size-14" />
               <p className="relative mt-8 font-heading text-[1.5rem] font-semibold leading-snug">{m.short}</p>
@@ -109,9 +109,9 @@ export default async function ModulePage({ params }: { params: Promise<{ slug: s
           </h2>
           <div className="mt-10 grid gap-5 md:grid-cols-3">
             {m.beneficiaries.map((b) => (
-              <div key={b.role} className="rounded-2xl border border-white/10 bg-white/[0.04] p-6">
+              <div key={b.role} className="rounded-2xl border border-site-fg/10 bg-site-fg/[0.04] p-6">
                 <p className="font-plexmono text-[0.72rem] uppercase tracking-[0.14em] text-brand-marigold-on-dark">{b.role}</p>
-                <p className="mt-3 leading-relaxed text-white/85">{b.benefit}</p>
+                <p className="mt-3 leading-relaxed text-site-fg/85">{b.benefit}</p>
               </div>
             ))}
           </div>

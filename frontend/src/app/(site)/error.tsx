@@ -21,7 +21,7 @@ export default function SiteError({ error, reset }: { error: Error & { digest?: 
         </p>
         {error.digest && <p className="mt-4 font-plexmono text-[0.85rem] text-brand-muted">Reference: {error.digest}</p>}
         <div className="mt-9 flex flex-wrap gap-3">
-          <button type="button" onClick={reset} className="inline-flex min-h-11 items-center bg-[#CFDC5A] px-5 font-medium text-[#0C0C0C] hover:bg-white">
+          <button type="button" onClick={reset} className="inline-flex min-h-11 items-center bg-[#CFDC5A] px-5 font-medium text-[#0C0C0C] hover:bg-site-lime-hover">
             Try again
           </button>
           <Link href="/support/report-a-problem" className="inline-flex min-h-11 items-center rounded-lg border border-brand-border bg-white px-5 font-medium text-brand-text">

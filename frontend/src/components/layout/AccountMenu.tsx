@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, HelpCircle, IdCard, LogOut, Settings, UserCircle2 } from "lucide-react";
+import { ChevronDown, HelpCircle, IdCard, LogOut, Moon, Settings, Sun, UserCircle2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { can, displayName, isDemoSession, logout, useAuthStore } from "@/lib/auth";
 import { roleLabel } from "@/lib/access";
 import { useT } from "@/lib/useT";
+import { setTheme, useTheme } from "@/lib/useTheme";
 import { usePopover } from "@/components/sidebar/usePopover";
 
 /** "rahim.uddin@x.com" → "RU"; "admin@x.com" → "A". */
@@ -24,7 +25,7 @@ const item =
 
 /**
  * The signed-in person, at the right of the top bar: avatar, name and role.
- * Its menu holds the account pages and sign-out; on phones, where the top bar
+ * Its menu holds the account pages, the light/dark switch and sign-out; on phones, where the top bar
  * has no room for them, it also holds Settings and Help.
  */
 export function AccountMenu() {
@@ -32,6 +33,7 @@ export function AccountMenu() {
   const router = useRouter();
   const { t } = useT();
   const pop = usePopover("below");
+  const theme = useTheme();
 
   if (!user) return null;
   const role = user.roles?.length ? roleLabel(String(user.role)) : "No role";
@@ -68,7 +70,7 @@ export function AccountMenu() {
       >
         <span
           aria-hidden="true"
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-[12px] font-semibold text-white"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-[12px] font-semibold text-[var(--avatar-fg)]"
         >
           {initialsOf(user.fullName?.trim() ? user.fullName.replace(/\s+/g, ".") + "@" : user.email)}
         </span>
@@ -86,7 +88,7 @@ export function AccountMenu() {
       {pop.open && (
         <div ref={pop.menuRef} role="menu" aria-label={t("sidebar.account")} className={panel} style={pop.style} onKeyDown={pop.onMenuKeyDown}>
           <div className="flex items-center gap-2.5 px-2.5 pb-2.5 pt-2">
-            <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-[12.5px] font-semibold text-white">
+            <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-[12.5px] font-semibold text-[var(--avatar-fg)]">
               {initialsOf(user.fullName?.trim() ? user.fullName.replace(/\s+/g, ".") + "@" : user.email)}
             </span>
             <div className="min-w-0">
@@ -120,6 +122,18 @@ export function AccountMenu() {
             <button type="button" role="menuitem" tabIndex={-1} onClick={() => go("/app/help")} className={cn(item, "sm:hidden")}>
               <HelpCircle size={16} aria-hidden="true" />
               <span>{t("nav.help")}</span>
+            </button>
+            {/* The menu stays open, so the change can be seen and undone. */}
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              className={item}
+              data-testid="menu-theme"
+            >
+              {theme === "dark" ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+              <span>{theme === "dark" ? t("settings.themeLight") : t("settings.themeDark")}</span>
             </button>
           </div>
           <div className="mt-1 border-t border-border-subtle pt-1">

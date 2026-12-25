@@ -55,8 +55,8 @@ export function JourneyTabs({ ids }: { ids?: string[] }) {
                 selected ? "border-brand-navy bg-brand-navy text-white" : "border-brand-border bg-white hover:border-brand-navy/30",
               )}
             >
-              <span className={cn("block font-heading text-[1.02rem] font-semibold", selected ? "text-white" : "text-brand-text")}>{j.title}</span>
-              <span className={cn("mt-0.5 block text-[0.86rem]", selected ? "text-white/70" : "text-brand-muted")}>{j.short}</span>
+              <span className={cn("block font-heading text-[1.02rem] font-semibold", selected ? "text-site-fg" : "text-brand-text")}>{j.title}</span>
+              <span className={cn("mt-0.5 block text-[0.86rem]", selected ? "text-site-fg/70" : "text-brand-muted")}>{j.short}</span>
             </button>
           );
         })}
@@ -67,7 +67,7 @@ export function JourneyTabs({ ids }: { ids?: string[] }) {
           {journey.steps.map((s, i) => (
             <li key={i} className="relative flex gap-4 sm:gap-5">
               <span className="w-14 shrink-0 pt-0.5 text-right font-plexmono text-[0.8rem] text-brand-muted sm:w-16">{s.time}</span>
-              <span aria-hidden className="relative z-10 mt-1.5 size-3 shrink-0 rounded-full ring-4 ring-white" style={{ background: partColor(s.parts[0]) }} />
+              <span aria-hidden className="relative z-10 mt-1.5 size-3 shrink-0 rounded-full ring-4 ring-site-fg" style={{ background: partColor(s.parts[0]) }} />
               <div className="min-w-0">
                 <p className="leading-relaxed text-brand-text">{s.text}</p>
                 <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Parts of the brain involved">

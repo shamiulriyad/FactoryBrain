@@ -72,7 +72,7 @@ function DateBox({ label, value, max, min, onChange, testId }: { label: string; 
   const apply = () => { if (text !== value && (text === "" || text >= "2000-01-01")) onChange(text); else if (text !== value) setText(value); };
   return (
     <label className="flex items-center gap-2 text-caption text-fg-tertiary">{label}
-      <Input type="date" className="h-9 w-[9.5rem] [color-scheme:dark]" value={text} min={min} max={max} onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => { if (e.key === "Enter") apply(); }} data-testid={testId} />
+      <Input type="date" className="h-9 w-[9.5rem]" value={text} min={min} max={max} onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => { if (e.key === "Enter") apply(); }} data-testid={testId} />
     </label>
   );
 }

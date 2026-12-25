@@ -154,7 +154,7 @@ function Breakdown({ title, rows, foot }: { title: string; rows: [string, number
         {rows.map(([label, value]) => (
           <li key={label} className="text-caption">
             <div className="flex justify-between"><span className="text-fg-secondary">{label}</span><span className="tabular-nums text-fg-primary">{value}</span></div>
-            <div className="mt-1 h-1.5 rounded-full bg-surface-2 overflow-hidden"><div className="h-full bg-[var(--accent)]" style={{ width: `${(value / total) * 100}%` }} /></div>
+            <div className="mt-1 h-1.5 rounded-full bg-surface-2 overflow-hidden"><div className="h-full bg-[var(--chart-1)]" style={{ width: `${(value / total) * 100}%` }} /></div>
           </li>
         ))}
       </ul>

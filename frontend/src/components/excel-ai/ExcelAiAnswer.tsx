@@ -33,7 +33,7 @@ import { ApplyDialog, SaveTemplateDialog } from "@/components/excel-ai/ExcelAiAc
 type T = ReturnType<typeof useT>["t"];
 type Cell = string | number | boolean | null;
 
-const SERIES_COLORS = ["var(--accent)", "var(--info)", "var(--risk-medium)", "var(--risk-low)", "var(--risk-high)", "var(--fg-tertiary)"];
+const SERIES_COLORS = ["var(--chart-1)", "var(--info)", "var(--risk-medium)", "var(--risk-low)", "var(--risk-high)", "var(--fg-tertiary)"];
 const CONFIDENCE_TONE: Record<string, BadgeTone> = { high: "success", medium: "warning", low: "danger" };
 /** Rows shown before "Show all"; then pages of this size. */
 const PAGE_ROWS = 20;

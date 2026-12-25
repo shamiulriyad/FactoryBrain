@@ -220,9 +220,9 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
 
   return (
     <div className={`${AUTH_SCOPE} min-h-[100dvh]`}>
-      <header className="border-b border-white/10">
+      <header className="border-b border-site-fg/10">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="onDark" /></Link>
+          <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="auto" /></Link>
           <div className="flex items-center gap-2">
             <GuideLink />
             <Button variant="secondary" size="sm" onClick={signOut} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">
@@ -300,9 +300,9 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
 
   return (
     <div className={`${AUTH_SCOPE} min-h-[100dvh]`}>
-      <header className="border-b border-white/10">
+      <header className="border-b border-site-fg/10">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="onDark" /></Link>
+          <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="auto" /></Link>
           <div className="flex items-center gap-2">
             <GuideLink />
             <Button variant="secondary" size="sm" onClick={leave} iconLeft={<LogOut size={14} />} data-testid="demo-sign-out">

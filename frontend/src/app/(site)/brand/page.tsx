@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 const TAGLINE = "Intelligence for the garment industry.";
 
 const VERSIONS = [
-  { name: "Primary · dark background", bg: "bg-[rgb(var(--v2-ink))]", tone: "onDark" as const, file: "bunonbrain-logo-white.svg", text: "" },
+  { name: "Primary · dark background", bg: "bg-[#0C0C0C]", tone: "onDark" as const, file: "bunonbrain-logo-white.svg", text: "" },
   { name: "Primary · white background", bg: "bg-[#FCFCFC]", tone: "onLight" as const, file: "bunonbrain-logo.svg", text: "" },
   { name: "Monochrome · black", bg: "bg-[#ECECEC]", tone: "mono" as const, file: "bunonbrain-logo-black.svg", text: "text-[#0C0C0C]" },
   { name: "Monochrome · white", bg: "bg-[#1A1A1A]", tone: "mono" as const, file: "bunonbrain-logo-mono-white.svg", text: "text-white" },
@@ -81,21 +81,21 @@ export default function BrandPage() {
   return (
     <div className="v2-root">
         {/* 01 · Cover */}
-        <section className="relative overflow-hidden border-b border-white/10">
+        <section className="relative overflow-hidden border-b border-site-fg/10">
           <div className="mx-auto flex min-h-[70svh] max-w-[1440px] flex-col px-6 pb-10 pt-14 lg:px-10">
-            <div className="v2-mono flex justify-between text-[0.62rem] text-white/50">
+            <div className="v2-mono flex justify-between text-[0.62rem] text-site-fg/50">
               <Kicker>Brand identity · 2026</Kicker>
               <p className="hidden sm:block">Logo system · v1</p>
             </div>
             <div className="my-auto flex flex-col items-start gap-6 py-16">
-              <div className="relative max-w-full border border-[rgb(var(--v2-lime))]/40 p-6 sm:p-10">
+              <div className="relative max-w-full border border-site-accent/40 p-6 sm:p-10">
                 <Corners />
-                <BrandLogo height={88} tone="onDark" className="h-auto max-w-full" />
+                <BrandLogo height={88} tone="auto" className="h-auto max-w-full" />
               </div>
-              <p className="v2-mono text-[0.68rem] text-white/60">{TAGLINE}</p>
+              <p className="v2-mono text-[0.68rem] text-site-fg/60">{TAGLINE}</p>
             </div>
-            <p className="max-w-[40rem] text-[1.05rem] font-light leading-relaxed text-white/60">
-              A geometric B whose spine is cut by one lime square: <span className="text-white">the core</span>, where every thread of the factory meets.
+            <p className="max-w-[40rem] text-[1.05rem] font-light leading-relaxed text-site-fg/60">
+              A geometric B whose spine is cut by one lime square: <span className="text-site-fg">the core</span>, where every thread of the factory meets.
               Machines, people, records and documents come in; one clear decision goes out. The same square marks corners and frames across the
               interface, so the logo and the product speak one language.
             </p>
@@ -103,7 +103,7 @@ export default function BrandPage() {
         </section>
 
         {/* 02 · Construction */}
-        <section className="bg-[#FCFCFC] text-[rgb(var(--v2-ink))]">
+        <section className="bg-[rgb(var(--v2-soft))] text-[rgb(var(--v2-ink))]">
           <div className="mx-auto grid max-w-[1440px] items-center gap-12 px-6 py-24 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:px-10">
             <div>
               <Kicker dark={false}>01 · The symbol</Kicker>
@@ -141,7 +141,7 @@ export default function BrandPage() {
             </h2>
             <ul className="mt-12 grid gap-3 md:grid-cols-2">
               {VERSIONS.map((v) => (
-                <li key={v.name} className={`relative flex min-h-[15rem] flex-col justify-between border border-white/10 p-6 ${v.bg} ${v.text}`}>
+                <li key={v.name} className={`relative flex min-h-[15rem] flex-col justify-between border border-site-fg/10 p-6 ${v.bg} ${v.text}`}>
                   <p className={`v2-mono text-[0.58rem] ${v.tone === "onLight" || v.text.includes("0C0C0C") ? "text-black/50" : "text-white/50"}`}>{v.name}</p>
                   <div className="flex flex-1 items-center justify-center py-8">
                     <BrandLogo height={64} tone={v.tone} className="h-auto max-w-full" />
@@ -187,7 +187,7 @@ export default function BrandPage() {
                   </div>
                   <div className="h-16 bg-white" />
                 </div>
-                <div className="flex flex-wrap items-center gap-5 bg-[rgb(var(--v2-ink))] p-6 sm:gap-8 sm:p-8">
+                <div className="flex flex-wrap items-center gap-5 bg-[#0C0C0C] p-6 sm:gap-8 sm:p-8">
                   <BrandSymbol size={72} tone="onDark" />
                   <BrandSymbol size={40} tone="onDark" />
                   <BrandSymbol size={24} tone="onDark" />
@@ -211,31 +211,31 @@ export default function BrandPage() {
           <div className="mx-auto grid max-w-[1440px] gap-14 px-6 py-24 lg:grid-cols-2 lg:px-10">
             <div>
               <Kicker>04 · Clear space</Kicker>
-              <p className="mt-5 max-w-[30rem] text-[0.9rem] leading-relaxed text-white/55">
+              <p className="mt-5 max-w-[30rem] text-[0.9rem] leading-relaxed text-site-fg/55">
                 Keep space around the logo equal to a third of its height, the size of the upper bowl, on every side. Nothing else enters that frame.
               </p>
-              <div className="mt-8 inline-block border border-dashed border-[rgb(var(--v2-lime))]/60 p-[17px]">
-                <div className="outline outline-1 outline-white/10">
-                  <BrandLogo height={50} tone="onDark" />
+              <div className="mt-8 inline-block border border-dashed border-site-accent/60 p-[17px]">
+                <div className="outline outline-1 outline-site-fg/10">
+                  <BrandLogo height={50} tone="auto" />
                 </div>
               </div>
-              <p className="v2-mono mt-3 text-[0.55rem] text-white/40">Dashed frame = clear space · ⅓ of the logo height</p>
+              <p className="v2-mono mt-3 text-[0.55rem] text-site-fg/40">Dashed frame = clear space · ⅓ of the logo height</p>
             </div>
             <div>
               <Kicker>05 · Typography</Kicker>
               <p className="mt-6 text-[2.6rem] leading-none tracking-[-0.03em]">
                 <span className="font-semibold">Bunon</span>Brain
               </p>
-              <p className="mt-3 text-[0.9rem] text-white/55">Wordmark: Inter Tight, 600 and 400, letter spacing −3%. Headings: Inter Tight 300.</p>
-              <p className="v2-mono mt-6 text-[0.75rem] text-white/80">Labels · IBM Plex Mono</p>
-              <p className="mt-1 text-[0.9rem] text-white/55">Small labels, tags and figures, in capitals.</p>
+              <p className="mt-3 text-[0.9rem] text-site-fg/55">Wordmark: Inter Tight, 600 and 400, letter spacing −3%. Headings: Inter Tight 300.</p>
+              <p className="v2-mono mt-6 text-[0.75rem] text-site-fg/80">Labels · IBM Plex Mono</p>
+              <p className="mt-1 text-[0.9rem] text-site-fg/55">Small labels, tags and figures, in capitals.</p>
             </div>
           </div>
           <div className="mx-auto max-w-[1440px] px-6 pb-24 lg:px-10">
             <Kicker>06 · Colour</Kicker>
             <ul className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
               {COLORS.map((c) => (
-                <li key={c.hex} className={`flex min-h-[11rem] flex-col justify-between border border-white/10 p-5 ${c.cls}`}>
+                <li key={c.hex} className={`flex min-h-[11rem] flex-col justify-between border border-site-fg/10 p-5 ${c.cls}`}>
                   <p className="text-[1.1rem]">{c.name}</p>
                   <div className="v2-mono space-y-1 text-[0.55rem] opacity-70">
                     <p>{c.hex}</p>
@@ -249,7 +249,7 @@ export default function BrandPage() {
         </section>
 
         {/* 06 · Use it right + files */}
-        <section className="bg-[#FCFCFC] text-[rgb(var(--v2-ink))]">
+        <section className="bg-[rgb(var(--v2-soft))] text-[rgb(var(--v2-ink))]">
           <div className="mx-auto grid max-w-[1440px] gap-14 px-6 py-24 lg:grid-cols-2 lg:px-10">
             <div>
               <Kicker dark={false}>07 · Use it right</Kicker>

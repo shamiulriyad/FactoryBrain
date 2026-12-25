@@ -8,7 +8,7 @@ export default function OnboardingLayout({ children }: { children: React.ReactNo
     <div className="min-h-[100dvh] bg-canvas">
       <header className="flex items-center justify-between px-6 md:px-12 py-5 border-b border-border-subtle">
         <Link href="/" className="inline-flex min-h-11 items-center" aria-label="BunonBrain home">
-          <BrandLogo height={30} tone="onDark" />
+          <BrandLogo height={30} tone="auto" />
         </Link>
       </header>
       <main className="relative z-10">{children}</main>

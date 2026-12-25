@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react";
 import { LAYERS, PARTS, type LayerId } from "@/content/site/brain";
 import { BrainNetwork } from "./BrainNetwork";
 import { cn } from "@/lib/cn";
+import { markColor } from "@/lib/markColor";
 
 /**
  * The brain, layer by layer: pick a layer and its parts light up on the
@@ -57,7 +58,7 @@ export function BrainExplorer({ detailed = false }: { detailed?: boolean }) {
                   selected ? "border-brand-navy bg-brand-navy text-white" : "border-brand-border bg-white text-brand-body hover:border-brand-navy/30 hover:text-brand-text",
                 )}
               >
-                <span aria-hidden className="size-2.5 rounded-full" style={{ background: l.color }} />
+                <span aria-hidden className="size-2.5 rounded-full" style={{ background: markColor(l.color) }} />
                 {l.name}
               </button>
             );

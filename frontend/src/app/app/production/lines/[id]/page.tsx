@@ -158,7 +158,7 @@ function Timeline({ points }: { points: TimelinePoint[] }) {
             );
           }} />
           <Bar yAxisId="pcs" dataKey="planned" name="Planned (pcs)" fill="var(--border-strong)" isAnimationActive={false} radius={[3, 3, 0, 0]} />
-          <Bar yAxisId="pcs" dataKey="actual" name="Actual (pcs)" fill="var(--accent)" isAnimationActive={false} radius={[3, 3, 0, 0]} />
+          <Bar yAxisId="pcs" dataKey="actual" name="Actual (pcs)" fill="var(--chart-1)" isAnimationActive={false} radius={[3, 3, 0, 0]} />
           <Line yAxisId="pct" dataKey="efficiencyPct" name="Efficiency (%)" stroke="var(--info)" dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
         </ComposedChart>
       </ResponsiveContainer>

@@ -86,7 +86,7 @@ export function QualitySummary() {
                         <span className="tabular-nums text-fg-secondary">{c.count} · {c.sharePct.toFixed(0)}%</span>
                       </div>
                       <div className="mt-1 h-1.5 rounded-full bg-surface-3 overflow-hidden" role="presentation">
-                        <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.max(2, c.sharePct)}%` }} />
+                        <div className="h-full rounded-full bg-[var(--chart-1)]" style={{ width: `${Math.max(2, c.sharePct)}%` }} />
                       </div>
                     </li>
                   ))}
@@ -186,7 +186,7 @@ function DailyChart({ daily }: { daily: QcSummary["daily"] }) {
               );
             }}
           />
-          <Line type="monotone" dataKey="rate" stroke="var(--accent)" strokeWidth={2} dot={{ r: 4, strokeWidth: 0, fill: "var(--accent)" }}
+          <Line type="monotone" dataKey="rate" stroke="var(--chart-1)" strokeWidth={2} dot={{ r: 4, strokeWidth: 0, fill: "var(--chart-1)" }}
             activeDot={{ r: 5 }} connectNulls={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>

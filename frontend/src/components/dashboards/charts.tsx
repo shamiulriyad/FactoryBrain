@@ -8,7 +8,7 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
-const LIME = "#CFDC5A";
+const LIME = "var(--chart-1)";
 const TRACK = "var(--bg-surface-3)";
 
 const fmt = (n: number) => n.toLocaleString("en-US");

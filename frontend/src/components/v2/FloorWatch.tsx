@@ -203,7 +203,7 @@ export function FloorWatch() {
   );
 
   return (
-    <div className="relative border border-white/10 lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="relative border border-site-fg/10 lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
       <Corners />
       <div ref={frame} className="relative aspect-[4/3] overflow-hidden bg-black sm:aspect-video" data-testid="floor-watch">
         {/* The stage keeps the footage's shape; phones crop its empty right side. */}
@@ -252,20 +252,20 @@ export function FloorWatch() {
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-col border-t border-white/10 lg:border-l lg:border-t-0">
-        <dl className="grid grid-cols-3 border-b border-white/10">
+      <div className="flex min-w-0 flex-col border-t border-site-fg/10 lg:border-l lg:border-t-0">
+        <dl className="grid grid-cols-3 border-b border-site-fg/10">
           {[
             { label: "In view", value: states.length },
             { label: "Working", value: states.filter((s) => s === WORKING).length, lime: true },
             { label: "No movement", value: states.filter((s) => s === STILL).length },
           ].map((s, i) => (
-            <div key={s.label} className={cn("flex flex-col justify-between gap-2 px-4 py-4", i > 0 && "border-l border-white/10")}>
-              <dt className="v2-mono text-[0.52rem] leading-snug text-white/55">{s.label}</dt>
+            <div key={s.label} className={cn("flex flex-col justify-between gap-2 px-4 py-4", i > 0 && "border-l border-site-fg/10")}>
+              <dt className="v2-mono text-[0.52rem] leading-snug text-site-fg/55">{s.label}</dt>
               <dd className={cn("text-[2rem] font-light tabular-nums leading-none tracking-[-0.03em]", s.lime && "v2-lime")}>{two(s.value)}</dd>
             </div>
           ))}
         </dl>
-        <p className="v2-mono flex items-center justify-between gap-3 px-4 pb-3 pt-4 text-[0.55rem] text-white/55">
+        <p className="v2-mono flex items-center justify-between gap-3 px-4 pb-3 pt-4 text-[0.55rem] text-site-fg/55">
           <span>Signals to the monitoring room</span>
           <span className="shrink-0 tabular-nums">{(step * STEP).toFixed(1)} s</span>
         </p>
@@ -273,19 +273,19 @@ export function FloorWatch() {
         <div className="relative h-56 overflow-hidden lg:h-auto lg:flex-1">
           <ol className="absolute inset-x-0 top-0 px-4">
             {feed.map(([at, id, what, why]) => (
-              <li key={`${at}-${id}-${what}`} className="v2-row-in flex items-start gap-3 border-t border-white/10 py-2.5">
-                <span aria-hidden className={cn("mt-[0.4rem] size-1.5 shrink-0", what === "WORKING" ? "bg-[rgb(var(--v2-lime))]" : "bg-white/30")} />
+              <li key={`${at}-${id}-${what}`} className="v2-row-in flex items-start gap-3 border-t border-site-fg/10 py-2.5">
+                <span aria-hidden className={cn("mt-[0.4rem] size-1.5 shrink-0", what === "WORKING" ? "bg-[rgb(var(--v2-lime))]" : "bg-site-fg/30")} />
                 <span className="min-w-0 flex-1 text-[0.82rem] leading-snug">
-                  <span className={what === "WORKING" ? "text-white" : "text-white/60"}>
+                  <span className={what === "WORKING" ? "text-site-fg" : "text-site-fg/60"}>
                     Person {id} {SAYS[what]}
                   </span>
-                  {WHY[why] && <span className="block text-[0.72rem] text-white/50">{WHY[why]}</span>}
+                  {WHY[why] && <span className="block text-[0.72rem] text-site-fg/50">{WHY[why]}</span>}
                 </span>
-                <span className="v2-mono shrink-0 pt-0.5 text-[0.55rem] tabular-nums text-white/50">{at.toFixed(1)} s</span>
+                <span className="v2-mono shrink-0 pt-0.5 text-[0.55rem] tabular-nums text-site-fg/50">{at.toFixed(1)} s</span>
               </li>
             ))}
           </ol>
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[rgb(var(--v2-ink))] to-transparent" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-site-bg to-transparent" />
         </div>
       </div>
     </div>

@@ -22,7 +22,7 @@ export function FloorKey({
       aria-hidden="true"
       className={cn(
         "relative inline-flex size-7 shrink-0 items-center justify-center rounded-full border font-display text-[15px] font-bold leading-none",
-        active ? "border-sb-accent bg-sb-accent text-sb-ink" : "border-[#3a4452] bg-sb-input text-sb-text",
+        active ? "border-sb-accent bg-sb-accent light:border-transparent text-sb-ink" : "border-[#3a4452] light:border-sb-border bg-sb-input text-sb-text",
       )}
     >
       {code}

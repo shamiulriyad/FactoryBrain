@@ -35,7 +35,7 @@ export function WorkloadBars({ stations, metrics, testId }: { stations: LayoutSt
             <span className="text-fg-tertiary tabular-nums">WS {s.stationNo}</span>
             <div>
               <div className="h-2.5 rounded-full bg-surface-3 overflow-hidden" role="presentation">
-                <div className={cn("h-full rounded-full", s.stationNo === metrics.bottleneckStationNo ? "bg-[var(--risk-high)]" : "bg-[var(--accent)]")}
+                <div className={cn("h-full rounded-full", s.stationNo === metrics.bottleneckStationNo ? "bg-[var(--risk-high)]" : "bg-[var(--chart-1)]")}
                   style={{ width: `${Math.max(2, (s.loadMinutes / max) * 100)}%` }} />
               </div>
               <p className="mt-0.5 text-fg-secondary truncate" title={s.operations.join(", ")}>

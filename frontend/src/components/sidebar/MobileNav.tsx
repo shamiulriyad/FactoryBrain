@@ -73,7 +73,7 @@ export function MobileNav({ open, onClose }: { open: boolean; onClose: () => voi
         role="dialog"
         aria-modal="true"
         aria-label="Navigation"
-        className="absolute inset-y-0 left-0 w-[264px] max-w-[85vw] shadow-[8px_0_32px_rgba(0,0,0,0.45)] motion-safe:animate-[sb-slide_200ms_ease-out]"
+        className="absolute inset-y-0 left-0 w-[264px] max-w-[85vw] shadow-[8px_0_32px_rgba(0,0,0,0.45)] light:shadow-[8px_0_24px_rgba(12,12,12,0.1)] motion-safe:animate-[sb-slide_200ms_ease-out]"
       >
         <Sidebar mode="drawer" onClose={onClose} />
       </div>

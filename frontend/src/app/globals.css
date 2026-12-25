@@ -65,10 +65,11 @@
   }
 }
 
-/* ----- Theme variables (light + dark). The same role name is reused
-       across themes so component classes do not branch by theme. ----- */
+/* ----- Theme variables. html.dark (the default) and html.light hold the two
+       themes under the same role names, so component classes do not branch by
+       theme; lib/theme.ts decides which class <html> carries. :root holds the
+       values both start from. ----- */
 @layer base {
-  /* Dark: the brand on deep navy. */
   :root {
     color-scheme: dark;
     /* Logo colours (components/brand/Logo.tsx, tone="auto"). */
@@ -194,130 +195,28 @@
     --glass-shadow: 0 24px 48px rgba(3, 10, 18, 0.5);
   }
 
-  /* Light (default): white and off-white surfaces, navy type, emerald accent. */
-  html.light {
-    --logo-ink: #16324F;
-    --logo-accent: #059669;
-    color-scheme: light;
-
-    --bg-canvas: rgb(var(--brand-offwhite));
-    --bg-sidebar: rgb(var(--brand-navy-deep));
-    --bg-surface: rgb(var(--brand-white));
-    --bg-surface-2: #EFF3F7;                      /* 60% off-white + 40% border */
-    --bg-surface-3: rgb(var(--brand-border));
-    --bg-glass: rgb(var(--brand-white));
-    --bg-overlay: rgba(16, 38, 61, 0.45);
-
-    --border-subtle: rgb(var(--brand-border));
-    --border-strong: #B0BAC8;                     /* 60% border + 40% muted */
-    --grid-line: rgba(22, 50, 79, 0.05);
-
-    --fg-primary: rgb(var(--brand-text));
-    --fg-secondary: rgb(var(--brand-body));
-    --fg-tertiary: rgb(var(--brand-muted));
-
-    --accent-rgb: var(--brand-emerald-ink);
-    --accent: rgb(var(--brand-emerald-ink));
-    --accent-strong: rgb(var(--brand-emerald-ink-hover));
-    --accent-soft: rgb(var(--brand-emerald-light) / 0.75);
-    --accent-border: rgba(5, 150, 105, 0.38);
-    --accent-fg-on-bg: #FFFFFF;
-    --info: rgb(var(--brand-info));
-    --info-soft: rgba(37, 99, 235, 0.08);
-    --info-border: rgba(37, 99, 235, 0.3);
-
-    --bench: rgb(var(--brand-navy-deep));
-    --bench-2: rgb(var(--brand-navy));
-    --bench-fg: rgb(var(--brand-offwhite));
-    --bench-muted: rgb(var(--brand-muted-on-dark));
-    --bench-border: rgba(255, 255, 255, 0.09);
-
-    --risk-low: rgb(var(--brand-success-ink));
-    --risk-low-soft: rgba(22, 163, 74, 0.1);
-    --risk-low-border: rgba(22, 163, 74, 0.34);
-    --risk-low-fg-on-bg: #FFFFFF;
-
-    --risk-medium: rgb(var(--brand-warning-ink));
-    --risk-medium-soft: rgba(245, 158, 11, 0.12);
-    --risk-medium-border: rgba(245, 158, 11, 0.45);
-    --risk-medium-fg-on-bg: #FFFFFF;
-
-    --risk-high: rgb(var(--brand-error));
-    --risk-high-soft: rgba(220, 38, 38, 0.07);
-    --risk-high-border: rgba(220, 38, 38, 0.32);
-    --risk-high-fg-on-bg: #FFFFFF;
-
-    --stage-suggested: rgb(var(--brand-muted));
-    --stage-pending: rgb(var(--brand-warning-ink));
-    --stage-executing: rgb(var(--brand-info));
-    --stage-done: rgb(var(--brand-success-ink));
-    --stage-logged: rgb(var(--brand-muted));
-
-    --btn-primary-bg: rgb(var(--brand-emerald-ink));
-    --btn-primary-bg-hover: rgb(var(--brand-emerald-ink-hover));
-    --btn-primary-fg: #FFFFFF;
-    --btn-primary-border: transparent;
-
-    --btn-secondary-bg: rgb(var(--brand-white));
-    --btn-secondary-bg-hover: rgb(var(--brand-offwhite));
-    --btn-secondary-fg: rgb(var(--brand-navy));
-    --btn-secondary-border: rgba(22, 50, 79, 0.18);
-
-    --btn-ghost-bg: transparent;
-    --btn-ghost-bg-hover: rgba(22, 50, 79, 0.06);
-    --btn-ghost-fg: rgb(var(--brand-body));
-    --btn-ghost-fg-hover: rgb(var(--brand-navy));
-    --btn-ghost-border: transparent;
-
-    --btn-danger-bg: rgb(var(--brand-white));
-    --btn-danger-bg-hover: rgba(220, 38, 38, 0.06);
-    --btn-danger-fg: rgb(var(--brand-error));
-    --btn-danger-border: rgba(220, 38, 38, 0.4);
-
-    --btn-success-bg: rgb(var(--brand-success-ink));
-    --btn-success-bg-hover: #0E6630;              /* success × 0.63 */
-    --btn-success-fg: #FFFFFF;
-    --btn-success-border: transparent;
-
-    --agent-sales: #1F6A8C;
-    --agent-sales-bg: rgba(31, 106, 140, 0.12);
-    --agent-marketing: #A33D7E;
-    --agent-marketing-bg: rgba(163, 61, 126, 0.12);
-    --agent-inventory: #8C5A1F;
-    --agent-inventory-bg: rgba(140, 90, 31, 0.12);
-    --agent-cx: #8C2F3D;
-    --agent-cx-bg: rgba(140, 47, 61, 0.12);
-    --agent-finance: #1F6E4A;
-    --agent-finance-bg: rgba(31, 110, 74, 0.12);
-    --agent-policy: #4A5163;
-    --agent-policy-bg: rgba(74, 81, 99, 0.12);
-    --agent-automation: #5A3FA0;
-    --agent-automation-bg: rgba(90, 63, 160, 0.12);
-
-    --focus-ring: rgb(var(--brand-emerald));
-    --selection-bg: rgba(5, 150, 105, 0.18);
-
-    --chart-grid: rgba(22, 50, 79, 0.06);
-    --chart-axis: rgba(22, 50, 79, 0.12);
-    --world-dot: rgba(22, 50, 79, 0.08);
-
-    --shadow-card: 0 1px 2px rgba(16, 38, 61, 0.06), 0 1px 1px rgba(16, 38, 61, 0.03);
-    --shadow-pop: 0 18px 44px rgba(16, 38, 61, 0.16);
-
-    --glass-alpha: 0.72;
-    --glass-blur: 18px;
-    --glass-saturation: 140%;
-    --glass-border: rgba(16, 38, 61, 0.12);
-    --glass-highlight: rgba(255, 255, 255, 0.6);
-    --glass-shadow: 0 24px 48px rgba(16, 38, 61, 0.2);
-  }
-
-  /* ----- The app in the website's design: ink and lime. html.app-mono is added
-         by the /app layout (so portals are covered); html.dark is the only theme,
-         so onboarding, 404 and other pages outside the shell match. The public
-         site (.site-v2) and the sign-in pages (.auth-v2) set their own tokens.
+  /* ----- Dark: ink and lime, the default theme. Used by the signed-in app, the
+         public site and the sign-in pages alike. The public site (.site-v2) and the
+         sign-in pages (.auth-v2) adjust a few tokens further down.
          Status colours (green / amber / red) stay: they carry meaning. ----- */
-  html.app-mono, html.dark {
+  html.dark {
+    /* Public pages (Tailwind: site-*): ground, cards, text and line colour, accent text. */
+    --site-bg: 12 12 12; --site-alt: 17 17 17; --site-card: 20 20 20;
+    --site-fg: 255 255 255;
+    --site-accent: 207 220 90;
+    --site-lime-hover: 255 255 255;
+    /* Faded text (site-fg/45) is multiplied by this, so light mode can keep it readable. */
+    --site-text-boost: 1;
+    /* How much of a data colour is kept (lib/markColor.ts). */
+    --mark-keep: 100%;
+    /* Lime as a fill, with --accent-fg-on-bg on it. --accent is for text, lines and icons. */
+    --accent-fill-rgb: 207 220 90;
+    /* First chart series; the other five are the same in both themes (moduleCharts.tsx). */
+    --chart-1-rgb: 207 220 90; --chart-1: #CFDC5A;
+    --avatar-fg: #FFFFFF;
+    --minimap-mask: rgba(0, 0, 0, 0.4);
+    --sb-accent-fill: 207 220 90; --sb-ok-fill: var(--sb-ok); --sb-watch-fill: var(--sb-watch); --sb-act-fill: var(--sb-act);
+
     --logo-ink: #FFFFFF; --logo-accent: #CFDC5A;
     --bg-canvas: #0C0C0C;
     --bg-sidebar: #0C0C0C;
@@ -364,48 +263,101 @@
     --sb-accent: 207 220 90; --sb-ink: 12 12 12;
   }
 
-  html.light.app-mono {
-    --logo-ink: #0A0A0A; --logo-accent: #0A0A0A;
-    --bg-canvas: #FAFAFA;
-    --bg-sidebar: #FFFFFF;
-    --bg-surface: #FFFFFF;
-    --bg-surface-2: #F5F5F5;
-    --bg-surface-3: #E5E5E5;
-    --bg-glass: #FFFFFF;
-    --bg-overlay: rgba(0, 0, 0, 0.45);
-    --border-subtle: #E5E5E5;
-    --border-strong: #CFCFCF;
-    --grid-line: rgba(0, 0, 0, 0.05);
-    --fg-primary: #0A0A0A;
-    --fg-secondary: #404040;
-    --fg-tertiary: #737373;
-    --accent-rgb: 10 10 10;
-    --accent: #0A0A0A;
-    --accent-strong: #000000;
-    --accent-soft: rgba(0, 0, 0, 0.05);
-    --accent-border: rgba(0, 0, 0, 0.35);
-    --accent-fg-on-bg: #FFFFFF;
-    --info: #262626;
-    --info-soft: rgba(0, 0, 0, 0.05);
-    --info-border: rgba(0, 0, 0, 0.25);
-    --bench: #FFFFFF; --bench-2: #F5F5F5; --bench-fg: #0A0A0A; --bench-muted: #737373; --bench-border: #E5E5E5;
-    --btn-primary-bg: #0A0A0A; --btn-primary-bg-hover: #262626; --btn-primary-fg: #FFFFFF; --btn-primary-border: transparent;
-    --btn-secondary-bg: #FFFFFF; --btn-secondary-bg-hover: #F5F5F5; --btn-secondary-fg: #0A0A0A; --btn-secondary-border: #CFCFCF;
-    --btn-ghost-bg-hover: rgba(0, 0, 0, 0.06); --btn-ghost-fg: #404040; --btn-ghost-fg-hover: #000000;
-    --btn-success-bg: #0A0A0A; --btn-success-bg-hover: #262626; --btn-success-fg: #FFFFFF;
-    --focus-ring: #0A0A0A;
-    --selection-bg: rgba(0, 0, 0, 0.16);
-    --chart-grid: rgba(0, 0, 0, 0.06);
-    --chart-axis: rgba(0, 0, 0, 0.14);
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05);
-    --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.18);
-    --glass-border: rgba(0, 0, 0, 0.12);
+  /* ----- Light: the same ink and lime on white. Lime keeps its place as a fill
+         with ink on it. As text or a thin line on white it can't be read (1.5:1),
+         so --accent is the same hue taken down to a readable olive (6.1:1), and
+         status text uses darker steps of the same green, amber and red. ----- */
+  html.light {
+    color-scheme: light;
+    --logo-ink: #0C0C0C; --logo-accent: #5F6711;
+    --site-bg: 255 255 255; --site-alt: 248 248 246; --site-card: 255 255 255;
+    --site-fg: 12 12 12;
+    --site-accent: 95 103 17;
+    --site-lime-hover: 225 234 140;
+    --site-text-boost: 1.45;
+    --mark-keep: 55%;
 
-    --sb-bg: 255 255 255; --sb-input: 245 245 245; --sb-border: 229 229 229; --sb-divider: 237 237 237;
-    --sb-active: 238 238 238; --sb-hover: 245 245 245;
-    --sb-text: 10 10 10; --sb-dim: 64 64 64; --sb-muted: 115 115 115; --sb-label: 115 115 115;
-    --sb-accent: 10 10 10; --sb-ink: 255 255 255;
+    --bg-canvas: #FFFFFF;
+    --bg-sidebar: #F8F8F6;
+    --bg-surface: #FFFFFF;
+    --bg-surface-2: #F4F4F2;
+    --bg-surface-3: #E9E9E6;
+    --bg-glass: #FFFFFF;
+    --bg-overlay: rgba(12, 12, 12, 0.45);
+    --border-subtle: #E5E5E5;
+    --border-strong: #BFBFBB;
+    --grid-line: rgba(12, 12, 12, 0.05);
+    --fg-primary: #0C0C0C;
+    --fg-secondary: #737373;
+    --fg-tertiary: #737373;
+    --accent-rgb: 95 103 17;
+    --accent: #5F6711;
+    --accent-strong: #474D0C;
+    --accent-soft: rgba(207, 220, 90, 0.22);
+    --accent-border: rgba(140, 152, 32, 0.6);
+    --accent-fg-on-bg: #0C0C0C;
+    --accent-fill-rgb: 207 220 90;
+    --chart-1-rgb: 140 152 32; --chart-1: #8C9820;
+    --avatar-fg: #0C0C0C;
+    --minimap-mask: rgba(12, 12, 12, 0.12);
+    --info: #404040;
+    --info-soft: rgba(12, 12, 12, 0.04);
+    --info-border: rgba(12, 12, 12, 0.18);
+    --bench: #FFFFFF; --bench-2: #F4F4F2; --bench-fg: #0C0C0C; --bench-muted: #737373; --bench-border: #E5E5E5;
+
+    --risk-low: #117A38; --risk-low-soft: rgba(103, 195, 137, 0.14); --risk-low-border: rgba(103, 195, 137, 0.6); --risk-low-fg-on-bg: #FFFFFF;
+    --risk-medium: #8A5906; --risk-medium-soft: rgba(245, 158, 11, 0.12); --risk-medium-border: rgba(245, 158, 11, 0.55); --risk-medium-fg-on-bg: #FFFFFF;
+    --risk-high: #C62828; --risk-high-soft: rgba(231, 103, 103, 0.12); --risk-high-border: rgba(231, 103, 103, 0.6); --risk-high-fg-on-bg: #FFFFFF;
+    --stage-suggested: #737373; --stage-pending: #8A5906; --stage-executing: #2F6FC4; --stage-done: #117A38; --stage-logged: #737373;
+
+    --btn-primary-bg: #CFDC5A; --btn-primary-bg-hover: #E1EA8C; --btn-primary-fg: #0C0C0C; --btn-primary-border: transparent;
+    --btn-secondary-bg: #FFFFFF; --btn-secondary-bg-hover: #F4F4F2; --btn-secondary-fg: #0C0C0C; --btn-secondary-border: #D4D4D0;
+    --btn-ghost-bg: transparent; --btn-ghost-bg-hover: #F4F4F2; --btn-ghost-fg: #6A6A68; --btn-ghost-fg-hover: #0C0C0C; --btn-ghost-border: transparent;
+    --btn-danger-bg: #FFFFFF; --btn-danger-bg-hover: rgba(231, 103, 103, 0.12); --btn-danger-fg: #C62828; --btn-danger-border: rgba(198, 40, 40, 0.45);
+    --btn-success-bg: #CFDC5A; --btn-success-bg-hover: #E1EA8C; --btn-success-fg: #0C0C0C; --btn-success-border: transparent;
+
+    --agent-sales: #1F6A8C; --agent-sales-bg: rgba(31, 106, 140, 0.12);
+    --agent-marketing: #A33D7E; --agent-marketing-bg: rgba(163, 61, 126, 0.12);
+    --agent-inventory: #8C5A1F; --agent-inventory-bg: rgba(140, 90, 31, 0.12);
+    --agent-cx: #8C2F3D; --agent-cx-bg: rgba(140, 47, 61, 0.12);
+    --agent-finance: #1F6E4A; --agent-finance-bg: rgba(31, 110, 74, 0.12);
+    --agent-policy: #4A5163; --agent-policy-bg: rgba(74, 81, 99, 0.12);
+    --agent-automation: #5A3FA0; --agent-automation-bg: rgba(90, 63, 160, 0.12);
+
+    --focus-ring: #5F6711;
+    --selection-bg: rgba(207, 220, 90, 0.5);
+    --chart-grid: rgba(12, 12, 12, 0.07);
+    --chart-axis: rgba(12, 12, 12, 0.16);
+    --world-dot: rgba(12, 12, 12, 0.1);
+    --radius-card: 0px;
+    --radius-control: 0px;
+    --shadow-card: none;
+    --shadow-pop: 0 14px 36px rgba(12, 12, 12, 0.12);
+    --glass-border: #E5E5E5;
+    --glass-highlight: rgba(255, 255, 255, 0.6);
+    --glass-shadow: 0 18px 40px rgba(12, 12, 12, 0.12);
+
+    --sb-bg: 248 248 246; --sb-input: 255 255 255; --sb-border: 229 229 229; --sb-divider: 236 236 234;
+    --sb-active: 233 233 230; --sb-hover: 241 241 238;
+    --sb-text: 12 12 12; --sb-dim: 82 82 80; --sb-muted: 106 106 104; --sb-label: 106 106 104;
+    --sb-accent: 95 103 17; --sb-ink: 12 12 12;
+    --sb-ok: 16 112 52; --sb-watch: 138 89 6; --sb-act: 198 40 40;
+    /* Dots and count badges carry ink, so they keep the brighter status colours. */
+    --sb-accent-fill: 207 220 90; --sb-ok-fill: 103 195 137; --sb-watch-fill: 245 158 11; --sb-act-fill: 231 103 103;
   }
+
+  /* Grey text sits a step darker on the grey and tinted surfaces, to stay above 4.5:1. */
+  html.light :is(.bg-surface-2, .bg-surface-3, .surface-2, .badge, .kbd, [class*="bg-[var(--bg-surface-2)]"], [class*="-soft)]"], .data-table thead th, .data-table tbody tr:hover, .data-table tbody tr[data-selected="true"]),
+  html.light .hover\:bg-surface-2:hover {
+    --fg-secondary: #6A6A68;
+    --fg-tertiary: #6A6A68;
+  }
+
+  /* A chart legend is named by its swatch; its words stay readable. */
+  html.light .recharts-legend-item-text { color: var(--fg-secondary) !important; }
+
+  /* One step when the theme is switched, no fades at different speeds. */
+  html.theme-switching, html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after { transition: none !important; }
 
   html {
     scrollbar-color: var(--border-strong) transparent;
@@ -940,8 +892,7 @@
   .site-root {
     font-family: var(--font-plex), system-ui, sans-serif;
     color: rgb(var(--brand-body));
-    background: #fff;
-    color-scheme: light;
+    background: rgb(var(--site-bg));
     font-feature-settings: "ss01";
   }
   .site-root :focus-visible {
@@ -1083,26 +1034,32 @@
   }
 }
 
-/* ----- /v2 homepage (app/v2): black, one lime accent, grayscale footage,
-   thin type and small mono labels with corner marks. ----- */
+/* ----- Homepage, header and footer (components/v2): ink or white ground, one
+   lime accent, grayscale footage, thin type and small mono labels with corner
+   marks. ----- */
 @layer components {
   .v2-root {
     --v2-lime: 207 220 90;      /* #CFDC5A */
     --v2-ink: 12 12 12;         /* #0C0C0C */
-    --v2-paper: 236 236 236;    /* #ECECEC */
+    --v2-paper: 236 236 236;    /* #ECECEC: the grey light sections */
+    --v2-soft: 252 252 252;     /* #FCFCFC: the white light sections */
     font-family: var(--font-v2), system-ui, sans-serif;
-    background: rgb(var(--v2-ink));
-    color: #F4F4F2;
-    color-scheme: dark;
+    background: rgb(var(--site-bg));
+    color: var(--fg-primary);
     -webkit-font-smoothing: antialiased;
   }
-  .v2-root :focus-visible { outline: 2px solid rgb(var(--v2-lime)); outline-offset: 3px; }
+  html.light .v2-root { --v2-paper: 244 244 242; --v2-soft: 248 248 246; }
+  /* Faded black on the light sections, for small labels: at least 4.5:1. */
+  :where(html.light) body :is(.text-black\/40, .text-black\/45, .text-black\/50) { color: rgb(0 0 0 / 0.6); }
+  .v2-root :focus-visible { outline: 2px solid rgb(var(--site-accent)); outline-offset: 3px; }
   .v2-root ::selection { background: rgb(var(--v2-lime)); color: rgb(var(--v2-ink)); }
   .v2-mono { font-family: var(--font-plex-mono), ui-monospace, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
-  .v2-lime { color: rgb(var(--v2-lime)); }
+  /* Lime words in a line of text (olive on white). */
+  .v2-lime { color: rgb(var(--site-accent)); }
   .v2-bg-lime { background: rgb(var(--v2-lime)); color: rgb(var(--v2-ink)); }
   /* The footage: grayscale, a little darker, like the reference. */
   .v2-gray { filter: grayscale(1) contrast(1.08) brightness(0.62); }
+  html.light .v2-gray { filter: grayscale(1) contrast(0.95) brightness(1.08); }
   /* Corner marks: four small squares at the corners of a framed element. */
   .v2-corner { position: absolute; width: 5px; height: 5px; background: rgb(var(--v2-lime)); }
   /* Fine grid on light sections. */
@@ -1112,7 +1069,7 @@
       linear-gradient(to bottom, rgb(0 0 0 / 0.045) 1px, transparent 1px);
     background-size: 56px 56px;
   }
-  .v2-outline-text { fill: none; stroke: rgb(255 255 255 / 0.16); stroke-width: 1; }
+  .v2-outline-text { fill: none; stroke: rgb(var(--site-fg) / 0.16); stroke-width: 1; }
   /* The intro: shown once per session, gone on its own even without JS. */
   html.v2-seen .v2-intro { display: none; }
   /* How-it-works progress bar: full and still when motion is reduced. */
@@ -1156,10 +1113,11 @@
 }
 
 
-/* ── Inner public pages in the dark/lime design ────────────────────────────
+/* ── Inner public pages in the ink/lime design ─────────────────────────────
    The (site) layout puts .site-v2 on <main>. Inner pages are built from
-   brand-* tokens, so remapping those tokens here turns every inner page dark
-   with a lime accent, without touching the signed-in app. The homepage and
+   brand-* tokens, so remapping those tokens here gives every inner page the
+   ink ground with a lime accent (or white with olive text, in light mode),
+   without touching the signed-in app. The homepage and
    /brand are .v2-root pages and use their own --v2-* tokens, not brand-*. */
 .site-v2 {
   --brand-white: 20 20 20;            /* cards, inputs */
@@ -1187,13 +1145,38 @@
   --brand-body-on-dark: 186 186 182;
   --brand-muted-on-dark: 140 140 136;
   --font-heading: var(--font-v2);
-  background: #0C0C0C;
+  background: rgb(var(--site-bg));
   color: rgb(var(--brand-body));
   font-family: var(--font-v2), system-ui, sans-serif;
   font-feature-settings: normal;
-  color-scheme: dark;
 }
-.site-v2 :focus-visible { outline: 2px solid #CFDC5A; outline-offset: 3px; }
+html.light .site-v2 {
+  --brand-white: 255 255 255;
+  --brand-offwhite: 248 248 246;
+  --brand-border: 229 229 229;
+  --brand-text: 12 12 12;
+  --brand-body: 106 106 104;
+  --brand-muted: 106 106 104;
+  --brand-navy: 12 12 12;             /* icon tiles, step numbers: ink with white on it */
+  --brand-navy-deep: 248 248 246;
+  --brand-emerald: 140 152 32;        /* lines, rings and icons */
+  --brand-emerald-light: 241 244 208; /* pale lime fill */
+  --brand-emerald-ink: 95 103 17;
+  --brand-emerald-ink-hover: 71 77 12;
+  --brand-emerald-on-dark: 95 103 17;
+  --brand-marigold: 207 220 90;
+  --brand-marigold-light: 241 244 208;
+  --brand-marigold-ink: 95 103 17;
+  --brand-marigold-on-dark: 95 103 17;
+  --brand-success: 17 122 56;
+  --brand-success-ink: 17 122 56;
+  --brand-warning-ink: 138 89 6;
+  --brand-error: 198 40 40;
+  --brand-info: 40 100 182;
+  --brand-body-on-dark: 106 106 104;
+  --brand-muted-on-dark: 106 106 104;
+}
+.site-v2 :focus-visible { outline: 2px solid rgb(var(--site-accent)); outline-offset: 3px; }
 .site-v2 ::selection { background: #CFDC5A; color: #0C0C0C; }
 .site-v2 .font-plex { font-family: var(--font-v2), system-ui, sans-serif; }
 .site-v2 .font-heading { font-family: var(--font-v2), system-ui, sans-serif; letter-spacing: -0.02em; }
@@ -1209,32 +1192,46 @@
 .site-v2 .bg-white { background-color: rgb(var(--brand-white)); }
 .site-v2 .v2-root .bg-white { background-color: #fff; }
 
-.site-v2 .site-hero { background: #0C0C0C; }
+.site-v2 .site-hero { background: rgb(var(--site-bg)); }
 .site-v2 .site-grid {
   background-image:
-    linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+    linear-gradient(to right, rgb(var(--site-fg) / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--site-fg) / 0.035) 1px, transparent 1px);
 }
-.site-v2 .site-on-dark { background: #111; }
-.site-v2 .site-cta { background: #141414; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
-.site-v2 .site-warm { background: #111; }
+.site-v2 .site-on-dark { background: rgb(var(--site-alt)); }
+.site-v2 .site-cta { background: rgb(var(--site-card)); box-shadow: inset 0 0 0 1px rgb(var(--site-fg) / 0.1); }
+html.light .site-v2 .site-cta { background: rgb(var(--site-alt)); }
+html.light .site-v2 .site-hero-grid {
+  background-image:
+    linear-gradient(to right, rgb(var(--site-fg) / 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--site-fg) / 0.04) 1px, transparent 1px);
+}
+.site-v2 .site-warm { background: rgb(var(--site-alt)); }
 .site-v2 .site-weave { display: none; }
 .site-v2 .site-thread { display: none; }
-.site-v2 .site-hero-dark { background: #0C0C0C; }
-.site-v2 .site-hero-accent { background: none; color: #CFDC5A; -webkit-background-clip: border-box; background-clip: border-box; }
+.site-v2 .site-hero-dark { background: rgb(var(--site-bg)); }
+.site-v2 .site-hero-accent { background: none; color: rgb(var(--site-accent)); -webkit-background-clip: border-box; background-clip: border-box; }
 .site-v2 .site-eyebrow { font-family: var(--font-plex-mono), ui-monospace, monospace; letter-spacing: 0.08em; }
 .site-v2 .site-eyebrow::before { width: 6px; height: 6px; border-radius: 0; background: #CFDC5A; }
 .site-v2 .site-prose h2, .site-v2 .site-prose h3 { font-family: var(--font-v2), sans-serif; font-weight: 400; }
-.site-v2 .site-prose a { color: #CFDC5A; }
+.site-v2 .site-prose a { color: rgb(var(--site-accent)); }
 .site-v2 .site-tbc { background: rgb(240 180 70 / 0.12); }
 /* Selected chips and tabs (navy fill on the light site) become lime. */
 .site-v2 .border-brand-navy.bg-brand-navy { background-color: #CFDC5A; border-color: #CFDC5A; color: #0C0C0C; }
 
 /* ── Sign-in, password and demo-entry pages in the dark/lime design ────────
-   AuthPage and the /explore-demo screens put .auth-v2 (with .dark) on their
-   root. The app's own theme tokens are remapped here, so the shared form
-   controls (Button, Input, Callout) follow without changes. */
+   AuthPage and the /explore-demo screens put .auth-v2 on their root. The app's
+   own theme tokens are adjusted here, so the shared form controls (Button,
+   Input, Callout) follow without changes. */
 .auth-v2 {
+  --radius-card: 0px;
+  --radius-control: 0px;
+  background: var(--bg-canvas);
+  color: var(--fg-secondary);
+  font-family: var(--font-v2), system-ui, sans-serif;
+}
+/* Dark only: softer greys and tints than the app's. Light uses html.light as it is. */
+html.dark .auth-v2 {
   --bg-canvas: #0C0C0C;
   --bg-surface: #141414;
   --bg-surface-2: #1A1A1A;
@@ -1280,18 +1277,9 @@
   --btn-ghost-border: transparent;
   --focus-ring: #CFDC5A;
   --selection-bg: rgba(207, 220, 90, 0.35);
-  --radius-card: 0px;
-  --radius-control: 0px;
-  --shadow-card: none;
   --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.6);
-  --logo-ink: #FFFFFF;
-  --logo-accent: #CFDC5A;
-  color-scheme: dark;
-  background: #0C0C0C;
-  color: var(--fg-secondary);
-  font-family: var(--font-v2), system-ui, sans-serif;
 }
-.auth-v2 :focus-visible { outline-color: #CFDC5A; }
+.auth-v2 :focus-visible { outline-color: var(--focus-ring); }
 .auth-v2 ::selection { background: #CFDC5A; color: #0C0C0C; }
 /* Square corners, as on the website; round dots and pills stay round. */
 .auth-v2 :is(.rounded, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) { border-radius: 0; }
@@ -1305,7 +1293,7 @@
 html.app-mono body, html.app-mono .font-plex { font-family: var(--font-v2), system-ui, sans-serif; }
 html.app-mono :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) { border-radius: 0; }
 /* Section labels: the website's mono label with a lime square. */
-html.app-mono .eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--font-plex-mono), ui-monospace, monospace; font-weight: 500; letter-spacing: 0.08em; color: #CFDC5A; }
+html.app-mono .eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--font-plex-mono), ui-monospace, monospace; font-weight: 500; letter-spacing: 0.08em; color: var(--accent); }
 html.app-mono .eyebrow::before { content: ""; width: 6px; height: 6px; background: #CFDC5A; flex-shrink: 0; }
 
 /* App type: Inter Tight runs narrow, so heavy weights and tight tracking read
@@ -1314,5 +1302,5 @@ html.app-mono .font-semibold { font-weight: 500; }
 html.app-mono .font-bold { font-weight: 600; }
 html.app-mono .tracking-tight { letter-spacing: -0.01em; }
 
-/* Native date and time pickers follow the dark app (calendar icon and popup). */
+/* Native date and time pickers follow the dark theme (calendar icon and popup). */
 html.dark input[type="date"], html.dark input[type="datetime-local"], html.dark input[type="time"], html.dark input[type="month"] { color-scheme: dark; }

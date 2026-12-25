@@ -70,7 +70,7 @@ export default function HowItWorksPage() {
         <Section key={p.n} tone={i % 2 === 0 ? "off" : "white"} label={`ph-${p.n}`} className="py-16 md:py-20">
           <Container wide className="grid items-center gap-12 lg:grid-cols-2">
             <div className={i % 2 ? "lg:order-last" : undefined}>
-              <p className="font-plexmono text-[3rem] font-medium leading-none text-brand-emerald/30">{p.n}</p>
+              <p className="font-plexmono text-[3rem] font-medium leading-none text-brand-emerald/30 light:text-brand-emerald/50">{p.n}</p>
               <h2 id={`ph-${p.n}`} className="mt-4 font-heading text-[2rem] font-semibold tracking-[-0.02em] text-brand-text">
                 {p.title}
               </h2>

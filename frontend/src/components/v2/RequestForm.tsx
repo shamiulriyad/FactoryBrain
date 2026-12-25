@@ -40,7 +40,7 @@ export function RequestForm() {
 
   if (state === "sent") {
     return (
-      <p role="status" className="relative border border-[rgb(var(--v2-lime))]/40 p-4 text-[0.92rem]">
+      <p role="status" className="relative border border-site-accent/40 p-4 text-[0.92rem]">
         <Corners />
         Thank you. We&apos;ll write to you to set up the demo.
       </p>
@@ -52,7 +52,7 @@ export function RequestForm() {
       <label htmlFor={`${id}-email`} className="sr-only">
         Work email
       </label>
-      <div className="relative flex border border-white/15 bg-white/[0.04] p-1.5">
+      <div className="relative flex border border-site-fg/15 bg-site-fg/[0.04] p-1.5">
         <Corners />
         <input
           id={`${id}-email`}
@@ -62,7 +62,7 @@ export function RequestForm() {
           placeholder="name@yourfactory.com"
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${id}-err` : undefined}
-          className="min-h-11 min-w-0 flex-1 bg-transparent px-3 text-[0.92rem] text-white placeholder:text-white/35 focus:outline-none"
+          className="min-h-11 min-w-0 flex-1 bg-transparent px-3 text-[0.92rem] text-site-fg placeholder:text-site-fg/35 focus:outline-none"
         />
         <input name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
         <button type="submit" disabled={state === "sending"} className="v2-bg-lime inline-flex min-h-11 items-center gap-2 px-4 text-[0.85rem] font-medium disabled:opacity-60">
@@ -71,7 +71,7 @@ export function RequestForm() {
         </button>
       </div>
       {error && (
-        <p id={`${id}-err`} role="alert" className="mt-2 text-[0.82rem] text-[#FCA5A5]">
+        <p id={`${id}-err`} role="alert" className="mt-2 text-[0.82rem] text-[#FCA5A5] light:text-[var(--risk-high)]">
           {error}
         </p>
       )}

@@ -1,11 +1,12 @@
 import { LAYERS, PARTS, WIRES, type LayerId } from "@/content/site/brain";
 import { cn } from "@/lib/cn";
+import { markColor } from "@/lib/markColor";
 
 /**
  * BunonBrain drawn as one brain: the 18 parts on a ring, grouped into five
  * layers, wired into the core exactly as the API's brain map wires them.
  * Pure SVG with CSS-only motion (off under prefers-reduced-motion), meant
- * for a navy ground. Decorative: the parts are listed as text next to it.
+ * for an ink ground, or white in light mode. Decorative: the parts are listed as text next to it.
  */
 
 const W = 760;
@@ -37,7 +38,7 @@ const POS = (() => {
   return pos;
 })();
 
-const colorOf = (layer: LayerId) => LAYERS.find((l) => l.id === layer)!.color;
+const colorOf = (layer: LayerId) => markColor(LAYERS.find((l) => l.id === layer)!.color);
 const partOf = (id: string) => PARTS.find((p) => p.id === id);
 const round = (n: number) => Math.round(n * 10) / 10;
 
@@ -87,18 +88,18 @@ export function BrainNetwork({
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} className={cn("h-auto w-full", className)}>
       <defs>
         <radialGradient id="bb-core" cx="50%" cy="45%" r="60%">
-          <stop offset="0" stopColor="#1E4A6E" />
-          <stop offset="1" stopColor="#0E2236" />
+          <stop offset="0" stopColor="#1E4A6E" className="light:[stop-color:#FFFFFF]" />
+          <stop offset="1" stopColor="#0E2236" className="light:[stop-color:#EEF1D6]" />
         </radialGradient>
         <radialGradient id="bb-glow" cx="50%" cy="50%" r="50%">
-          <stop offset="0" stopColor="#34D399" stopOpacity="0.28" />
-          <stop offset="1" stopColor="#34D399" stopOpacity="0" />
+          <stop offset="0" stopColor="#34D399" className="light:[stop-color:#CFDC5A]" stopOpacity="0.28" />
+          <stop offset="1" stopColor="#34D399" className="light:[stop-color:#CFDC5A]" stopOpacity="0" />
         </radialGradient>
       </defs>
 
       {/* faint orbit rings */}
-      <circle cx={CX} cy={CY} r={R} fill="none" stroke="#FFFFFF" strokeOpacity="0.07" />
-      <circle cx={CX} cy={CY} r={R * 0.62} fill="none" stroke="#FFFFFF" strokeOpacity="0.05" strokeDasharray="2 6" />
+      <circle cx={CX} cy={CY} r={R} fill="none" stroke="rgb(var(--site-fg))" strokeOpacity="0.07" />
+      <circle cx={CX} cy={CY} r={R * 0.62} fill="none" stroke="rgb(var(--site-fg))" strokeOpacity="0.05" strokeDasharray="2 6" />
       <circle cx={CX} cy={CY} r={CORE * 2.4} fill="url(#bb-glow)" />
 
       {/* wires */}
@@ -127,13 +128,13 @@ export function BrainNetwork({
       })}
 
       {/* core */}
-      <circle cx={CX} cy={CY} r={CORE + 14} fill="none" stroke="#34D399" strokeOpacity="0.35" className="bb-core-pulse" style={{ transformOrigin: `${CX}px ${CY}px` }} />
-      <circle cx={CX} cy={CY} r={CORE} fill="url(#bb-core)" stroke="#34D399" strokeOpacity="0.55" strokeWidth="1.5" />
-      <circle cx={CX} cy={CY} r={CORE - 12} fill="none" stroke="#FFFFFF" strokeOpacity="0.08" />
-      <text x={CX} y={CY - 2} textAnchor="middle" fontSize="17" fontWeight="600" fill="#FFFFFF" fontFamily="var(--font-heading), sans-serif">
+      <circle cx={CX} cy={CY} r={CORE + 14} fill="none" stroke="#34D399" strokeOpacity="0.35" className="bb-core-pulse light:stroke-[#8C9820]" style={{ transformOrigin: `${CX}px ${CY}px` }} />
+      <circle cx={CX} cy={CY} r={CORE} fill="url(#bb-core)" stroke="#34D399" strokeOpacity="0.55" strokeWidth="1.5" className="light:stroke-[#8C9820]" />
+      <circle cx={CX} cy={CY} r={CORE - 12} fill="none" stroke="rgb(var(--site-fg))" strokeOpacity="0.08" />
+      <text x={CX} y={CY - 2} textAnchor="middle" fontSize="17" fontWeight="600" fill="rgb(var(--site-fg))" fontFamily="var(--font-heading), sans-serif">
         BunonBrain
       </text>
-      <text x={CX} y={CY + 18} textAnchor="middle" fontSize="10.5" letterSpacing="2" fill="#6EE7B7" fontFamily="var(--font-plex-mono), monospace">
+      <text x={CX} y={CY + 18} textAnchor="middle" fontSize="10.5" letterSpacing="2" fill="#6EE7B7" className="light:fill-[#5F6711]" fontFamily="var(--font-plex-mono), monospace">
         CORE
       </text>
 
@@ -149,8 +150,8 @@ export function BrainNetwork({
         return (
           <g key={p.id} className="transition-opacity duration-300" opacity={dim(p.layer) ? 0.25 : 1}>
             <circle cx={x} cy={y} r="13" fill={color} fillOpacity="0.14" />
-            <circle cx={x} cy={y} r="6.5" fill={color} stroke="#0B1B2D" strokeWidth="2" />
-            <text x={lx} y={ly} textAnchor={anchor} fontSize="13.5" fontWeight="500" fill="#FFFFFF" fillOpacity="0.92" fontFamily="var(--font-plex), sans-serif">
+            <circle cx={x} cy={y} r="6.5" fill={color} stroke="#0B1B2D" strokeWidth="2" className="light:stroke-white" />
+            <text x={lx} y={ly} textAnchor={anchor} fontSize="13.5" fontWeight="500" fill="rgb(var(--site-fg))" fillOpacity="0.92" fontFamily="var(--font-plex), sans-serif">
               {p.name}
             </text>
             {showRoles && (
@@ -168,10 +169,10 @@ export function BrainNetwork({
 /** Colour key for the five layers, as text (so colour is never the only cue). */
 export function LayerLegend({ className, tone = "dark" }: { className?: string; tone?: "dark" | "light" }) {
   return (
-    <ul className={cn("flex flex-wrap gap-x-5 gap-y-2 text-[0.82rem]", tone === "dark" ? "text-white/75" : "text-brand-body", className)}>
+    <ul className={cn("flex flex-wrap gap-x-5 gap-y-2 text-[0.82rem]", tone === "dark" ? "text-site-fg/75" : "text-brand-body", className)}>
       {LAYERS.map((l) => (
         <li key={l.id} className="inline-flex items-center gap-2">
-          <span aria-hidden className="size-2.5 rounded-full" style={{ background: l.color }} />
+          <span aria-hidden className="size-2.5 rounded-full" style={{ background: markColor(l.color) }} />
           {l.name}
         </li>
       ))}

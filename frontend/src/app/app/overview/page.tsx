@@ -442,7 +442,7 @@ function WeekTrend({ week, today }: { week: ProductionSummary | null; today: str
           return (
             <div key={d} className="flex-1 flex flex-col items-center gap-1 min-w-0" title={`${d}: ${v.toLocaleString("en-US")} pcs`}>
               <span className="text-[10px] tabular-nums text-fg-tertiary">{v ? v.toLocaleString("en-US") : isFriday(d) ? "off" : "0"}</span>
-              <div className={cn("w-full rounded-sm", v ? "bg-[var(--accent)]" : "bg-border-subtle")} style={{ height: `${Math.max(2, (v / max) * 48)}px` }} />
+              <div className={cn("w-full rounded-sm", v ? "bg-[var(--chart-1)]" : "bg-border-subtle")} style={{ height: `${Math.max(2, (v / max) * 48)}px` }} />
               <span className="text-[10px] text-fg-tertiary">{new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short" })}</span>
             </div>
           );

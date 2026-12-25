@@ -16,6 +16,7 @@ import { FilterSelect } from "@/components/ui/Field";
 import { ErrorState, SkeletonRows } from "@/components/ui/Status";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
+import { markColor } from "@/lib/markColor";
 import { ago } from "@/lib/agents";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 
@@ -65,11 +66,11 @@ export type BrainMapResponse = {
 // ── Look ───────────────────────────────────────────────────────────────────
 
 export const LOBES: Record<Lobe, { label: string; color: string; blurb: string }> = {
-  sense: { label: "Senses", color: "#6FA8E6", blurb: "Eyes, ears and touch: cameras, machines, card readers, output, documents" },
-  memory: { label: "Memory", color: "#C498F0", blurb: "What the factory knows: manuals, SOPs and store stock" },
-  think: { label: "Thinking", color: "#3FC8A4", blurb: "Where the AI works: assistant, agents, Excel AI, analysis, planning" },
-  act: { label: "Actions", color: "#E4B14A", blurb: "What comes out: approvals, alerts, care at the clinic" },
-  guard: { label: "Guard", color: "#E26B6B", blurb: "Immune system: who may see what, and a log of every decision" }
+  sense: { label: "Senses", color: markColor("#6FA8E6"), blurb: "Eyes, ears and touch: cameras, machines, card readers, output, documents" },
+  memory: { label: "Memory", color: markColor("#C498F0"), blurb: "What the factory knows: manuals, SOPs and store stock" },
+  think: { label: "Thinking", color: markColor("#3FC8A4"), blurb: "Where the AI works: assistant, agents, Excel AI, analysis, planning" },
+  act: { label: "Actions", color: markColor("#E4B14A"), blurb: "What comes out: approvals, alerts, care at the clinic" },
+  guard: { label: "Guard", color: markColor("#E26B6B"), blurb: "Immune system: who may see what, and a log of every decision" }
 };
 
 const W = 1200;

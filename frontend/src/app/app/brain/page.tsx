@@ -58,6 +58,7 @@ import { cn } from "@/lib/cn";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { Tabs } from "@/components/ui/Tabs";
 import { OneBrain } from "@/components/brain/OneBrain";
+import { markColor } from "@/lib/markColor";
 
 const KIND_META: Record<BrainEntityPublic["kind"], { color: string; icon: any }> = {
   // Legacy aliases — kept so the previous string keys still resolve in
@@ -331,9 +332,9 @@ function BrainInner() {
                 >
                   <span
                     className="size-2 rounded-full transition-colors"
-                    style={{ backgroundColor: active ? meta.color : "rgba(255,255,255,0.2)" }}
+                    style={{ backgroundColor: active ? markColor(meta.color) : "rgb(var(--site-fg) / 0.2)" }}
                   />
-                  <Icon size={13} style={active ? { color: meta.color } : undefined} />
+                  <Icon size={13} style={active ? { color: markColor(meta.color) } : undefined} />
                   <span className="flex-1 text-left">{t(`brain.entity.${k}` as any)}</span>
                   <span className="text-[10px] text-fg-tertiary mono-pill">{count}</span>
                 </motion.button>
@@ -347,7 +348,7 @@ function BrainInner() {
                 const meta = KIND_META[k];
                 return (
                   <div key={k} className="flex items-center gap-2 text-caption text-fg-secondary">
-                    <span className="size-2 rounded-full" style={{ backgroundColor: meta.color }} />
+                    <span className="size-2 rounded-full" style={{ backgroundColor: markColor(meta.color) }} />
                     {t(`brain.entity.${k}` as any)}
                   </div>
                 );
@@ -424,16 +425,16 @@ function BrainInner() {
             zoomOnScroll
             zoomOnPinch
           >
-            <Background gap={20} color="rgba(255,255,255,0.04)" />
+            <Background gap={20} color="var(--grid-line)" />
             <Controls position="bottom-right" showInteractive={false} />
             <MiniMap
               pannable
               zoomable
-              maskColor="rgba(0,0,0,0.4)"
+              maskColor="var(--minimap-mask)"
               nodeStrokeWidth={2}
               nodeColor={(n) => {
                 const kind = (n.data as any)?.kind as BrainEntityPublic["kind"] | undefined;
-                return kind ? KIND_META[kind].color : "#888";
+                return kind ? markColor(KIND_META[kind].color) : "#888";
               }}
               style={{
                 background: "var(--bg-surface)",
@@ -460,12 +461,12 @@ function BrainInner() {
                   exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.97 }}
                   transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                   className="absolute top-4 right-4 z-10 max-w-xs glass-strong shadow-glass rounded-md p-3"
-                  style={{ borderTop: `1px solid ${meta.color}` }}
+                  style={{ borderTop: `1px solid ${markColor(meta.color)}` }}
                 >
                   <div className="flex items-center gap-2">
                     <span
                       className="size-6 rounded flex items-center justify-center"
-                      style={{ backgroundColor: `${meta.color}22`, color: meta.color }}
+                      style={{ backgroundColor: markColor(meta.color, 0.133), color: markColor(meta.color) }}
                     >
                       <Icon size={12} />
                     </span>
@@ -516,7 +517,7 @@ function BrainInner() {
                   <div className="flex items-center gap-2">
                     <span
                       className="size-2 rounded-full"
-                      style={{ backgroundColor: KIND_META[selected.kind].color }}
+                      style={{ backgroundColor: markColor(KIND_META[selected.kind].color) }}
                     />
                     <span className="mono-pill text-fg-tertiary">{selected.kind}</span>
                   </div>
@@ -616,7 +617,7 @@ function EntityNode({ data }: NodeProps<NodeData>) {
       )}
       style={{
         borderColor: data.selected || data.hovered
-          ? meta.color
+          ? markColor(meta.color)
           : statusBorder ?? "var(--border-subtle)",
         borderWidth: statusBorder ? 1.5 : 1,
         boxShadow: data.status === "down" ? `0 0 0 2px ${STATUS_BORDER.down}` : undefined,
@@ -628,7 +629,7 @@ function EntityNode({ data }: NodeProps<NodeData>) {
       <Handle type="source" position={Position.Bottom} style={{ opacity: 0 }} />
       <span
         className="size-5 rounded flex items-center justify-center"
-        style={{ backgroundColor: `${meta.color}22`, color: meta.color }}
+        style={{ backgroundColor: markColor(meta.color, 0.133), color: markColor(meta.color) }}
       >
         <Icon size={11} />
       </span>

@@ -175,7 +175,7 @@ function CountBars({ rows }: { rows: { key: string; label: string; total: number
         <li key={r.key} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 text-caption">
           <span className="truncate text-fg-secondary">{r.label}</span>
           <span className="h-2 rounded bg-[var(--bg-surface-2,rgba(127,127,127,0.15))] overflow-hidden">
-            <span className="block h-full bg-[var(--accent)]" style={{ width: `${(r.active / max) * 100}%` }} />
+            <span className="block h-full bg-[var(--chart-1)]" style={{ width: `${(r.active / max) * 100}%` }} />
           </span>
           <span className="tabular-nums text-fg-primary">{r.active} / {r.total}</span>
         </li>

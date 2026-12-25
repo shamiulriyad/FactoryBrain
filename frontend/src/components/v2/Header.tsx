@@ -8,6 +8,7 @@ import { ArrowRight, ChevronDown, Minus, Plus } from "lucide-react";
 import { NAV, type NavMenu } from "@/content/site/navigation";
 import { cn } from "@/lib/cn";
 import { BrandLogo } from "./BrandMark";
+import { ThemeToggle } from "./ThemeToggle";
 import { LimeButton } from "./ui";
 
 /** What each dropdown says on its left, and the picture card on its right. */
@@ -88,10 +89,10 @@ export function Header() {
 
   return (
     <>
-      <header ref={ref} className={cn("fixed inset-x-0 top-0 z-40 text-white transition-colors duration-300", solid ? "bg-[rgb(var(--v2-ink))]/95 backdrop-blur" : "bg-transparent")}>
+      <header ref={ref} className={cn("fixed inset-x-0 top-0 z-40 text-site-fg transition-colors duration-300", solid ? "bg-site-bg/95 backdrop-blur" : "bg-transparent")}>
         {/* Announcement bar */}
-        <div className="hidden border-b border-white/10 md:block">
-          <div className="mx-auto flex h-9 max-w-[1440px] items-center justify-between px-6 text-[0.72rem] text-white/60 lg:px-10">
+        <div className="hidden border-b border-site-fg/10 md:block">
+          <div className="mx-auto flex h-9 max-w-[1440px] items-center justify-between px-6 text-[0.72rem] text-site-fg/60 lg:px-10">
             <p className="flex items-center gap-2">
               <span aria-hidden className="size-1 bg-[rgb(var(--v2-lime))]" />
               For garment factories in Bangladesh. The live demo opens without a password.
@@ -100,9 +101,10 @@ export function Header() {
               </Link>
             </p>
             <ul className="flex items-center gap-5">
-              <li><Link href="/faq" className="hover:text-white">FAQ</Link></li>
-              <li><Link href="/support" className="hover:text-white">Support</Link></li>
-              <li><Link href="/login" className="hover:text-white">Sign in</Link></li>
+              <li><Link href="/faq" className="hover:text-site-fg">FAQ</Link></li>
+              <li><Link href="/support" className="hover:text-site-fg">Support</Link></li>
+              <li><Link href="/login" className="hover:text-site-fg">Sign in</Link></li>
+              <li><ThemeToggle className="hover:text-site-fg" /></li>
             </ul>
           </div>
         </div>
@@ -110,7 +112,7 @@ export function Header() {
         {/* Main bar */}
         <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-6 px-6 lg:px-10 xl:gap-8">
           <Link href="/" aria-label="BunonBrain home" className="inline-flex min-h-11 shrink-0 items-center" onClick={close}>
-            <BrandLogo height={34} tone="onDark" />
+            <BrandLogo height={34} tone="auto" />
           </Link>
 
           <nav aria-label="Main" className="hidden lg:block">
@@ -123,7 +125,7 @@ export function Header() {
                       <Link
                         href={m.href}
                         aria-current={active ? "page" : undefined}
-                        className={cn("inline-flex min-h-11 items-center px-3 text-[0.84rem]", active ? "text-[rgb(var(--v2-lime))]" : "text-white/75 hover:text-white")}
+                        className={cn("inline-flex min-h-11 items-center px-3 text-[0.84rem]", active ? "text-site-accent" : "text-site-fg/75 hover:text-site-fg")}
                       >
                         {m.label}
                       </Link>
@@ -138,7 +140,7 @@ export function Header() {
                       aria-expanded={isOpen}
                       aria-controls={`${id}-${m.label}`}
                       onClick={() => setOpen(isOpen ? null : m.label)}
-                      className={cn("inline-flex min-h-11 items-center gap-1 px-3 text-[0.84rem] transition-colors", isOpen || active ? "text-[rgb(var(--v2-lime))]" : "text-white/75 hover:text-white")}
+                      className={cn("inline-flex min-h-11 items-center gap-1 px-3 text-[0.84rem] transition-colors", isOpen || active ? "text-site-accent" : "text-site-fg/75 hover:text-site-fg")}
                     >
                       {m.label}
                       <ChevronDown size={14} aria-hidden className={cn("transition-transform", isOpen && "rotate-180")} />
@@ -150,7 +152,7 @@ export function Header() {
           </nav>
 
           <div className="ml-auto hidden items-center gap-5 lg:flex">
-            <Link href="/contact" className="text-[0.84rem] text-white/75 hover:text-white">
+            <Link href="/contact" className="text-[0.84rem] text-site-fg/75 hover:text-site-fg">
               Contact
             </Link>
             <LimeButton href="/demo">Request a demo</LimeButton>
@@ -158,7 +160,7 @@ export function Header() {
 
           <button
             type="button"
-            className="v2-mono ml-auto inline-flex min-h-11 items-center gap-2 border border-white/20 px-3 text-[0.68rem] lg:hidden"
+            className="v2-mono ml-auto inline-flex min-h-11 items-center gap-2 border border-site-fg/20 px-3 text-[0.68rem] lg:hidden"
             aria-expanded={mobile}
             aria-controls={`${id}-mobile`}
             onClick={() => setMobile((v) => !v)}
@@ -177,24 +179,24 @@ export function Header() {
           const p = PANEL[m.label];
           const card = m.feature ? { title: m.feature.title, body: m.feature.body, href: m.feature.href, cta: m.feature.cta } : p?.card;
           return (
-            <div key={m.label} id={`${id}-${m.label}`} className="hidden max-h-[calc(100dvh-6.25rem)] overflow-y-auto border-y border-white/10 bg-[rgb(var(--v2-ink))] lg:block">
+            <div key={m.label} id={`${id}-${m.label}`} className="hidden max-h-[calc(100dvh-6.25rem)] overflow-y-auto border-y border-site-fg/10 bg-site-bg lg:block">
               <div className="mx-auto grid max-w-[1440px] grid-cols-[minmax(0,0.75fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.95fr)] gap-10 px-10 py-9">
                 <div>
-                  <p className="v2-mono text-[0.62rem] text-white/45">{m.label}</p>
+                  <p className="v2-mono text-[0.62rem] text-site-fg/45">{m.label}</p>
                   <p className="mt-3 text-[1.35rem] font-light leading-snug">{p?.intro}</p>
                 </div>
                 {m.groups.map((g) => (
                   <div key={g.title}>
-                    <p className="v2-mono text-[0.58rem] text-white/40">{g.title}</p>
-                    <ul className="mt-3 divide-y divide-white/10 border-y border-white/10">
+                    <p className="v2-mono text-[0.58rem] text-site-fg/40">{g.title}</p>
+                    <ul className="mt-3 divide-y divide-site-fg/10 border-y border-site-fg/10">
                       {g.links.map((l) => (
                         <li key={l.href}>
                           <Link href={l.href} onClick={close} className="group flex items-center justify-between gap-4 py-2.5">
                             <span className="min-w-0">
-                              <span className="block text-[0.9rem] group-hover:text-[rgb(var(--v2-lime))]">{l.label}</span>
-                              {l.description && <span className="mt-0.5 block truncate text-[0.74rem] text-white/45">{l.description}</span>}
+                              <span className="block text-[0.9rem] group-hover:text-site-accent">{l.label}</span>
+                              {l.description && <span className="mt-0.5 block truncate text-[0.74rem] text-site-fg/45">{l.description}</span>}
                             </span>
-                            <ArrowRight size={14} aria-hidden className="shrink-0 text-white/35 transition-transform group-hover:translate-x-0.5 group-hover:text-[rgb(var(--v2-lime))]" />
+                            <ArrowRight size={14} aria-hidden className="shrink-0 text-site-fg/35 transition-transform group-hover:translate-x-0.5 group-hover:text-site-accent" />
                           </Link>
                         </li>
                       ))}
@@ -203,13 +205,13 @@ export function Header() {
                 ))}
                 {card && p && (
                   <Link href={card.href} onClick={close} className="group block">
-                    <div className="relative aspect-[16/10] overflow-hidden border border-white/10">
+                    <div className="relative aspect-[16/10] overflow-hidden border border-site-fg/10">
                       <Image src={p.img} alt={p.alt} fill sizes="340px" className="v2-gray object-cover transition-transform duration-700 group-hover:scale-[1.03]" />
                       {m.feature && <span className="v2-mono v2-bg-lime absolute left-2 top-2 px-1.5 py-0.5 text-[0.55rem]">{m.feature.eyebrow}</span>}
                     </div>
                     <p className="mt-3 text-[0.95rem]">{card.title}</p>
-                    <p className="mt-1 text-[0.8rem] text-white/55">{card.body}</p>
-                    <p className="v2-mono mt-2 text-[0.62rem] text-white/50 group-hover:text-[rgb(var(--v2-lime))]">[ {card.cta} → ]</p>
+                    <p className="mt-1 text-[0.8rem] text-site-fg/55">{card.body}</p>
+                    <p className="v2-mono mt-2 text-[0.62rem] text-site-fg/50 group-hover:text-site-accent">[ {card.cta} → ]</p>
                   </Link>
                 )}
               </div>
@@ -219,8 +221,8 @@ export function Header() {
 
         {/* Phone menu */}
         {mobile && (
-          <div id={`${id}-mobile`} className="h-[calc(100dvh-4rem)] overflow-y-auto border-t border-white/10 bg-[rgb(var(--v2-ink))] px-6 pb-10 lg:hidden">
-            <ul className="divide-y divide-white/10">
+          <div id={`${id}-mobile`} className="h-[calc(100dvh-4rem)] overflow-y-auto border-t border-site-fg/10 bg-site-bg px-6 pb-10 lg:hidden">
+            <ul className="divide-y divide-site-fg/10">
               {NAV.map((m) =>
                 m.href ? (
                   <li key={m.label}>
@@ -234,7 +236,7 @@ export function Header() {
                       type="button"
                       aria-expanded={section === m.label}
                       onClick={() => setSection(section === m.label ? null : m.label)}
-                      className={cn("flex min-h-14 w-full items-center justify-between text-[1.05rem]", section === m.label && "text-[rgb(var(--v2-lime))]")}
+                      className={cn("flex min-h-14 w-full items-center justify-between text-[1.05rem]", section === m.label && "text-site-accent")}
                     >
                       {m.label}
                       {section === m.label ? <Minus size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
@@ -243,11 +245,11 @@ export function Header() {
                       <div className="space-y-5 pb-5">
                         {m.groups?.map((g) => (
                           <div key={g.title}>
-                            <p className="v2-mono text-[0.58rem] text-white/40">{g.title}</p>
+                            <p className="v2-mono text-[0.58rem] text-site-fg/40">{g.title}</p>
                             <ul className="mt-1">
                               {g.links.map((l) => (
                                 <li key={l.href}>
-                                  <Link href={l.href} onClick={close} className="flex min-h-10 items-center text-[0.92rem] text-white/70">
+                                  <Link href={l.href} onClick={close} className="flex min-h-10 items-center text-[0.92rem] text-site-fg/70">
                                     {l.label}
                                   </Link>
                                 </li>
@@ -265,16 +267,18 @@ export function Header() {
               <LimeButton href="/demo" className="w-full [&>span:first-child]:flex-1">
                 Request a demo
               </LimeButton>
-              <Link href="/explore-demo" onClick={close} className="inline-flex min-h-11 items-center justify-center border border-white/20 text-[0.9rem]">
+              <Link href="/explore-demo" onClick={close} className="inline-flex min-h-11 items-center justify-center border border-site-fg/20 text-[0.9rem]">
                 Explore Judge Demo
               </Link>
             </div>
-            <p className="v2-mono mt-8 flex flex-wrap gap-5 text-[0.62rem] text-white/45">
+            <p className="v2-mono mt-8 flex flex-wrap gap-5 text-[0.62rem] text-site-fg/45">
               <Link href="/login">Sign in</Link>
               <Link href="/contact">Contact</Link>
               <Link href="/faq">FAQ</Link>
               <Link href="/support">Support</Link>
             </p>
+            {/* From md up the switch is in the bar above. */}
+            <ThemeToggle className="v2-mono mt-4 min-h-11 text-[0.62rem] text-site-fg/60 md:hidden" />
           </div>
         )}
       </header>

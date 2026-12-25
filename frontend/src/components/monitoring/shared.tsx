@@ -70,7 +70,7 @@ export function MonitoringTabs({ className }: { className?: string }) {
 export function SourceBadge({ source, className }: { source: string; className?: string }) {
   if (source === "SIMULATED")
     return (
-      <span className={cn("inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-[var(--risk-medium)] opacity-80 shrink-0", className)}
+      <span className={cn("inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-[var(--risk-medium)] opacity-80 light:opacity-100 shrink-0", className)}
         title="From the monitoring simulator or a video test: not a live camera or real equipment" data-testid="source-simulated">
         <FlaskConical size={10} aria-hidden /> Simulated
       </span>

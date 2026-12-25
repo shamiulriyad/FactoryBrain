@@ -64,7 +64,7 @@ export function Tabs<K extends string>({ items, value, onChange, label, classNam
                 </span>
               )}
             </span>
-            {active && <span className="absolute left-2 right-2 -bottom-px h-0.5 rounded-full bg-accent" aria-hidden />}
+            {active && <span className="absolute left-2 right-2 -bottom-px h-0.5 rounded-full bg-[var(--accent)]" aria-hidden />}
           </button>
         );
       })}

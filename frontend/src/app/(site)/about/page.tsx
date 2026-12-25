@@ -146,7 +146,7 @@ export default function AboutPage() {
               <h2 id="market-title" className="mt-3 font-heading text-[2rem] font-semibold leading-[1.1] tracking-[-0.02em] sm:text-[2.5rem]">
                 Bangladesh&apos;s biggest industry, still running on paper and email.
               </h2>
-              <div className="mt-5 space-y-4 text-[1.05rem] leading-relaxed text-white/75">
+              <div className="mt-5 space-y-4 text-[1.05rem] leading-relaxed text-site-fg/75">
                 <p>
                   Ready-made garments earned about US$39.3 billion in FY2024-25, roughly four of every five dollars Bangladesh
                   earned from exports. Around 2,100 factories are active BGMEA members, and close to 2,900 operate across all
@@ -162,23 +162,23 @@ export default function AboutPage() {
             </div>
             <dl className="grid grid-cols-2 gap-4 self-start">
               {MARKET.map((m) => (
-                <div key={m.label} className="rounded-2xl border border-white/10 bg-white/[0.04] p-6">
+                <div key={m.label} className="rounded-2xl border border-site-fg/10 bg-site-fg/[0.04] p-6">
                   <dt className="sr-only">{m.label}</dt>
                   <dd>
                     <span className="font-heading text-[2.2rem] font-semibold leading-none tracking-[-0.02em] text-brand-marigold-on-dark">{m.value}</span>
                     <span className="mt-2 block font-heading text-[1rem] font-semibold">{m.label}</span>
-                    <span className="mt-1 block text-[0.85rem] text-white/60">{m.note}</span>
+                    <span className="mt-1 block text-[0.85rem] text-site-fg/60">{m.note}</span>
                   </dd>
                 </div>
               ))}
             </dl>
           </div>
-          <div className="mt-12 border-t border-white/10 pt-6">
-            <p className="font-plexmono text-[0.7rem] uppercase tracking-[0.14em] text-white/50">Sources</p>
+          <div className="mt-12 border-t border-site-fg/10 pt-6">
+            <p className="font-plexmono text-[0.7rem] uppercase tracking-[0.14em] text-site-fg/50">Sources</p>
             <ul className="mt-3 grid gap-2 text-[0.88rem] sm:grid-cols-2">
               {MARKET_SOURCES.map((s) => (
                 <li key={s.href}>
-                  <a href={s.href} target="_blank" rel="noopener noreferrer" className="text-white/70 underline-offset-4 hover:text-white hover:underline">
+                  <a href={s.href} target="_blank" rel="noopener noreferrer" className="text-site-fg/70 underline-offset-4 hover:text-site-fg hover:underline">
                     {s.label}
                   </a>
                 </li>
@@ -325,7 +325,7 @@ export default function AboutPage() {
           />
           <div className="grid gap-4 sm:grid-cols-2">
             {ROLE_GROUPS.map((g) => (
-              <div key={g.group} className="rounded-2xl border border-brand-emerald/15 bg-white/[0.03] p-5">
+              <div key={g.group} className="rounded-2xl border border-brand-emerald/15 bg-site-fg/[0.03] p-5">
                 <p className="font-plexmono text-[0.7rem] uppercase tracking-[0.14em] text-brand-emerald-ink">{g.group}</p>
                 <ul className="mt-3 flex flex-wrap gap-2">
                   {g.roles.map((r) => (
@@ -347,7 +347,7 @@ export default function AboutPage() {
             Mission and vision
           </h2>
           <div className="grid gap-6 md:grid-cols-2">
-            <div className="site-cta relative overflow-hidden rounded-3xl p-10 text-white">
+            <div className="site-cta relative overflow-hidden rounded-3xl p-10 text-site-fg">
               <div aria-hidden className="site-weave pointer-events-none absolute inset-0" />
               <p className="site-eyebrow relative font-plexmono text-[0.72rem] uppercase tracking-[0.16em] text-brand-marigold-on-dark">Our mission</p>
               <p className="relative mt-4 font-heading text-[1.6rem] font-semibold leading-snug">
@@ -375,7 +375,7 @@ export default function AboutPage() {
           <SectionHeader id="values-title" eyebrow="Our core values" title="What we hold ourselves to" />
           <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {VALUES.map((v, i) => (
-              <div key={v.title} className="relative overflow-hidden rounded-2xl border border-brand-marigold/20 bg-white/[0.03] p-7">
+              <div key={v.title} className="relative overflow-hidden rounded-2xl border border-brand-marigold/20 bg-site-fg/[0.03] p-7">
                 <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-marigold to-brand-emerald/60" />
                 <span className="font-heading text-[1.4rem] font-semibold leading-none text-brand-marigold-ink">{String(i + 1).padStart(2, "0")}</span>
                 <h3 className="mt-4 font-heading text-[1.2rem] font-semibold text-brand-text">{v.title}</h3>

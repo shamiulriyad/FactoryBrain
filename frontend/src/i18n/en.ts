@@ -145,6 +145,7 @@ export const en = {
     workers: "Workers",
     attendance: "Attendance & shifts",
     monitoring: "Monitoring room",
+    faultToRepair: "Fault to repair",
     camerasDevices: "Cameras & devices",
     assignments: "Assignments",
     floorMap: "Live floor map",

@@ -40,6 +40,7 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Callout } from "@/components/ui/Callout";
 import { AUTH_SCOPE, AuthCard, AuthPage, EMAIL_SHAPE } from "@/components/auth/AuthCard";
 import { BrandLogo } from "@/components/v2/BrandMark";
+import { DemoLive } from "@/components/demo/DemoLive";
 import { DemoStory } from "@/components/demo/DemoStory";
 import { DemoTeamPicker } from "@/components/demo/DemoTeamPicker";
 
@@ -258,6 +259,9 @@ function RolePicker({ session, next, openAccess, onEnded }: { session: DemoSessi
   );
 }
 
+/** The role that sees the machine and decides on the repair. */
+const LIVE_ROLE = "FactoryManager";
+
 /** Judge demo: the company's roles by team; choosing one opens its dashboard as the company's own account. */
 function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
   const router = useRouter();
@@ -269,13 +273,13 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function choose(roleId: string) {
-    setBusy(roleId);
+  async function open(roleId: string, path: string, key = roleId) {
+    setBusy(key);
     setError(null);
     const r = await judgeStart(roleId);
     if (r.ok) {
       skipFirstVisitScreens();
-      router.push(next);
+      router.push(path);
       return;
     }
     setBusy(null);
@@ -336,6 +340,9 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
             <Callout tone="warning" role="alert">{error}</Callout>
           </div>
         )}
+        {!teamId && info.roles.some((r) => r.roleId === LIVE_ROLE) && (
+          <DemoLive busy={busy === "live"} disabled={busy !== null} onOpen={() => void open(LIVE_ROLE, "/app/fault-to-repair", "live")} />
+        )}
         {!teamId && <DemoStory />}
         <div className={teamId ? "mt-6" : "mt-10"}>
           <DemoTeamPicker
@@ -343,7 +350,7 @@ function JudgePicker({ info, next }: { info: JudgeInfo; next: string }) {
             teamId={teamId}
             onTeamChange={openTeam}
             busyRoleId={busy}
-            onChoose={choose}
+            onChoose={(roleId) => void open(roleId, next)}
             footnote={`Everything inside is ${info.factoryName}'s own data.`}
           />
         </div>

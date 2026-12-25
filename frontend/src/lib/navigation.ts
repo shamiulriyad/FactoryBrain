@@ -80,6 +80,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "overview", labelKey: "nav.overview", href: "/app", icon: LayoutGrid, perms: [P.ProductionView, P.MonitoringView, P.ReportsView, P.PlanningView, P.AttendanceView, P.DevicesView, P.UsersView, P.WorkersView, P.DocumentsView, P.DocumentsMonitor, P.InventoryView, P.MerchandisingView, P.QcView], keywords: "home dashboard my work today summary" },
       { id: "floor-board", labelKey: "nav.floorBoard", href: "/app/overview", icon: Gauge, perms: [P.ProductionView, P.MonitoringView, P.ReportsView], keywords: "dashboard line board brief decisions floor sensors" },
       { id: "monitoring", labelKey: "nav.monitoring", href: "/app/monitoring", icon: MonitorDot, perms: [P.MonitoringView, P.DevicesView], keywords: "monitoring room control room central live realtime real-time signalr events timeline alerts acknowledge escalate resolve dismiss camera grid cctv feed track zone simulator simulated" },
+      { id: "fault-to-repair", labelKey: "nav.faultToRepair", href: "/app/fault-to-repair", icon: Activity, perms: [P.MonitoringView], keywords: "machine fault vibration sensor phone live alert agent repair manual approve maintenance record demo" },
       { id: "floor-map", labelKey: "nav.floorMap", href: "/app/floor-map", icon: Layers, perms: [P.MonitoringView, P.ProductionView], keywords: "building floors map live" },
       { id: "alerts", labelKey: "nav.alerts", href: "/app/activity", icon: Bell, badge: "alerts", perms: [P.MonitoringView, P.ProductionView], keywords: "alerts whatsapp floor notifications activity" },
     ],
@@ -191,7 +192,7 @@ type RoleMenu = { id: string; labelKey: string; items: string[] }[];
 
 const ROLE_MENUS: Record<string, RoleMenu> = {
   SuperAdmin: [
-    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "fault-to-repair", "alerts", "floor-map"] },
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "analytics", "excel-ai", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "knowledge", "insights", "brain", "agents"] },
@@ -200,7 +201,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-pharmacy", "med-reports", "med-settings"] },
   ],
   FactoryAdmin: [
-    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "fault-to-repair", "alerts", "floor-map"] },
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "inventory", "analytics", "excel-ai", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "workers", "attendance", "assignments"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "knowledge", "insights", "brain", "agents"] },
@@ -209,7 +210,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "medical", labelKey: "sidebar.medical", items: ["med-dashboard", "med-emergencies", "med-pharmacy", "med-reports", "med-settings"] },
   ],
   FactoryManager: [
-    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "fault-to-repair", "alerts", "floor-map"] },
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "inbox", "orders", "approvals", "analytics", "excel-ai", "reports", "qc", "inventory"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "assignments", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights", "brain"] },
@@ -223,7 +224,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
   ],
   MonitoringOperator: [
-    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "alerts", "floor-map"] },
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "fault-to-repair", "alerts", "floor-map"] },
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "documents", "analytics"] },
     { id: "system", labelKey: "sidebar.system", items: ["cameras-devices"] },
   ],
@@ -267,7 +268,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "mine", labelKey: "sidebar.mine", items: ["me", "me-health", "account"] },
   ],
   ManagementViewer: [
-    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board", "monitoring", "floor-map"] },
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "floor-board", "monitoring", "fault-to-repair", "floor-map"] },
     { id: "work", labelKey: "sidebar.plan", items: ["planning", "production", "orders", "qc", "inventory", "documents", "inbox", "analytics", "excel-ai", "reports", "approvals"] },
     { id: "people", labelKey: "sidebar.people", items: ["workforce", "attendance", "workers"] },
     { id: "ai", labelKey: "sidebar.assistant", items: ["ask", "insights"] },
@@ -284,7 +285,7 @@ const ROLE_MENUS: Record<string, RoleMenu> = {
     { id: "medical", labelKey: "sidebar.medical", items: ["med-emergencies"] },
   ],
   MaintenanceOfficer: [
-    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring"] },
+    { id: "home", labelKey: "sidebar.monitor", items: ["overview", "monitoring", "fault-to-repair"] },
     { id: "work", labelKey: "sidebar.plan", items: ["documents", "inventory", "analytics", "excel-ai"] },
     { id: "system", labelKey: "sidebar.system", items: ["sensors"] },
   ],

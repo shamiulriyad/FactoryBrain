@@ -176,6 +176,14 @@ services:
         value: Asia/Dhaka
       - key: SIMULATOR_ENABLED
         value: "false"
+      # The maintenance agent runs by itself when a machine sensor raises an alert.
+      # Paid model calls: at most this many a day, one per machine and cooldown.
+      - key: AGENT_AUTO_RUN_ENABLED
+        value: "true"
+      - key: AGENT_AUTO_RUN_MAX_PER_DAY
+        value: "20"
+      - key: AGENT_AUTO_RUN_COOLDOWN_MINUTES
+        value: "30"
       # Every 30 min: drafts the scheduled documents of the last complete period,
       # reports missing daily documents and reminds overdue reviewers (DOCUMENTS.md §5).
       # It never submits or approves anything.

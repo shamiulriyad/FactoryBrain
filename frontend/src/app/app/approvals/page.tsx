@@ -616,6 +616,15 @@ function ApprovalDetail({ approval: a, admin }: { approval: ServerApproval; admi
 
       {a.excelAi && <ProposalView proposal={a.excelAi} />}
 
+      {a.workOrder && (
+        <section data-testid="approval-work-order">
+          <p className="eyebrow mb-1">Maintenance record</p>
+          {a.workOrder.documentId
+            ? <Link href={`/app/documents/${a.workOrder.documentId}`} className="text-body text-accent hover:underline">Open draft {a.workOrder.reference}</Link>
+            : <p className="text-body text-[var(--risk-high)]">{a.workOrder.error}</p>}
+        </section>
+      )}
+
       <section>
         <div className="flex items-center justify-between">
           <p className="eyebrow">Audit trail</p>

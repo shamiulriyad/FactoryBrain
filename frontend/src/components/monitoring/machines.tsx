@@ -304,6 +304,8 @@ export function DeviceConfigDialog({ device, open, onClose, onSaved }: { device:
             <Callout tone="warning" testId="device-key">
               <p className="font-medium">Copy this key now: it is not shown again.</p>
               <p className="font-mono break-all select-all mt-1">{issued.key}</p>
+              <p className="mt-2">To use a phone as this sensor, open this link on the phone. It contains the key, so don&apos;t share it.</p>
+              <p className="font-mono break-all select-all mt-1">{`${window.location.origin}/sensor#${new URLSearchParams({ id: device.deviceId, key: issued.key })}`}</p>
             </Callout>
           )}
         </div>

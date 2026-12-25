@@ -265,12 +265,14 @@ public sealed partial class AttendanceService : IAttendanceService
                 }
                 if (w.Status != WorkerStatuses.Active)
                     return new(EventOutcomes.Rejected, "worker_not_active", $"The worker is {w.Status}.", null, null);
-                var last = await _db.AttendanceSessions.Where(s => s.WorkerId == w.Id && s.CheckOutAt != null)
-                    .OrderByDescending(s => s.CheckOutAt).FirstOrDefaultAsync(ct);
-                if (last is not null && at < last.CheckOutAt)
-                    return new(EventOutcomes.Rejected, "overlaps_previous_session", $"The worker was already checked out at {last.CheckOutAt:u}, after this time.", last, null);
-
                 var place = await _support.PlaceAsync(w.Id, at, policy, ct);
+                // The first session that ends after this time. A missed earlier day can still be recorded afterwards,
+                // but not inside that session, nor earlier on its own work date (that is a correction).
+                var next = await _db.AttendanceSessions.Where(s => s.WorkerId == w.Id && s.CheckOutAt != null && s.CheckOutAt > at)
+                    .OrderBy(s => s.CheckOutAt).FirstOrDefaultAsync(ct);
+                if (next is not null && (next.WorkDate == place.WorkDate || at >= next.CheckInAt))
+                    return new(EventOutcomes.Rejected, "overlaps_previous_session", $"The worker was already checked out at {next.CheckOutAt:u}, after this time.", next, null);
+
                 var session = new AttendanceSession
                 {
                     WorkerId = w.Id, FactoryId = w.FactoryId, LineId = w.LineId, WorkDate = place.WorkDate,
@@ -290,6 +292,10 @@ public sealed partial class AttendanceService : IAttendanceService
                 {
                     if (at <= open.CheckInAt)
                         return new(EventOutcomes.Rejected, "checkout_before_checkin", "The check-out time is before the check-in.", open, null);
+                    var later = await _db.AttendanceSessions.Where(s => s.WorkerId == w.Id && s.Id != open.Id && (s.CheckInAt ?? s.CheckOutAt) > open.CheckInAt && (s.CheckInAt ?? s.CheckOutAt) <= at)
+                        .OrderBy(s => s.CheckInAt ?? s.CheckOutAt).FirstOrDefaultAsync(ct);
+                    if (later is not null)
+                        return new(EventOutcomes.Rejected, "overlaps_later_session", $"Another session of the worker starts at {later.CheckInAt ?? later.CheckOutAt:u}, before this check-out.", later, null);
                     await CloseAsync(open, at, input.Source, simulated, now, ct);
                     return new(EventOutcomes.Accepted, null, "Checked out.", open, null);
                 }

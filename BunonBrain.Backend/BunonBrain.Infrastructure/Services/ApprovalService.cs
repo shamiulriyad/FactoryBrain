@@ -1,6 +1,7 @@
 using BunonBrain.Application.History;
 using BunonBrain.Infrastructure.Production;
 using BunonBrain.Application.Access;
+using BunonBrain.Application.Agents;
 using BunonBrain.Application.Abstractions.Interfaces;
 using BunonBrain.Application.Dtos.Approvals;
 using BunonBrain.Application.Dtos.Ask;
@@ -26,10 +27,11 @@ public sealed class ApprovalService : IApprovalService
     private readonly BunonBrainDbContext _db;
     private readonly ILogger<ApprovalService> _log;
     private readonly IExcelAiProposalDecider _excelAi;
+    private readonly Agents.MachineWorkOrders _workOrders;
 
-    public ApprovalService(BunonBrainDbContext db, ILogger<ApprovalService> log, IExcelAiProposalDecider excelAi)
+    public ApprovalService(BunonBrainDbContext db, ILogger<ApprovalService> log, IExcelAiProposalDecider excelAi, Agents.MachineWorkOrders workOrders)
     {
-        _db = db; _log = log; _excelAi = excelAi;
+        _db = db; _log = log; _excelAi = excelAi; _workOrders = workOrders;
     }
 
     public static bool TryParseStatus(string? raw, out Stage? stage)
@@ -85,8 +87,9 @@ public sealed class ApprovalService : IApprovalService
         var pending = await scope.CountAsync(a => a.Stage == Stage.PendingApproval, ct);
         // Excel AI allocation proposals carry what approving them creates (D-3).
         var proposals = await _excelAi.ForApprovalsAsync(rows.Select(r => r.Id).ToList(), ct);
+        var workOrders = await _workOrders.ForApprovalsAsync(rows, ct);
         return new ApprovalListResponse(pending,
-            rows.Select(r => ToDto(r, insights.GetValueOrDefault(r.InsightId), proposals.GetValueOrDefault(r.Id))).ToList(), total, page, limit);
+            rows.Select(r => ToDto(r, insights.GetValueOrDefault(r.InsightId), proposals.GetValueOrDefault(r.Id)) with { WorkOrder = workOrders.GetValueOrDefault(r.Id) }).ToList(), total, page, limit);
     }
 
     public async Task<ApprovalDecisionResult> DecideAsync(
@@ -100,7 +103,7 @@ public sealed class ApprovalService : IApprovalService
 
         // The execution strategy may retry the whole block on a transient
         // failure, so each attempt starts from a clean change tracker.
-        return await strategy.ExecuteAsync(async () =>
+        var result = await strategy.ExecuteAsync(async () =>
         {
             _db.ChangeTracker.Clear();
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
@@ -165,6 +168,13 @@ public sealed class ApprovalService : IApprovalService
             var insight = await _db.Insights.AsNoTracking().FirstOrDefaultAsync(i => i.Id == decided.InsightId, ct);
             return new ApprovalDecisionResult(ApprovalDecisionOutcome.Ok, ToDto(decided, insight));
         });
+        if (!approve || result.Outcome != ApprovalDecisionOutcome.Ok || !MachineInsightId.TryMachine(result.Approval!.InsightId, out _)) return result;
+
+        // An approved finding about a machine gets its draft maintenance record. Only the one decision that won reaches this.
+        var approved = await _db.Approvals.AsNoTracking().FirstAsync(a => a.Id == id, ct);
+        var finding = await _db.Insights.AsNoTracking().FirstOrDefaultAsync(i => i.Id == approved.InsightId, ct);
+        var order = await _workOrders.CreateAsync(caller, approved, finding, actor.Role, traceId, ct);
+        return result with { Approval = result.Approval with { WorkOrder = order } };
     }
 
     public async Task<IReadOnlyList<AuditEntryDto>> AuditAsync(string? entityType, string? entityId, int limit, CancellationToken ct)

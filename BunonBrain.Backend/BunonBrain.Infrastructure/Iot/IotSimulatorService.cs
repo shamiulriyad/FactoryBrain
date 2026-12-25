@@ -231,6 +231,8 @@ public sealed class IotSimulationRunner : IDisposable
 {
     public const int MaxRuns = 5;
     public const int MaxMinutes = 120;
+    /// <summary>Machines sent at once: one after another, a dozen machines on a distant database took longer than their offline window.</summary>
+    private const int MachinesAtOnce = 4;
     public static readonly IReadOnlyList<string> Profiles = new[] { "MIXED", "BUSY", "FAULTY" };
 
     private sealed class Run
@@ -243,7 +245,7 @@ public sealed class IotSimulationRunner : IDisposable
         public string? LastError;
         public DateTimeOffset? EndedAt;
         public string Status = "RUNNING";
-        public readonly Dictionary<Guid, string> States = new();
+        public readonly ConcurrentDictionary<Guid, string> States = new();
     }
 
     private readonly ConcurrentDictionary<Guid, Run> _runs = new();
@@ -292,20 +294,25 @@ public sealed class IotSimulationRunner : IDisposable
 
     private async Task LoopAsync(Run run, string profile, int interval, CancellationToken ct)
     {
-        var rng = new Random();
         var tick = 0;
         try
         {
             while (!ct.IsCancellationRequested && DateTimeOffset.UtcNow < run.Dto.EndsAt)
             {
+                IReadOnlyList<IotSimulatorService.SimMachine> machines;
                 await using (var scope = _scopes.CreateAsyncScope())
                 {
                     var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
-                    var ingest = scope.ServiceProvider.GetRequiredService<IIotIngestionService>();
                     var t = await IotSimulatorService.TargetsAsync(db, run.Caller, run.Request.FactoryId, run.Request.MachineId, run.Request.WorkstationId, run.Request.LineId, ct);
                     if (t.Error is not null) { run.LastError = t.Error; break; }
-                    foreach (var m in t.Machines) await TickAsync(run, ingest, m, profile, tick, rng, ct);
+                    machines = t.Machines;
                 }
+                var now = tick;
+                await Parallel.ForEachAsync(machines, new ParallelOptions { MaxDegreeOfParallelism = MachinesAtOnce, CancellationToken = ct }, async (m, token) =>
+                {
+                    await using var scope = _scopes.CreateAsyncScope();
+                    await TickAsync(run, scope.ServiceProvider.GetRequiredService<IIotIngestionService>(), m, profile, now, Random.Shared, token);
+                });
                 tick++;
                 await Task.Delay(TimeSpan.FromSeconds(interval), ct);
             }

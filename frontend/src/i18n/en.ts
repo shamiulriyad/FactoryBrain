@@ -1889,6 +1889,15 @@ export const en = {
       ship_mode: "Ship mode",
       remarks: "Remarks",
     },
+    samples: {
+      title: "No file at hand? Try one of these",
+      hint: "One click attaches the sample and writes a question. Then press Send. The figures are invented.",
+      download: "Download",
+      failed: "The sample could not be loaded. Try again.",
+      orders: { title: "Order book", look: "24 orders from 4 buyers", question: "Using the attached order book, show the total order quantity for each buyer and name the buyer with the most pieces." },
+      output: { title: "Line output and defects", look: "6 sewing lines over 10 working days", question: "Using the attached line output sheet, compare target and output for each line, and show the defects per 100 checked pieces." },
+      supplier: { title: "Supplier list and goods received", look: "2 files that don't fully match", question: "Compare the attached supplier delivery sheet with the goods received sheet by PO number, and list every quantity that does not match." },
+    },
     starters: {
       planning: ["Can Lines 1 and 2 take an extra 15,000 pieces by 18 Dec?", "Which orders are at risk of missing delivery this month?"],
       manager: ["Which line is behind plan today and why?", "What changes if we add 2 hours of overtime on Line 2 this week?"],

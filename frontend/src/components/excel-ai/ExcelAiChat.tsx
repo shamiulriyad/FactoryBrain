@@ -39,6 +39,13 @@ type ChatItem =
 type Live = { runId: string | null; steps: ExcelAiStep[]; stopping: boolean };
 
 const MAX_TEXT = 4000;
+/** Sample workbooks (public/samples/excel, made by scripts/make-excel-samples.py) for people without a file of their own. */
+const SAMPLES = [
+  { id: "orders", files: ["sample-order-book.xlsx"] },
+  { id: "output", files: ["sample-line-output.xlsx"] },
+  { id: "supplier", files: ["sample-supplier-delivery.xlsx", "sample-goods-received.xlsx"] },
+] as const;
+const sampleUrl = (file: string) => `/samples/excel/${file}`;
 /** Next questions offered under the latest answer. */
 const MAX_SUGGESTIONS = 3;
 
@@ -237,6 +244,39 @@ export function ChatPanel({ status, health, starters, sessionId, datasets, onSes
     }
   }
 
+  /** Attaches a sample's files and writes its question. The samples' columns are known, so their proposed meanings are confirmed here. */
+  async function trySample(sample: (typeof SAMPLES)[number]) {
+    if (!canAttach) return;
+    let name: string = sample.files[0];
+    try {
+      let sid = sessionId;
+      setUpload({ name, stage: sid ? "sending" : "session" });
+      if (!sid) {
+        sid = (await excelAiApi.createSession(status.factoryId)).session.id;
+        createdRef.current = sid;
+        onSession(sid);
+      }
+      for (name of sample.files) {
+        if (files.some((f) => f.fileName === name && f.status === "READY")) continue;
+        const res = await fetch(sampleUrl(name));
+        if (!res.ok) throw new Error(t("excelAi.samples.failed"));
+        const d = await excelAiApi.uploadFile(status.factoryId, sid, new File([await res.blob()], name), (stage) => setUpload({ name, stage }));
+        if (d.dataset.status === "REJECTED") throw new Error(rejectReason(t, d.dataset));
+        const sheet = d.profile?.sheets[0];
+        if (!sheet) throw new Error(t("excelAi.samples.failed"));
+        const ready = await excelAiApi.mapDataset(d.dataset.id, sheet.sheet, Object.fromEntries(sheet.proposed.map((p) => [p.column, p.concept])), d.dataset.version);
+        onUploaded(ready.dataset);
+      }
+      setText(t(`excelAi.samples.${sample.id}.question`));
+      inputRef.current?.focus();
+    } catch (e) {
+      toast.push({ tone: "error", title: t("excelAi.upload.rejected", { name }), description: explainExcelAiError(t, e) });
+      onUploaded(null);
+    } finally {
+      setUpload(null);
+    }
+  }
+
   async function removeFile(d: ExcelAiDataset) {
     setRemoveBusy(true);
     try { await excelAiApi.deleteDataset(d.id); setRemoving(null); onUploaded(null); }
@@ -309,6 +349,31 @@ export function ChatPanel({ status, health, starters, sessionId, datasets, onSes
                   </button>
                 ))}
               </div>
+              {caps.uploadExternal && (
+                <section className="mt-6 border-t border-border-subtle pt-5 text-left" aria-labelledby="excel-ai-samples-title" data-testid="excel-ai-samples">
+                  <h3 id="excel-ai-samples-title" className="font-medium text-fg-primary">{t("excelAi.samples.title")}</h3>
+                  <p className="mt-0.5 text-caption text-fg-tertiary">{t("excelAi.samples.hint")}</p>
+                  <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+                    {SAMPLES.map((s) => (
+                      <li key={s.id} className="flex flex-col rounded-[var(--radius-control)] border border-border-subtle">
+                        <button type="button" disabled={!canAttach} onClick={() => void trySample(s)} data-testid={`excel-ai-sample-${s.id}`}
+                          className="flex flex-1 flex-col gap-1.5 p-3 text-left text-caption hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60">
+                          <FileSpreadsheet size={16} className="text-accent" aria-hidden />
+                          <span className="font-medium text-fg-primary">{t(`excelAi.samples.${s.id}.title`)}</span>
+                          <span className="text-fg-secondary">{t(`excelAi.samples.${s.id}.look`)}</span>
+                        </button>
+                        <p className="flex flex-wrap gap-x-3 border-t border-border-subtle px-3 py-2 text-caption">
+                          {s.files.map((f, i) => (
+                            <a key={f} href={sampleUrl(f)} download className="text-fg-tertiary underline underline-offset-4 hover:text-fg-primary" aria-label={`${t("excelAi.samples.download")} ${f}`}>
+                              {t("excelAi.samples.download")}{s.files.length > 1 ? ` ${i + 1}` : ""}
+                            </a>
+                          ))}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
             </div>
           ) : (
             <ol className="space-y-4" aria-live="polite">

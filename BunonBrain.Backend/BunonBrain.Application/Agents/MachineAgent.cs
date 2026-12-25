@@ -87,6 +87,15 @@ public static class MachineAgentRules
         _ => condition.Replace('_', ' ').ToLowerInvariant(),
     };
 
+    /// <summary>The fault in the words a maintenance manual uses.</summary>
+    private static string Fault(string condition) => condition switch
+    {
+        MachineConditions.HighVibration => "excessive vibration",
+        MachineConditions.AbnormalTemperature => "high temperature",
+        MachineConditions.UnexpectedStop => "an unexpected stop",
+        _ => Label(condition),
+    };
+
     public static string Title(string machineCode, string condition, bool simulated) =>
         $"{machineCode}: {Label(condition)}{(simulated ? " (simulated sensor data)" : "")}";
 
@@ -97,15 +106,17 @@ public static class MachineAgentRules
     public static string Question(string purpose, string company, string machineCode, string? machineType, string? lineName, string condition, string reason,
         IEnumerable<(string Label, string Value)> readings)
     {
+        // The question comes first and names the fault the way manuals do: the search reads the whole text,
+        // and with the machine's details in front it found incident logs instead of the repair pages.
         var q = new StringBuilder();
-        q.AppendLine($"Role: {purpose}");
-        q.AppendLine($"Company: {company}");
+        q.AppendLine($"What causes {Fault(condition)} in a sewing machine, and which parts should the technician check, clean, adjust or replace, in order? Answer from the maintenance manuals, in English, in short numbered steps.");
         q.AppendLine();
-        q.AppendLine($"Machine {machineCode}{(string.IsNullOrWhiteSpace(machineType) ? "" : $" ({machineType})")}{(lineName is null ? "" : $" on {lineName}")} raised an alert: {Label(condition)}. {reason}.");
+        q.AppendLine($"Machine {machineCode}{(string.IsNullOrWhiteSpace(machineType) ? "" : $" ({machineType})")}{(lineName is null ? "" : $" on {lineName}")} at {company} raised an alert: {Label(condition)}. {reason}.");
         q.AppendLine("Its sensor readings:");
         foreach (var (label, value) in readings) q.AppendLine($"- {label}: {value}");
         q.AppendLine();
-        q.AppendLine("According to the documents, what are the likely causes of this problem on a sewing machine, and which checks and repair steps should the technician do, in order? Answer in English, in short numbered steps.");
+        q.AppendLine("Logs and readings of other machines are not findings about this one.");
+        q.AppendLine($"Your role: {purpose}");
         return q.ToString();
     }
 }

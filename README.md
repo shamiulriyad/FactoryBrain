@@ -45,7 +45,8 @@ Open **[bunonbrain.vercel.app/explore-demo](https://bunonbrain.vercel.app/explor
 | 3 | QC / QA Officer | **Inspect a garment** | AI finds and explains a defect; an inspector decides |
 | 4 | Commercial / Shipping Officer | **Documents** | An invoice is checked against its LC as you save it |
 | 5 | Factory Admin | **Ask BunonBrain** | An answer with the manual page it came from |
-| 6 | Doctor | **Medical centre** | Records that even the Factory Admin can't open |
+| 6 | Factory Manager | **Approvals** | Repair advice that a machine alert started, with the manual pages it used |
+| 7 | Doctor | **Medical centre** | Records that even the Factory Admin can't open |
 
 > [!NOTE]
 > The demo opens the workspace of a sample company, NextGen Apparel Ltd, with AI switched on. What you change there is saved and other visitors can see it.
@@ -98,15 +99,15 @@ flowchart LR
 
 ## All 21 features
 
-★ marks the eight features shown in detail below.
+★ marks the nine features shown in detail below.
 
 | Production | Commercial | Live floor | People | Intelligence |
 |---|---|---|---|---|
-| ★ [Production planning](#01--production-planning) | ★ [Document automation](#03--document-automation) | ★ [Live floor monitoring](#05--live-factory-floor) | [Workforce & attendance](#the-other-thirteen) | ★ [Ask BunonBrain](#07--ask-bunonbrain) |
-| [Output & efficiency](#the-other-thirteen) | ★ [LC & bank verification](#04--lc-and-bank-verification) | [Machine monitoring (IoT)](#the-other-thirteen) | ★ [Medical centre](#06--medical-centre) | [Factory Brain](#the-other-thirteen) |
-| ★ [AI quality inspection](#02--ai-quality-inspection) | [Merchandising](#the-other-thirteen) | [Camera AI & vision](#the-other-thirteen) | [Compliance](#the-other-thirteen) | ★ [Agents & approvals](#08--ai-agents-and-approvals) |
-| [Maintenance](#the-other-thirteen) | [AI email inbox](#the-other-thirteen) | | [Access control & audit](#the-other-thirteen) | [Excel AI](#the-other-thirteen) |
-| | [Procurement, store & accounts](#the-other-thirteen) | | | [Analytics & reports](#the-other-thirteen) |
+| ★ [Production planning](#01--production-planning) | ★ [Document automation](#03--document-automation) | ★ [Live floor monitoring](#05--live-factory-floor) | [Workforce & attendance](#the-other-twelve) | ★ [Ask BunonBrain](#07--ask-bunonbrain) |
+| [Output & efficiency](#the-other-twelve) | ★ [LC & bank verification](#04--lc-and-bank-verification) | [Machine monitoring (IoT)](#the-other-twelve) | ★ [Medical centre](#06--medical-centre) | [Factory Brain](#the-other-twelve) |
+| ★ [AI quality inspection](#02--ai-quality-inspection) | [Merchandising](#the-other-twelve) | [Camera AI & vision](#the-other-twelve) | [Compliance](#the-other-twelve) | ★ [Agents & approvals](#08--ai-agents-and-approvals) |
+| ★ [Maintenance](#09--from-sensor-alert-to-repair) | [AI email inbox](#the-other-twelve) | | [Access control & audit](#the-other-twelve) | [Excel AI](#the-other-twelve) |
+| | [Procurement, store & accounts](#the-other-twelve) | | | [Analytics & reports](#the-other-twelve) |
 
 ---
 
@@ -355,7 +356,36 @@ flowchart LR
 
 ---
 
-### The other thirteen
+### 09 · From sensor alert to repair
+
+**A machine shakes. About a minute later, the repair steps from its manual are waiting for a manager.**
+
+<img src=".github/readme/v3/maintenance.webp" alt="Approval details for machine MC-NG1-003: data from a real registered sensor, vibration 97.8 mm/s above the limit of 12, a recommendation to send a technician, and the manual pages that were read" align="right" width="500" />
+
+**What it does.** When a machine reports high vibration, high temperature or an unexpected stop, the maintenance agent starts by itself. It looks up the cause in the factory's manuals and proposes what to check, in order, with the source page. Approving it creates a draft maintenance record for the technician to complete.
+
+**How it is built.** One run per alert, a pause per machine and a daily limit keep the AI cost bounded. If no manual covers the fault, nothing is stored. The agent can't approve its own advice.
+
+**Connects to.** Machine monitoring, Ask, approvals and the maintenance documents.
+
+<br clear="all" />
+
+```mermaid
+flowchart LR
+    S["Machine sensor,<br/>phone or simulator"] --> A["Alert<br/>over the limit"] --> G["Agent reads<br/>the manuals"] --> P["Manager approves<br/>or rejects"] --> W["Draft maintenance<br/>record"]
+    classDef dark fill:#161616,stroke:#6b6b6b,color:#f4f4f2
+    classDef lime fill:#CFDC5A,stroke:#CFDC5A,color:#0c0c0c
+    class S,A,G,W dark
+    class P lime
+```
+
+**Try it with a phone.** The `/sensor` page turns a phone into a registered vibration sensor. The alert in the picture came from a real phone being shaken, not from a machine. A phone gives an estimate and is not a calibrated instrument.
+
+**What faster repairs could save.** In our simulation of a 96-machine factory, downtime falls by 24%, or by 14% if only the noticing gets faster. These are simulated results based on our own assumptions, not measurements from a factory: [method and assumptions](analysis/IMPACT.md).
+
+---
+
+### The other twelve
 
 <table>
   <tr>
@@ -367,9 +397,8 @@ flowchart LR
 
 | Feature | Takes in | Does | Gives back |
 |---|---|---|---|
-| **Output & efficiency** | Hourly output, typed or imported | Compares with plan and SMV | Line efficiency, WIP, bottlenecks, balancing proposals |
-| **Machine monitoring (IoT)** | Telemetry over MQTT or HTTP | Derives machine state, counts pieces | Running, idle, stopped or error; downtime |
-| **Maintenance** | Breakdowns and service plans | Records causes, checks spare parts in store | Reminders, requisitions, downtime register |
+| **Output & efficiency** | Hourly output, typed or imported | Compares with plan and SMV | Line efficiency, OEE, WIP, bottlenecks, balancing proposals |
+| **Machine monitoring (IoT)** | Telemetry over MQTT or HTTP, also from a phone | Derives machine state, counts pieces | Running, idle, stopped or error; downtime; alerts over a limit |
 | **Merchandising** | POs, tech packs, spec sheets | Extracts values with their quoted source | Milestones and conflicts between documents |
 | **AI email inbox** | Factory mailboxes over IMAP | Turns attachments into draft documents | Reply drafts, which a person sends |
 | **Procurement, store & accounts** | Purchase orders, goods received, bills | Three-way match, stock ledger | Payment warnings, reorder levels |
@@ -443,7 +472,7 @@ flowchart LR
 
 | | |
 |---|---|
-| **2,800+ backend tests** | xUnit, with database tests on a real PostgreSQL + pgvector container |
+| **3,400+ backend tests** | xUnit, with database tests on a real PostgreSQL + pgvector container |
 | **Every role, every route** | An access matrix checks who may call each endpoint |
 | **Browser tests** | Playwright on a disposable stack, plus a RAG golden-set evaluation |
 | **No paid calls in tests** | Every outbound call is intercepted or faked |
@@ -594,6 +623,9 @@ Details: [computer-vision/README.md](computer-vision/README.md).
   minutes; `INBOX_POLLING_ENABLED=true` reads mailboxes every `INBOX_POLL_MINUTES` (default 5).
   Mailbox passwords are encrypted with `AI_SETTINGS_ENCRYPTION_KEY`.
 - **Simulator:** `SIMULATOR_ENABLED=true` generates a live sensor stream for the Overview page.
+- **Maintenance agent:** `AGENT_AUTO_RUN_ENABLED=true` lets machine alerts start it (off by default, because every
+  run is a paid model call). `AGENT_AUTO_RUN_MAX_PER_DAY` (default 20, all companies together) and
+  `AGENT_AUTO_RUN_COOLDOWN_MINUTES` (default 30, per machine) limit it.
 
 </details>
 
@@ -646,6 +678,12 @@ npm run lint
 npm run smoke         # static contract checks and the admin-proxy runtime check
 npm run e2e           # Playwright end-to-end + RAG eval on a disposable stack (needs Docker)
 npm run probe         # open every page of a running site (BASE, default :3000)
+```
+
+Impact simulation, from the repo root:
+
+```bash
+python analysis/impact_simulation.py
 ```
 
 Python RAG tests, from `rag/`:
@@ -711,6 +749,8 @@ FactoryBrain/
 ├── rag/                            Python multimodal RAG service (LangChain + Qdrant + vision)
 ├── computer-vision/                Python CV service (YOLO + ByteTrack)
 ├── deploy/                         local MQTT broker and example ESP32 firmware
+├── analysis/                       simulation of faster breakdown response, with its assumptions
+├── ml/                             remaining-life experiment on NASA engine data (not used by the app)
 ├── .github/readme/                 the README images
 └── render.yaml                     Render services
 ```

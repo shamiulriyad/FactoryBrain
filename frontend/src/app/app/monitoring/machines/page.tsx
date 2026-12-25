@@ -493,7 +493,7 @@ function MachineAlerts({ alerts, onChanged }: { alerts: MonitoringAlert[]; onCha
       {alerts.length === 0 ? <p className="p-4 text-caption text-fg-tertiary">No active machine alert.</p> : (
         <ul className="divide-y divide-border-subtle">{alerts.map((a) => (
           <li key={a.id} className="px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 flex-1"><AlertRow a={a} compact /></div>
+            <div className="min-w-[min(100%,18rem)] flex-1"><AlertRow a={a} compact /></div>
             <AlertActionButtons a={a} onAction={(action) => setActing({ alert: a, action })} />
           </li>
         ))}</ul>

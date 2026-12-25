@@ -23,6 +23,7 @@ import { Badge, RISK_TONE } from "@/components/ui/Badge";
 import { Callout } from "@/components/ui/Callout";
 import { FilterSelect } from "@/components/ui/Field";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Bold } from "@/components/ui/Bold";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
 import { ConfirmDialog } from "@/components/ui/Modal";
@@ -381,7 +382,7 @@ export default function ApprovalsPage() {
                   <div className="mt-3 grid gap-3 md:grid-cols-2">
                     <div>
                       <p className="eyebrow mb-1">{t("approvals.reasoning")}</p>
-                      <p className="text-body text-fg-secondary line-clamp-3">{ins.finding || "—"}</p>
+                      <p className="text-body text-fg-secondary whitespace-pre-line line-clamp-3"><Bold text={ins.finding || "—"} /></p>
                     </div>
                     <div>
                       <p className="eyebrow mb-1">Recommended action</p>
@@ -589,7 +590,7 @@ function ApprovalDetail({ approval: a, admin }: { approval: ServerApproval; admi
 
       <section>
         <p className="eyebrow mb-1">{t("approvals.reasoning")}</p>
-        <p className="text-body text-fg-secondary leading-6">{ins.finding || "—"}</p>
+        <p className="text-body text-fg-secondary leading-6 whitespace-pre-line"><Bold text={ins.finding || "—"} /></p>
       </section>
 
       {ins.factors.length > 0 && (

@@ -10,6 +10,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Play } from "lucide-react";
+import { Bold } from "@/components/ui/Bold";
 import { Button } from "@/components/ui/Button";
 import { Badge, RISK_TONE } from "@/components/ui/Badge";
 import { Callout } from "@/components/ui/Callout";
@@ -110,7 +111,7 @@ export function RunResult({ record }: { record: RunRecord }) {
       </div>
       <div>
         <p className="text-body font-medium text-fg-primary">{ins.title}</p>
-        <p className="mt-0.5 text-caption text-fg-secondary whitespace-pre-wrap">{ins.finding}</p>
+        <p className="mt-0.5 text-caption text-fg-secondary whitespace-pre-wrap"><Bold text={ins.finding} /></p>
         {ins.recommendationAction && <p className="mt-1 text-caption text-fg-primary">→ {ins.recommendationAction}</p>}
         <p className="mt-1 text-[11px] text-fg-tertiary">Best source match {Math.round(ins.confidence * 100)}%</p>
       </div>

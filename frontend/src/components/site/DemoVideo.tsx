@@ -17,12 +17,12 @@ export function DemoVideo({ videoId, title }: { videoId?: string | null; title?:
 
   if (!videoId) {
     return (
-      <div className="v2-grid relative flex aspect-video w-full flex-col items-center justify-center bg-[#111] px-6 text-center text-white">
+      <div className="v2-grid relative flex aspect-video w-full flex-col items-center justify-center bg-site-alt px-6 text-center text-site-fg">
         <span aria-hidden className="v2-bg-lime inline-flex size-14 items-center justify-center">
           <Play size={22} className="ml-0.5" fill="currentColor" />
         </span>
         <p className="mt-6 text-[1.35rem] font-light">The demo video is on its way.</p>
-        <p className="mt-2 max-w-[30rem] text-[0.95rem] text-white/60">Until then, we&apos;ll walk you through BunonBrain live on a running garment plant.</p>
+        <p className="mt-2 max-w-[30rem] text-[0.95rem] text-site-fg/60">Until then, we&apos;ll walk you through BunonBrain live on a running garment plant.</p>
         <LimeButton href="/demo" className="mt-7">
           Request a live demo
         </LimeButton>

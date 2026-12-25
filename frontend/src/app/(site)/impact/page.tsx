@@ -93,19 +93,19 @@ export default function ImpactPage() {
             <h2 id="cost-title" className="mt-3 font-heading text-[2rem] font-semibold leading-[1.1] tracking-[-0.02em] sm:text-[2.5rem]">
               The gap is in lost hours, rework and late boxes.
             </h2>
-            <p className="mt-5 text-[1.05rem] leading-relaxed text-white/70">
+            <p className="mt-5 text-[1.05rem] leading-relaxed text-site-fg/70">
               Published figures for the industry. Your own numbers will differ, which is why a pilot starts by measuring them.
             </p>
           </div>
           <dl className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {COSTS.map((c) => (
-              <div key={c.label} className="flex flex-col rounded-2xl border border-white/10 bg-white/[0.04] p-6">
+              <div key={c.label} className="flex flex-col rounded-2xl border border-site-fg/10 bg-site-fg/[0.04] p-6">
                 <dt className="sr-only">{c.label}</dt>
                 <dd className="flex flex-1 flex-col">
                   <span className="font-heading text-[2.3rem] font-semibold leading-none tracking-[-0.02em] text-brand-marigold-on-dark">{c.value}</span>
                   <span className="mt-3 block font-heading text-[1rem] font-semibold">{c.label}</span>
-                  <span className="mt-1 block flex-1 text-[0.86rem] text-white/60">{c.note}</span>
-                  <a href={c.source.href} target="_blank" rel="noopener noreferrer" className="mt-4 text-[0.78rem] text-white/50 underline underline-offset-2 hover:text-white">
+                  <span className="mt-1 block flex-1 text-[0.86rem] text-site-fg/60">{c.note}</span>
+                  <a href={c.source.href} target="_blank" rel="noopener noreferrer" className="mt-4 text-[0.78rem] text-site-fg/50 underline underline-offset-2 hover:text-site-fg">
                     {c.source.label}
                   </a>
                 </dd>

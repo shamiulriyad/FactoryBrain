@@ -55,7 +55,7 @@ export function CapacityMeter({ assigned, capacity }: { assigned: number; capaci
   return (
     <span className="inline-flex items-center gap-2 tabular-nums text-caption" aria-label={`${assigned} of ${capacity} assigned`}>
       <span className="h-1.5 w-12 rounded-full bg-surface-2 overflow-hidden" aria-hidden>
-        <span className={cn("block h-full", "bg-[var(--accent)]")} style={{ width: `${pct}%` }} />
+        <span className={cn("block h-full", "bg-[var(--chart-1)]")} style={{ width: `${pct}%` }} />
       </span>
       {assigned} / {capacity}
     </span>

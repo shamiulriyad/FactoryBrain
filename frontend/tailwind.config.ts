@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
@@ -48,6 +49,15 @@ const config: Config = {
           error: "rgb(var(--brand-error) / <alpha-value>)",
           info: "rgb(var(--brand-info) / <alpha-value>)"
         },
+        // Public pages: the ground, cards, text and accent of the current theme (globals.css → --site-*).
+        site: {
+          bg: "rgb(var(--site-bg) / <alpha-value>)",
+          alt: "rgb(var(--site-alt) / <alpha-value>)",
+          card: "rgb(var(--site-card) / <alpha-value>)",
+          fg: "rgb(var(--site-fg) / <alpha-value>)",
+          accent: "rgb(var(--site-accent) / <alpha-value>)",
+          "lime-hover": "rgb(var(--site-lime-hover) / <alpha-value>)"
+        },
         // Theme accent + risk — bound to vars (accent supports opacity: bg-accent/15)
         accent: "rgb(var(--accent-rgb) / <alpha-value>)",
         risk: {
@@ -55,7 +65,7 @@ const config: Config = {
           medium: "var(--risk-medium)",
           high: "var(--risk-high)"
         },
-        // App sidebar (always deep navy, independent of the page theme) → --sb-* tokens.
+        // App sidebar → --sb-* tokens.
         sb: {
           bg: "rgb(var(--sb-bg) / <alpha-value>)",
           input: "rgb(var(--sb-input) / <alpha-value>)",
@@ -92,6 +102,20 @@ const config: Config = {
           executing: "var(--stage-executing)",
           done: "var(--stage-done)",
           logged: "var(--stage-logged)"
+        }
+      },
+      // Faded text keeps the same fade on ink and gets a stronger one on white.
+      textColor: {
+        site: { fg: "rgb(var(--site-fg) / calc(<alpha-value> * var(--site-text-boost)))" }
+      },
+      // As a fill, lime stays lime in both themes (put --accent-fg-on-bg or sb-ink on it).
+      backgroundColor: {
+        accent: "rgb(var(--accent-fill-rgb) / <alpha-value>)",
+        sb: {
+          accent: "rgb(var(--sb-accent-fill) / <alpha-value>)",
+          ok: "rgb(var(--sb-ok-fill) / <alpha-value>)",
+          watch: "rgb(var(--sb-watch-fill) / <alpha-value>)",
+          act: "rgb(var(--sb-act-fill) / <alpha-value>)"
         }
       },
       fontFamily: {
@@ -139,7 +163,8 @@ const config: Config = {
       }
     }
   },
-  plugins: []
+  // light: for the few places a token can't say it (dark is the default, so it needs no variant).
+  plugins: [plugin(({ addVariant }) => addVariant("light", "html.light &"))]
 };
 
 export default config;

@@ -45,7 +45,7 @@ export function MonitorView({ scope }: { scope: PlanningScope }) {
             <button type="button" className="grid h-9 w-9 place-items-center text-fg-secondary hover:bg-surface-2 hover:text-fg-primary" onClick={() => go(addDays(date, -1))} aria-label="Previous day">
               <ChevronLeft size={15} />
             </button>
-            <Input type="date" className="h-9 w-40 border-0 [color-scheme:dark]" value={date} max={ctx.today} onChange={(e) => q.set({ date: e.target.value || null })}
+            <Input type="date" className="h-9 w-40 border-0" value={date} max={ctx.today} onChange={(e) => q.set({ date: e.target.value || null })}
               aria-label="Date (factory time)" data-testid="monitor-date" />
             <button type="button" className="grid h-9 w-9 place-items-center text-fg-secondary hover:bg-surface-2 hover:text-fg-primary disabled:opacity-30"
               onClick={() => go(addDays(date, 1))} disabled={date >= ctx.today} aria-label="Next day">
@@ -253,7 +253,7 @@ function OrderBars({ orders }: { orders: MonitorOrder[] }) {
             </div>
             <div className="relative h-2" style={{ background: TRACK }} role="img"
               aria-label={`${o.orderNumber}: ${o.produced == null ? "no output data" : `${fmt(made)} made`}, ${fmt(o.allocated)} allocated of ${fmt(o.quantity)}`}>
-              <div className="absolute inset-y-0 left-0" style={{ background: "rgba(255,255,255,0.16)", width: `${Math.min(100, (o.allocated / Math.max(1, o.quantity)) * 100)}%` }} />
+              <div className="absolute inset-y-0 left-0" style={{ background: "rgb(var(--site-fg) / 0.16)", width: `${Math.min(100, (o.allocated / Math.max(1, o.quantity)) * 100)}%` }} />
               <div className="absolute inset-y-0 left-0" style={{ width: `${Math.min(100, (made / Math.max(1, o.quantity)) * 100)}%`, minWidth: made > 0 ? 2 : 0, background: LIME }} />
             </div>
           </li>

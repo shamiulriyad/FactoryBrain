@@ -117,7 +117,7 @@ function Breakdown({ title, rows, total, link, testId }: {
                   <td>
                     <div className="h-2 rounded-full bg-surface-2 overflow-hidden" role="img" aria-label={`${r.total} of ${total} workers, ${r.active} active`}>
                       <div className="h-full bg-[var(--accent-soft)] relative" style={{ width: `${(r.total / max) * 100}%` }}>
-                        <div className="absolute inset-y-0 left-0 bg-[var(--accent)]" style={{ width: `${r.total ? (r.active / r.total) * 100 : 0}%` }} />
+                        <div className="absolute inset-y-0 left-0 bg-[var(--chart-1)]" style={{ width: `${r.total ? (r.active / r.total) * 100 : 0}%` }} />
                       </div>
                     </div>
                   </td>

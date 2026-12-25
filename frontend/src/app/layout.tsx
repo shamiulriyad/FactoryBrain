@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { v2FontVariables } from "@/lib/fonts";
+import { themeBootstrap } from "@/lib/theme";
+import { ThemeSync } from "@/components/ThemeSync";
 
 export const metadata: Metadata = {
   title: "BunonBrain — Factory Brain for mid-tier BD RMG plants",
@@ -13,12 +15,17 @@ export const metadata: Metadata = {
 
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // Dark is the default; the script swaps in a saved light theme before the first paint.
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <meta name="theme-color" content="#0C0C0C" />
+        <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
       </head>
-      <body className={v2FontVariables}>{children}</body>
+      <body className={v2FontVariables}>
+        <ThemeSync />
+        {children}
+      </body>
     </html>
   );
 }

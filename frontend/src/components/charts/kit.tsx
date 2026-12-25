@@ -10,8 +10,9 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
-export const LIME = "#CFDC5A";
-/** Second series on the ink surface (checked against lime for colour-blind separation). */
+/** First series: lime, a deeper step of it on the light theme. */
+export const LIME = "var(--chart-1)";
+/** Second series, the same on both themes (checked against the first for colour-blind separation). */
 export const BLUE = "#338ced";
 export const TRACK = "var(--bg-surface-3)";
 
@@ -44,7 +45,7 @@ export function RangeToggle<T extends string>({ options, value, onChange, label,
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
           className={cn("h-7 min-w-9 px-2 font-[family-name:var(--font-plex-mono)] text-[11px] tracking-wide transition-colors",
-            value === o.value ? "bg-[var(--accent)] text-[#0C0C0C]" : "text-fg-secondary hover:bg-surface-2 hover:text-fg-primary")}>
+            value === o.value ? "bg-accent text-[var(--accent-fg-on-bg)]" : "text-fg-secondary hover:bg-surface-2 hover:text-fg-primary")}>
           {o.label}
         </button>
       ))}

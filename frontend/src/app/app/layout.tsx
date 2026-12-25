@@ -22,7 +22,6 @@ function Inner({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const search = useSearchParams();
   const resetRequired = useAppStore((s) => s.resetRequired);
-  const applyTheme = useAppStore((s) => s.applyTheme);
   const mounted = useMounted();
   const onboarded = useBusinessStore((s) => s.onboardingComplete);
   const pathname = usePathname();
@@ -35,16 +34,12 @@ function Inner({ children }: { children: React.ReactNode }) {
   // Keeps the sidebar's alert / approval counts (and later floor status) fresh.
   useFloorStatusFeed();
 
-  // The signed-in app is plain black and white (tokens in globals.css under .app-mono);
-  // the class lives on <html> so portals (dialogs, menus) are covered, and goes when the app unmounts.
+  // The signed-in app's type and square corners (globals.css, .app-mono; its colours come from
+  // html.dark / html.light); the class lives on <html> so portals (dialogs, menus) are covered, and goes when the app unmounts.
   useEffect(() => {
     document.documentElement.classList.add("app-mono");
     return () => document.documentElement.classList.remove("app-mono");
   }, []);
-
-  useEffect(() => {
-    applyTheme();
-  }, [applyTheme]);
 
   // People sign in to work: there is no welcome screen before the app. The flag is still set
   // (on a new browser or after "Reset") because the guided tour waits for it.
@@ -92,7 +87,7 @@ function Inner({ children }: { children: React.ReactNode }) {
   if (authStatus !== "authenticated") {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-canvas" role="status" aria-live="polite">
-        <BrandSymbol size={40} tone="onDark" />
+        <BrandSymbol size={40} tone="auto" />
         <p className="text-caption text-fg-tertiary">{t("auth.checking")}</p>
       </div>
     );

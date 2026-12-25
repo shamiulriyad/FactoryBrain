@@ -53,15 +53,15 @@ const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
 function FloorPlan({ step }: { step: number }) {
   return (
     <svg viewBox="0 0 480 300" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden>
-      <rect width="480" height="300" fill="#0C0C0C" />
+      <rect width="480" height="300" fill="rgb(var(--site-bg))" />
       {Array.from({ length: 9 }, (_, i) => (
-        <line key={`v${i}`} x1={i * 60} y1="0" x2={i * 60} y2="300" stroke="#FFFFFF" strokeOpacity="0.05" />
+        <line key={`v${i}`} x1={i * 60} y1="0" x2={i * 60} y2="300" stroke="rgb(var(--site-fg))" strokeOpacity="0.05" />
       ))}
       {Array.from({ length: 8 }, (_, l) => {
         const hot = l === 3;
         return (
           <g key={l} transform={`translate(28 ${26 + l * 33})`} opacity={step === 1 && !hot ? 0.45 : 1} style={{ transition: "opacity 0.6s" }}>
-            <text x="0" y="9" fontSize="8" fill={hot ? "#CFDC5A" : "#FFFFFF"} fillOpacity={hot ? 1 : 0.35} fontFamily="var(--font-plex-mono), monospace">
+            <text x="0" y="9" fontSize="8" fill={hot ? "rgb(var(--site-accent))" : "rgb(var(--site-fg))"} fillOpacity={hot ? 1 : "calc(0.35 * var(--site-text-boost))"} fontFamily="var(--font-plex-mono), monospace">
               L{l + 1}
             </text>
             {Array.from({ length: 16 }, (_, m) => {
@@ -74,7 +74,7 @@ function FloorPlan({ step }: { step: number }) {
                   y="0"
                   width="16"
                   height="11"
-                  fill={stopped ? "#F87171" : bottleneck ? "#CFDC5A" : "#FFFFFF"}
+                  fill={stopped ? "#F87171" : bottleneck ? "#CFDC5A" : "rgb(var(--site-fg))"}
                   fillOpacity={stopped || bottleneck ? 1 : hot ? 0.55 : 0.16}
                   className={stopped || bottleneck ? "v2-pulse" : undefined}
                 />
@@ -89,7 +89,7 @@ function FloorPlan({ step }: { step: number }) {
                   cx="24"
                   cy="5.5"
                   r="2.2"
-                  fill={hot ? "#CFDC5A" : "#FFFFFF"}
+                  fill={hot ? "var(--chart-1)" : "rgb(var(--site-fg))"}
                   fillOpacity={hot ? 0.95 : 0.55}
                   className="v2-travel"
                   style={{ "--to": `${end - 24}px`, animationDuration: `${hot ? 3.2 : 5 + ((l * 7) % 5)}s`, animationDelay: `${-((l * 1.3 + d * 2.6) % 5)}s` } as CSSProperties}
@@ -99,9 +99,9 @@ function FloorPlan({ step }: { step: number }) {
           </g>
         );
       })}
-      <rect x="44" y="119" width="406" height="21" fill="none" stroke="#CFDC5A" strokeWidth="1" pathLength="100" strokeDasharray="100" className="v2-draw" />
+      <rect x="44" y="119" width="406" height="21" fill="none" stroke="var(--chart-1)" strokeWidth="1" pathLength="100" strokeDasharray="100" className="v2-draw" />
       {/* Sense: the cameras sweep the floor. */}
-      {step === 0 && <rect x="0" y="0" width="1.5" height="300" fill="#CFDC5A" fillOpacity="0.55" className="v2-sweep" />}
+      {step === 0 && <rect x="0" y="0" width="1.5" height="300" fill="var(--chart-1)" fillOpacity="0.55" className="v2-sweep" />}
     </svg>
   );
 }
@@ -110,14 +110,14 @@ function FloorPlan({ step }: { step: number }) {
 function FloorCard({ step }: { step: 0 | 1 }) {
   const card = STEPS[step].card;
   return (
-    <div className="v2-card-in absolute right-3 top-3 w-[min(17rem,62%)] border border-white/10 bg-[rgb(var(--v2-ink))]/95 p-3 text-white shadow-2xl sm:right-6 sm:top-6 sm:p-4" style={delay(380)}>
+    <div className="v2-card-in absolute right-3 top-3 w-[min(17rem,62%)] border border-site-fg/10 bg-site-bg/95 p-3 text-site-fg shadow-2xl sm:right-6 sm:top-6 sm:p-4" style={delay(380)}>
       <Corners />
-      <p className="v2-mono text-[0.55rem] text-white/50 sm:text-[0.58rem]">{card.head}</p>
+      <p className="v2-mono text-[0.55rem] text-site-fg/50 sm:text-[0.58rem]">{card.head}</p>
       <p className="v2-mono v2-bg-lime mt-2 inline-block px-1.5 py-0.5 text-[0.55rem]">• {STEPS[step].title}</p>
       <dl className="mt-3 space-y-1.5 text-[0.68rem] sm:text-[0.75rem]">
         {card.rows.map(([k, v], i) => (
-          <div key={k} className="v2-row-in flex justify-between gap-4 border-b border-white/5 pb-1.5" style={delay(560 + i * 130)}>
-            <dt className="text-white/50">{k}</dt>
+          <div key={k} className="v2-row-in flex justify-between gap-4 border-b border-site-fg/5 pb-1.5" style={delay(560 + i * 130)}>
+            <dt className="text-site-fg/50">{k}</dt>
             <dd className="text-right">{v}</dd>
           </div>
         ))}
@@ -129,22 +129,22 @@ function FloorCard({ step }: { step: 0 | 1 }) {
 /** Act: the proposal comes back in four parts, like every decision in BunonBrain. */
 function BriefPanel() {
   return (
-    <div className="v2-wipe-down absolute inset-3 flex flex-col border border-white/10 bg-[#111] p-3 text-white sm:inset-x-[12%] sm:inset-y-5 sm:p-4">
+    <div className="v2-wipe-down absolute inset-3 flex flex-col border border-site-fg/10 bg-site-alt p-3 text-site-fg sm:inset-x-[12%] sm:inset-y-5 sm:p-4">
       <Corners />
       <div className="v2-row-in flex items-center justify-between" style={delay(450)}>
-        <p className="v2-mono text-[0.55rem] text-white/60">BunonBrain · proposal</p>
-        <p className="v2-mono border border-white/20 px-1.5 py-0.5 text-[0.5rem] text-white/70">• Sample</p>
+        <p className="v2-mono text-[0.55rem] text-site-fg/60">BunonBrain · proposal</p>
+        <p className="v2-mono border border-site-fg/20 px-1.5 py-0.5 text-[0.5rem] text-site-fg/70">• Sample</p>
       </div>
-      <p className="v2-row-in mt-2 border-b border-white/10 pb-2 text-[0.8rem] sm:text-[0.95rem]" style={delay(600)}>
+      <p className="v2-row-in mt-2 border-b border-site-fg/10 pb-2 text-[0.8rem] sm:text-[0.95rem]" style={delay(600)}>
         Why is line 4 behind plan?
       </p>
-      <ol className="mt-1 flex-1 divide-y divide-white/10 overflow-hidden">
+      <ol className="mt-1 flex-1 divide-y divide-site-fg/10 overflow-hidden">
         {BRIEF.map((r, i) => (
           <li key={r.k} className="v2-row-in flex gap-2.5 py-1.5 sm:py-2" style={delay(800 + i * 260)}>
             <span className="v2-mono v2-bg-lime mt-0.5 inline-flex h-4 w-5 shrink-0 items-center justify-center text-[0.5rem]">{String(i + 1).padStart(2, "0")}</span>
             <span className="min-w-0">
-              <span className="v2-mono block text-[0.5rem] text-white/45">{r.k}</span>
-              <span className="block text-[0.66rem] leading-snug text-white/85 sm:text-[0.72rem]">{r.v}</span>
+              <span className="v2-mono block text-[0.5rem] text-site-fg/45">{r.k}</span>
+              <span className="block text-[0.66rem] leading-snug text-site-fg/85 sm:text-[0.72rem]">{r.v}</span>
             </span>
           </li>
         ))}
@@ -236,7 +236,7 @@ export function HowSteps() {
       </div>
 
       <figure>
-        <div className="relative aspect-[4/3] overflow-hidden border border-black/10 bg-[rgb(var(--v2-ink))] sm:aspect-[480/300]">
+        <div className="relative aspect-[4/3] overflow-hidden border border-black/10 bg-site-bg sm:aspect-[480/300]">
           <div
             className={cn("absolute inset-0 transition-[opacity,filter] duration-300", active !== shown && "opacity-30 grayscale")}
           >
@@ -245,7 +245,7 @@ export function HowSteps() {
                 <div key={shown < 2 ? "floor" : "brief"} className={cn("absolute inset-0", shown < 2 && "v2-wipe-up")}>
                   <FloorPlan step={shown} />
                 </div>
-                {shown === 2 && <div className="absolute inset-0 bg-[rgb(var(--v2-ink))]/70" />}
+                {shown === 2 && <div className="absolute inset-0 bg-site-bg/70" />}
                 {shown < 2 ? <FloorCard key={shown} step={shown as 0 | 1} /> : <BriefPanel />}
               </>
             )}

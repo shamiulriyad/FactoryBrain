@@ -85,7 +85,7 @@ function Section({ id, lead, children }: { id: string; lead: ReactNode; children
   const s = SECTIONS.find((x) => x.id === id)!;
   const Icon = s.icon;
   return (
-    <section id={id} aria-labelledby={`${id}-title`} data-testid={`guide-${id}`} className="scroll-mt-6 border-t border-white/10 py-10 first:border-t-0 first:pt-0 sm:py-12">
+    <section id={id} aria-labelledby={`${id}-title`} data-testid={`guide-${id}`} className="scroll-mt-6 border-t border-site-fg/10 py-10 first:border-t-0 first:pt-0 sm:py-12">
       <div className="flex items-center gap-3">
         <span aria-hidden className="flex size-9 shrink-0 items-center justify-center border border-[var(--accent-border)] bg-[var(--accent-soft)] text-accent">
           <Icon size={17} />
@@ -100,9 +100,9 @@ function Section({ id, lead, children }: { id: string; lead: ReactNode; children
 
 function Points({ items }: { items: { title: string; body: string }[] }) {
   return (
-    <dl className="grid gap-px border border-white/10 bg-white/10 sm:grid-cols-2">
+    <dl className="grid gap-px border border-site-fg/10 bg-site-fg/10 sm:grid-cols-2">
       {items.map((x, i) => (
-        <div key={x.title} className={`bg-[#141414] p-5 ${items.length % 2 === 1 && i === items.length - 1 ? "sm:col-span-2" : ""}`}>
+        <div key={x.title} className={`bg-site-card p-5 ${items.length % 2 === 1 && i === items.length - 1 ? "sm:col-span-2" : ""}`}>
           <dt className="text-[1rem] text-fg-primary">{x.title}</dt>
           <dd className="mt-1.5 text-[0.9rem] leading-relaxed text-fg-secondary">{x.body}</dd>
         </div>
@@ -167,10 +167,10 @@ export function DemoGuide() {
 
   return (
     <div className={`${AUTH_SCOPE} min-h-[100dvh]`}>
-      <header className="border-b border-white/10">
+      <header className="border-b border-site-fg/10">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="onDark" /></Link>
-          <Link href="/explore-demo" data-testid="guide-back" className="inline-flex h-9 items-center gap-1.5 border border-white/20 px-3 text-caption text-fg-primary hover:bg-white/5">
+          <Link href="/" aria-label="BunonBrain home"><BrandLogo height={30} tone="auto" /></Link>
+          <Link href="/explore-demo" data-testid="guide-back" className="inline-flex h-9 items-center gap-1.5 border border-site-fg/20 px-3 text-caption text-fg-primary hover:bg-site-fg/5">
             <ArrowLeft size={14} aria-hidden /> Choose a role
           </Link>
         </div>
@@ -190,9 +190,9 @@ export function DemoGuide() {
         </p>
 
         {/* What a figure can say comes first: it is the question most people arrive with. */}
-        <ul className="mt-9 grid gap-px border border-white/10 bg-white/10 md:grid-cols-3" aria-label="What a figure can show" data-testid="guide-states">
+        <ul className="mt-9 grid gap-px border border-site-fg/10 bg-site-fg/10 md:grid-cols-3" aria-label="What a figure can show" data-testid="guide-states">
           {STATES.map((s) => (
-            <li key={s.name} className="flex flex-col bg-[#141414] p-5 sm:p-6">
+            <li key={s.name} className="flex flex-col bg-site-card p-5 sm:p-6">
               <p aria-hidden className={`flex h-10 items-center gap-2 text-[1.6rem] font-light tracking-[-0.02em] ${s.tone}`}>
                 {s.name === "Loading error" && <TriangleAlert size={20} />}
                 {s.shown}
@@ -206,10 +206,10 @@ export function DemoGuide() {
 
         <div className="mt-14 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-14">
           <nav aria-label="On this page" className="mb-10 lg:mb-0">
-            <ul className="flex flex-wrap gap-2 lg:sticky lg:top-6 lg:flex-col lg:gap-0 lg:border-l lg:border-white/10">
+            <ul className="flex flex-wrap gap-2 lg:sticky lg:top-6 lg:flex-col lg:gap-0 lg:border-l lg:border-site-fg/10">
               {SECTIONS.map((s) => (
                 <li key={s.id}>
-                  <a href={`#${s.id}`} className="inline-flex min-h-9 items-center border border-white/10 px-3 text-[0.85rem] text-fg-secondary hover:text-accent lg:border-0">{s.title}</a>
+                  <a href={`#${s.id}`} className="inline-flex min-h-9 items-center border border-site-fg/10 px-3 text-[0.85rem] text-fg-secondary hover:text-accent lg:border-0">{s.title}</a>
                 </li>
               ))}
             </ul>
@@ -237,7 +237,7 @@ export function DemoGuide() {
               id="history"
               lead={<p>Use the date filters to look at earlier days. How far back you can go depends on the records stored in each module, so one module may have a longer history than another, and some may have none.</p>}
             >
-              <ul className="divide-y divide-white/10 border border-white/10 bg-[#141414]">
+              <ul className="divide-y divide-site-fg/10 border border-site-fg/10 bg-site-card">
                 {PERIODS.map((p) => (
                   <li key={p.page} className="grid gap-x-5 gap-y-1 p-5 sm:grid-cols-[1.25rem_minmax(0,1fr)_auto] sm:items-center">
                     <p.icon size={17} aria-hidden className="hidden text-accent sm:block" />
@@ -284,9 +284,9 @@ export function DemoGuide() {
             </Section>
 
             <Section id="daily" lead={<p>Records appear after the work behind them is entered or updated. Reload a page to see the latest.</p>}>
-              <dl className="border border-white/10 bg-[#141414]">
+              <dl className="border border-site-fg/10 bg-site-card">
                 {UPDATES.map((u) => (
-                  <div key={u.what} className="grid gap-x-5 gap-y-1 border-b border-white/10 p-5 last:border-b-0 sm:grid-cols-[13rem_minmax(0,1fr)]">
+                  <div key={u.what} className="grid gap-x-5 gap-y-1 border-b border-site-fg/10 p-5 last:border-b-0 sm:grid-cols-[13rem_minmax(0,1fr)]">
                     <dt className="flex items-start gap-3 text-[1rem] text-fg-primary">
                       <u.icon size={17} aria-hidden className="mt-1 shrink-0 text-accent" />
                       {u.what}
@@ -302,7 +302,7 @@ export function DemoGuide() {
               <Link
                 href={inside ? "/app" : "/explore-demo"}
                 data-testid="guide-start"
-                className="mt-8 inline-flex h-11 items-center gap-2 bg-[#CFDC5A] px-5 text-[0.95rem] text-[#0C0C0C] hover:bg-white"
+                className="mt-8 inline-flex h-11 items-center gap-2 bg-[#CFDC5A] px-5 text-[0.95rem] text-[#0C0C0C] hover:bg-site-lime-hover"
               >
                 {inside ? "Back to your dashboard" : "Choose a role"} <ArrowRight size={15} aria-hidden />
               </Link>

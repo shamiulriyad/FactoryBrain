@@ -51,9 +51,9 @@ export function DecisionFile() {
   const [tab, setTab] = useState(0);
   const id = useId();
   return (
-    <figure className="relative border border-white/10 bg-[#141414] p-3 sm:p-4">
+    <figure className="relative border border-site-fg/10 bg-site-card p-3 sm:p-4">
       <Corners inset={-4} />
-      <div role="tablist" aria-label="Decision files" className="flex items-center gap-1 border-b border-white/10 pb-3">
+      <div role="tablist" aria-label="Decision files" className="flex items-center gap-1 border-b border-site-fg/10 pb-3">
         {FILES.map((f, i) => (
           <button
             key={f.name}
@@ -72,23 +72,23 @@ export function DecisionFile() {
               setTab(next);
               document.getElementById(`${id}-t${next}`)?.focus();
             }}
-            className={cn("v2-mono min-h-9 px-2 text-[0.62rem] sm:px-2.5 normal-case tracking-normal", tab === i ? "border border-white/15 bg-white/5 text-white" : "text-white/45 hover:text-white")}
+            className={cn("v2-mono min-h-9 px-2 text-[0.62rem] sm:px-2.5 normal-case tracking-normal", tab === i ? "border border-site-fg/15 bg-site-fg/5 text-site-fg" : "text-site-fg/45 hover:text-site-fg")}
           >
             {f.name}
           </button>
         ))}
-        <span className="v2-mono ml-auto hidden border border-white/15 px-2 py-1 text-[0.55rem] text-white/60 sm:inline">• Sample</span>
+        <span className="v2-mono ml-auto hidden border border-site-fg/15 px-2 py-1 text-[0.55rem] text-site-fg/60 sm:inline">• Sample</span>
       </div>
       <pre role="tabpanel" id={`${id}-p`} aria-labelledby={`${id}-t${tab}`} tabIndex={0} className="min-h-[17rem] overflow-x-auto py-4 font-[family-name:var(--font-plex-mono)] text-[0.74rem] leading-[1.75]">
         {FILES[tab].lines.map((l, i) => (
           <span key={i} className="flex">
-            <span aria-hidden className="w-8 shrink-0 select-none text-white/20">{String(i + 1).padStart(2, "0")}</span>
-            <span className={l.startsWith("//") || l.startsWith(">") ? "text-white/40" : l.startsWith("#") ? "v2-lime" : "text-white/80"}>{l || " "}</span>
+            <span aria-hidden className="w-8 shrink-0 select-none text-site-fg/20">{String(i + 1).padStart(2, "0")}</span>
+            <span className={l.startsWith("//") || l.startsWith(">") ? "text-site-fg/40" : l.startsWith("#") ? "v2-lime" : "text-site-fg/80"}>{l || " "}</span>
           </span>
         ))}
       </pre>
-      <figcaption className="v2-mono flex flex-wrap justify-between gap-2 border-t border-white/10 pt-3 text-[0.55rem]">
-        <span className="text-white/45">Read-only · 3 files · sample data</span>
+      <figcaption className="v2-mono flex flex-wrap justify-between gap-2 border-t border-site-fg/10 pt-3 text-[0.55rem]">
+        <span className="text-site-fg/45">Read-only · 3 files · sample data</span>
         <span className="v2-lime">Signal · evidence · proposal · decision</span>
       </figcaption>
     </figure>

@@ -178,7 +178,7 @@ export default function AgentDetailPage() {
                   The RAG service searches the indexed PDFs (manuals, SOPs, policies) and writes an answer that cites them.
                   If no document is cited, <span className="font-medium text-fg-primary">nothing is stored</span>. Confidence is the match score of the best cited passage.
                 </p>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 surface-2 p-3">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 surface-2 p-3 text-fg-secondary">
                   <dt className="text-fg-tertiary">Service</dt>
                   <dd>
                     {view.rag.reachable && view.rag.ready && view.rag.qdrant === "healthy"

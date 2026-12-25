@@ -258,7 +258,7 @@ export function CountBars({ rows, empty = "Nothing in this period." }: { rows: {
       {rows.map((r) => (
         <li key={r.key} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2 text-caption">
           <span className="truncate text-fg-secondary" title={label(r.key)}>{r.key.includes(" ") ? r.key : label(r.key)}</span>
-          <span className="h-2 rounded-full bg-surface-2 overflow-hidden"><span className="block h-full bg-[var(--accent)]" style={{ width: `${(r.count / max) * 100}%` }} /></span>
+          <span className="h-2 rounded-full bg-surface-2 overflow-hidden"><span className="block h-full bg-[var(--chart-1)]" style={{ width: `${(r.count / max) * 100}%` }} /></span>
           <span className="tabular-nums text-fg-primary">{r.count}</span>
         </li>
       ))}

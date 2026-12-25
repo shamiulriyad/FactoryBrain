@@ -230,7 +230,7 @@ function DailyChart({ daily }: { daily: ProductionSummary["daily"] }) {
             }}
           />
           <Bar dataKey="planned" name="Planned" fill="var(--border-strong)" isAnimationActive={false} radius={[3, 3, 0, 0]} />
-          <Bar dataKey="actual" name="Actual" fill="var(--accent)" isAnimationActive={false} radius={[3, 3, 0, 0]} />
+          <Bar dataKey="actual" name="Actual" fill="var(--chart-1)" isAnimationActive={false} radius={[3, 3, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>

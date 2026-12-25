@@ -11,8 +11,8 @@ import { cn } from "@/lib/cn";
 import { TRACK } from "@/components/charts/kit";
 import { num, withUnit, type ModuleChart, type ModuleForecast, type ModulePoint, type ModuleSeries } from "@/lib/moduleAnalytics";
 
-/** Brand lime, then hues that stay apart for colour-blind readers next to each other (validated on the ink surface). */
-export const SERIES = ["#CFDC5A", "#338ced", "#e76624", "#00a888", "#9887ef", "#e24d8b"];
+/** Brand lime (a deeper step of it on light), then hues that stay apart for colour-blind readers next to each other, the same on both themes. */
+export const SERIES = ["var(--chart-1)", "#338ced", "#e76624", "#00a888", "#9887ef", "#e24d8b"];
 const OTHER = "#7d7d79";
 const LIME = SERIES[0];
 
@@ -390,7 +390,7 @@ function Heatmap({ chart }: { chart: ModuleChart }) {
                   const f = v == null ? 0 : v / max;
                   return (
                     <td key={c.key} title={`${p.label}, ${c.label}: ${v == null ? "no records" : withUnit(v, chart.unit)}`} className={cn("h-7 text-center tabular-nums", v == null && "border border-dashed border-border-subtle")}
-                      style={v == null ? undefined : { background: v === 0 ? TRACK : `rgba(207, 220, 90, ${(0.14 + 0.86 * f).toFixed(2)})`, color: f > 0.5 ? "#0C0C0C" : "var(--fg-primary)" }}>
+                      style={v == null ? undefined : { background: v === 0 ? TRACK : `rgb(var(--chart-1-rgb) / ${(0.14 + 0.86 * f).toFixed(2)})`, color: f > 0.5 ? "#0C0C0C" : "var(--fg-primary)" }}>
                       {numbers && v != null ? compact(v) : <span className="sr-only">{v == null ? "no records" : num(v)}</span>}
                     </td>
                   );
@@ -400,7 +400,7 @@ function Heatmap({ chart }: { chart: ModuleChart }) {
           </tbody>
         </table>
       </div>
-      <p className="mt-2 flex items-center gap-2 text-[11px] text-fg-tertiary" aria-hidden>0 <span className="h-2 w-24" style={{ background: "linear-gradient(90deg, rgba(207,220,90,.14), rgb(207,220,90))" }} /> {withUnit(max, chart.unit)}</p>
+      <p className="mt-2 flex items-center gap-2 text-[11px] text-fg-tertiary" aria-hidden>0 <span className="h-2 w-24" style={{ background: "linear-gradient(90deg, rgb(var(--chart-1-rgb) / .14), rgb(var(--chart-1-rgb)))" }} /> {withUnit(max, chart.unit)}</p>
     </div>
   );
 }

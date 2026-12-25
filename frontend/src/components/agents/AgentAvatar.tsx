@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/cn";
+import { markColor } from "@/lib/markColor";
 
 export type AgentGlyph =
   | "line-throughput"
@@ -109,11 +110,11 @@ export function AgentAvatar({ agentId, size = 22, className, framed = true, acti
         background: framed ? palette.soft : "transparent",
         borderColor: framed ? palette.ring : "transparent",
         // @ts-expect-error — CSS variable for active ring
-        "--tw-ring-color": palette.strong
+        "--tw-ring-color": markColor(palette.strong)
       }}
       aria-hidden
     >
-      <GlyphSvg kind={glyph} size={size} color={palette.strong} />
+      <GlyphSvg kind={glyph} size={size} color={markColor(palette.strong)} />
     </span>
   );
 }

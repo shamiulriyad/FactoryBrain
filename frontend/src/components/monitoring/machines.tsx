@@ -91,7 +91,7 @@ export function CountBars({ rows, empty = "No counts in this period.", testId }:
       {rows.map((r) => (
         <li key={r.key} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-2 text-caption">
           <span className="truncate" title={r.label}>{r.label}</span>
-          <span className="h-2 rounded-full bg-surface-2 overflow-hidden"><span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${(Math.abs(r.pieces) / max) * 100}%` }} /></span>
+          <span className="h-2 rounded-full bg-surface-2 overflow-hidden"><span className="block h-full rounded-full bg-[var(--chart-1)]" style={{ width: `${(Math.abs(r.pieces) / max) * 100}%` }} /></span>
           <span className="tabular-nums font-medium">{r.pieces}{r.piecesPerHour != null ? <span className="text-fg-tertiary font-normal"> · {r.piecesPerHour}/h</span> : null}</span>
         </li>
       ))}
@@ -108,7 +108,7 @@ export function BucketChart({ buckets, testId }: { buckets: BucketCount[]; testI
       {buckets.map((b) => (
         <div key={b.start} className="flex flex-col items-center justify-end h-full min-w-[22px] flex-1" title={`${b.label}: ${b.pieces} pieces`}>
           <span className="text-[10px] tabular-nums text-fg-tertiary">{b.pieces || ""}</span>
-          <span className="w-full rounded-t bg-[var(--accent)]" style={{ height: `${(b.pieces / max) * 80}%`, minHeight: b.pieces ? 2 : 0 }} />
+          <span className="w-full rounded-t bg-[var(--chart-1)]" style={{ height: `${(b.pieces / max) * 80}%`, minHeight: b.pieces ? 2 : 0 }} />
           <span className="text-[10px] text-fg-tertiary mt-0.5 whitespace-nowrap">{b.label}</span>
         </div>
       ))}

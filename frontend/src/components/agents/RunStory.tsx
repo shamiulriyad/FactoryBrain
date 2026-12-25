@@ -197,7 +197,7 @@ export function StepRow({ step, state, last, reduce, children, testId }: {
       <span
         className={cn(
           "absolute left-0 top-0 size-8 rounded-full border inline-flex items-center justify-center transition-colors",
-          state === "done" && "bg-accent text-[var(--bg-canvas)] border-transparent",
+          state === "done" && "bg-accent text-[var(--accent-fg-on-bg)] border-transparent",
           state === "working" && "bg-surface-2 text-accent border-[var(--accent)]",
           state === "failed" && "bg-[var(--risk-high)] text-white border-transparent"
         )}

@@ -3,12 +3,10 @@
 import { create } from "zustand";
 import { persist as storage } from "@/lib/persist";
 import { defaultLocale, type Locale } from "@/i18n/registry";
-
-export type Theme = "light" | "dark" | "system";
+import { syncTheme } from "@/lib/useTheme";
 
 type AppState = {
   locale: Locale;
-  theme: Theme;
   commandPaletteOpen: boolean;
   /** Text to pre-fill when the palette opens (from the sidebar search box). */
   paletteSeed: string;
@@ -21,8 +19,6 @@ type AppState = {
   tourDismissed: boolean;
   /** Recent global-search queries (most-recent first, max 8). */
   recentSearches: string[];
-  setTheme: (t: Theme) => void;
-  applyTheme: () => void;
   openCommandPalette: (seed?: string) => void;
   closeCommandPalette: () => void;
   toggleCommandPalette: () => void;
@@ -39,8 +35,6 @@ const safeGet = <T,>(key: string, fallback: T): T => storage.get<T>(key, fallbac
 export const useAppStore = create<AppState>((set, get) => ({
   // English only; any language saved by an older build is ignored.
   locale: defaultLocale,
-  // One design (ink and lime); the old light/dark choice is no longer offered.
-  theme: "dark",
   commandPaletteOpen: false,
   paletteSeed: "",
   resetRequired: false,
@@ -48,18 +42,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   tourCompleted: safeGet<boolean>("bunonbrain:tourCompleted", false),
   tourDismissed: safeGet<boolean>("bunonbrain:tourDismissed", false),
   recentSearches: safeGet<string[]>("bunonbrain:recentSearches", []),
-  setTheme: (t) => {
-    storage.set("bunonbrain:theme", t);
-    set({ theme: t });
-    get().applyTheme();
-  },
-  applyTheme: () => {
-    if (typeof document === "undefined") return;
-    // The app has one look: ink and lime (html.app-mono / html.dark in globals.css).
-    const root = document.documentElement;
-    root.classList.add("dark");
-    root.classList.remove("light");
-  },
   openCommandPalette: (seed = "") => set({ commandPaletteOpen: true, paletteSeed: seed }),
   closeCommandPalette: () => set({ commandPaletteOpen: false }),
   toggleCommandPalette: () => set((s) => ({ commandPaletteOpen: !s.commandPaletteOpen, paletteSeed: "" })),
@@ -103,6 +85,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       } catch {
         // ignore
       }
+      // The saved theme went with the rest: back to the default.
+      syncTheme();
     }
     set({ resetRequired: true });
   }

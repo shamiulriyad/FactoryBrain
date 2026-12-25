@@ -490,7 +490,7 @@ function Welcome({ onPick, disabled }: { onPick: (q: string) => void; disabled: 
 
 function Feature({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
-    <li className="flex gap-2.5 rounded-[var(--radius-card)] bg-surface-2 px-3 py-2.5">
+    <li className="flex gap-2.5 rounded-[var(--radius-card)] bg-surface-2 px-3 py-2.5 text-fg-secondary">
       <span className="mt-0.5 text-[var(--accent)]" aria-hidden>{icon}</span>
       <span><span className="block font-medium text-fg-primary">{title}</span>{children}</span>
     </li>

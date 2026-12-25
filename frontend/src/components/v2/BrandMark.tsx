@@ -9,10 +9,12 @@ import { WORDMARK_BRAIN, WORDMARK_BUNON, WORDMARK_WIDTH } from "./wordmark-paths
  * Drawn on a 48-unit box; the wordmark is Inter Tight 600 / 400 as outlines,
  * so it looks the same before any font loads.
  */
-export type BrandTone = "onDark" | "onLight" | "mono";
+/** "auto" follows the light or dark theme; the others are for grounds that never change. */
+export type BrandTone = "auto" | "onDark" | "onLight" | "mono";
 
 const LIME = "#CFDC5A";
 const COLORS: Record<BrandTone, { ink: string; core: string }> = {
+  auto: { ink: "var(--fg-primary)", core: LIME },
   onDark: { ink: "#F4F4F2", core: LIME },
   onLight: { ink: "#0C0C0C", core: LIME },
   mono: { ink: "currentColor", core: "currentColor" },

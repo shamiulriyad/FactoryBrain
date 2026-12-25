@@ -155,7 +155,7 @@ function Head({ kicker, id, title, note, dark = true, children }: { kicker: stri
       </div>
       {(note || children) && (
         <div className="lg:pt-10">
-          {note && <p className={`text-[0.88rem] leading-relaxed ${dark ? "text-white/55" : "text-black/55"}`}>{note}</p>}
+          {note && <p className={`text-[0.88rem] leading-relaxed ${dark ? "text-site-fg/55" : "text-black/55"}`}>{note}</p>}
           {children}
         </div>
       )}
@@ -175,7 +175,7 @@ export default async function HomePage() {
       <Hero />
 
       {/* In numbers */}
-      <section aria-label="BunonBrain in numbers" className="border-t border-white/10">
+      <section aria-label="BunonBrain in numbers" className="border-t border-site-fg/10">
         <dl className="mx-auto grid max-w-[1440px] grid-cols-2 px-6 lg:grid-cols-4 lg:px-10">
           {[
             { value: String(PARTS.length), label: "Connected parts", note: "Senses, memory, thinking, actions, guard" },
@@ -183,11 +183,11 @@ export default async function HomePage() {
             { value: String(PLATFORM.documentTypes), label: "Factory documents", note: `Across ${PLATFORM.documentDepartments} departments` },
             { value: String(PLATFORM.roles), label: "Roles", note: "One for every desk of the plant" },
           ].map((s, i) => (
-            <div key={s.label} className={`relative py-10 pr-4 ${i % 2 ? "pl-6 lg:pl-8" : "lg:pl-8 lg:first:pl-0"} ${i ? "lg:border-l" : ""} ${i % 2 ? "border-l" : ""} ${i >= 2 ? "border-t lg:border-t-0" : ""} border-white/10`}>
-              <dt className="v2-mono text-[0.58rem] text-white/45">{s.label}</dt>
+            <div key={s.label} className={`relative py-10 pr-4 ${i % 2 ? "pl-6 lg:pl-8" : "lg:pl-8 lg:first:pl-0"} ${i ? "lg:border-l" : ""} ${i % 2 ? "border-l" : ""} ${i >= 2 ? "border-t lg:border-t-0" : ""} border-site-fg/10`}>
+              <dt className="v2-mono text-[0.58rem] text-site-fg/45">{s.label}</dt>
               <dd>
                 <span className="mt-3 block text-[3rem] font-light leading-none tracking-[-0.04em] sm:text-[3.6rem]">{s.value}</span>
-                <span className="mt-2 block text-[0.8rem] text-white/50">{s.note}</span>
+                <span className="mt-2 block text-[0.8rem] text-site-fg/50">{s.note}</span>
               </dd>
             </div>
           ))}
@@ -195,14 +195,14 @@ export default async function HomePage() {
       </section>
 
       {/* Not another ERP */}
-      <section id="overview" aria-labelledby="erp-title" className="scroll-mt-24 border-t border-white/10">
+      <section id="overview" aria-labelledby="erp-title" className="scroll-mt-24 border-t border-site-fg/10">
         <div className="mx-auto grid max-w-[1440px] grid-cols-1 gap-14 px-6 py-24 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:px-10 lg:py-32">
           <Reveal>
             <Kicker>Not another ERP</Kicker>
             <h2 id="erp-title" className="mt-5 text-[2rem] font-light leading-[1.15] tracking-[-0.02em] sm:text-[2.6rem]">
               An ERP records what happened. <span className="v2-lime">BunonBrain notices what is happening.</span>
             </h2>
-            <p className="mt-6 max-w-[34rem] text-[0.95rem] leading-relaxed text-white/55">
+            <p className="mt-6 max-w-[34rem] text-[0.95rem] leading-relaxed text-site-fg/55">
               Most factory software is a filing cabinet: people type, managers read reports the next day. BunonBrain reads the floor, the machines,
               the people and the paperwork as one picture, so a signal on the floor becomes a decision in minutes.
             </p>
@@ -211,25 +211,25 @@ export default async function HomePage() {
             </BracketLink>
           </Reveal>
           <Reveal delay={120}>
-            <div className="relative border border-white/10">
+            <div className="relative border border-site-fg/10">
               <Corners />
-              <div className="v2-mono grid grid-cols-2 border-b border-white/10 text-[0.58rem] sm:grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)]">
-                <span className="hidden px-4 py-3 text-white/40 sm:block" />
-                <span className="px-4 py-3 text-white/45">Typical ERP</span>
+              <div className="v2-mono grid grid-cols-2 border-b border-site-fg/10 text-[0.58rem] sm:grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                <span className="hidden px-4 py-3 text-site-fg/40 sm:block" />
+                <span className="px-4 py-3 text-site-fg/45">Typical ERP</span>
                 <span className="v2-bg-lime px-4 py-3">BunonBrain</span>
               </div>
               <dl>
                 {ERP_VS_BRAIN.map((r) => (
-                  <div key={r.topic} className="grid grid-cols-2 border-b border-white/10 text-[0.88rem] last:border-0 sm:grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                  <div key={r.topic} className="grid grid-cols-2 border-b border-site-fg/10 text-[0.88rem] last:border-0 sm:grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)]">
                     <dt className="col-span-2 px-4 pb-0 pt-4 sm:col-span-1 sm:pb-4">{r.topic}</dt>
-                    <dd className="flex gap-2 px-4 py-4 text-white/45">
+                    <dd className="flex gap-2 px-4 py-4 text-site-fg/45">
                       <X size={14} aria-hidden className="mt-1 hidden shrink-0 sm:block" />
                       <span>
                         <span className="sr-only">Typical ERP: </span>
                         {r.erp}
                       </span>
                     </dd>
-                    <dd className="flex gap-2 bg-white/[0.04] px-4 py-4">
+                    <dd className="flex gap-2 bg-site-fg/[0.04] px-4 py-4">
                       <Check size={14} aria-hidden className="v2-lime mt-1 hidden shrink-0 sm:block" />
                       <span>
                         <span className="sr-only">BunonBrain: </span>
@@ -245,7 +245,7 @@ export default async function HomePage() {
       </section>
 
       {/* The floor, person by person */}
-      <section id="floor" aria-labelledby="floor-title" className="scroll-mt-24 border-t border-white/10">
+      <section id="floor" aria-labelledby="floor-title" className="scroll-mt-24 border-t border-site-fg/10">
         <div className="mx-auto max-w-[1440px] px-6 py-24 lg:px-10 lg:py-32">
           <Head
             kicker="On the floor"
@@ -266,21 +266,21 @@ export default async function HomePage() {
           </Reveal>
           <ol className="mt-10 grid gap-8 md:grid-cols-3 md:gap-10">
             {FLOOR_RULES.map((r, i) => (
-              <Reveal as="li" key={r.title} delay={i * 110} className="border-t border-white/10 pt-5">
+              <Reveal as="li" key={r.title} delay={i * 110} className="border-t border-site-fg/10 pt-5">
                 <span className="v2-mono v2-lime text-[0.58rem]">{String(i + 1).padStart(2, "0")}</span>
                 <h3 className="mt-3 text-[1.05rem]">{r.title}</h3>
-                <p className="mt-2 text-[0.86rem] leading-relaxed text-white/55">{r.body}</p>
+                <p className="mt-2 text-[0.86rem] leading-relaxed text-site-fg/55">{r.body}</p>
               </Reveal>
             ))}
           </ol>
-          <p className="mt-10 max-w-[46rem] text-[0.8rem] leading-relaxed text-white/50">
+          <p className="mt-10 max-w-[46rem] text-[0.8rem] leading-relaxed text-site-fg/50">
             Works on recorded video today. It reads movement, not performance, and it can be wrong, so treat a signal as a reason to look.
           </p>
         </div>
       </section>
 
       {/* How it works */}
-      <section id="how" aria-labelledby="how-title" className="scroll-mt-24 bg-[#FCFCFC] text-[rgb(var(--v2-ink))]">
+      <section id="how" aria-labelledby="how-title" className="scroll-mt-24 bg-[rgb(var(--v2-soft))] text-[rgb(var(--v2-ink))]">
         <div className="mx-auto max-w-[1440px] px-6 py-24 lg:px-10 lg:py-32">
           <Head
             kicker="How it works"
@@ -323,7 +323,7 @@ export default async function HomePage() {
             {LAYERS.map((l, i) => (
               <Reveal as="li" key={l.id} delay={i * 110}>
                 <div className={`relative ${l.off}`}>
-                  <div className={`relative ${l.h} overflow-hidden border border-white/10`}>
+                  <div className={`relative ${l.h} overflow-hidden border border-site-fg/10`}>
                     <Image src={l.img} alt={l.alt} fill sizes="(min-width: 1024px) 18vw, 45vw" className="v2-gray object-cover object-top" />
                   </div>
                   <Tag className="absolute left-2 top-2">
@@ -333,10 +333,10 @@ export default async function HomePage() {
                   <span aria-hidden className="v2-corner -bottom-[3px] -right-[3px]" />
                 </div>
                 <h3 className="mt-5 text-[1.05rem]">{l.name}</h3>
-                <p className="mt-1 text-[0.8rem] leading-relaxed text-white/50">{l.body}</p>
-                <ul className="mt-3 space-y-1 border-t border-white/10 pt-3">
+                <p className="mt-1 text-[0.8rem] leading-relaxed text-site-fg/50">{l.body}</p>
+                <ul className="mt-3 space-y-1 border-t border-site-fg/10 pt-3">
                   {PARTS.filter((p) => p.layer === l.layer).map((p) => (
-                    <li key={p.id} className="v2-mono flex items-center gap-2 text-[0.55rem] text-white/60">
+                    <li key={p.id} className="v2-mono flex items-center gap-2 text-[0.55rem] text-site-fg/60">
                       <span aria-hidden className="size-1 shrink-0 bg-[rgb(var(--v2-lime))]" />
                       {p.name}
                     </li>
@@ -395,11 +395,11 @@ export default async function HomePage() {
           </Head>
           <ol className="mt-14 grid gap-3 lg:grid-cols-3">
             {OUTCOMES.map((o, i) => (
-              <Reveal as="li" key={o.title} delay={i * 110} className="relative flex flex-col border border-white/10 p-6 sm:p-7">
+              <Reveal as="li" key={o.title} delay={i * 110} className="relative flex flex-col border border-site-fg/10 p-6 sm:p-7">
                 <Corners />
                 <span className="v2-mono v2-bg-lime w-fit px-1.5 py-0.5 text-[0.58rem]">{String(i + 1).padStart(2, "0")}</span>
                 <h3 className="mt-5 text-[1.5rem] font-light">{o.title}</h3>
-                <p className="mt-3 text-[0.88rem] leading-relaxed text-white/55">{o.lead}</p>
+                <p className="mt-3 text-[0.88rem] leading-relaxed text-site-fg/55">{o.lead}</p>
                 <ul className="mt-6 flex-1 space-y-2.5">
                   {o.points.map((p) => (
                     <li key={p} className="flex gap-2.5 text-[0.88rem]">
@@ -408,8 +408,8 @@ export default async function HomePage() {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-7 border-t border-white/10 pt-4 text-[0.82rem] text-white/55">
-                  <span className="v2-mono mr-2 text-[0.55rem] text-white/40">Less of</span>
+                <p className="mt-7 border-t border-site-fg/10 pt-4 text-[0.82rem] text-site-fg/55">
+                  <span className="v2-mono mr-2 text-[0.55rem] text-site-fg/40">Less of</span>
                   {o.reduces}
                 </p>
               </Reveal>
@@ -419,17 +419,17 @@ export default async function HomePage() {
       </section>
 
       {/* Decisions, not dashboards */}
-      <section id="decision" aria-labelledby="dec-title" className="scroll-mt-24 border-t border-white/10">
+      <section id="decision" aria-labelledby="dec-title" className="scroll-mt-24 border-t border-site-fg/10">
         <div className="mx-auto grid max-w-[1440px] grid-cols-1 items-start gap-14 px-6 py-24 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:px-10 lg:py-32">
           <div>
             <Kicker>Inside a decision</Kicker>
             <h2 id="dec-title" className="mt-5 text-[2.2rem] font-light tracking-[-0.02em] sm:text-[2.6rem]">
               Decisions, <span className="v2-lime">not dashboards.</span>
             </h2>
-            <p className="mt-4 max-w-[26rem] text-[0.86rem] leading-relaxed text-white/50">
+            <p className="mt-4 max-w-[26rem] text-[0.86rem] leading-relaxed text-site-fg/50">
               Every proposal comes back in the same shape, so it can be read in a minute and challenged in detail.
             </p>
-            <ol className="mt-10 divide-y divide-white/10 border-y border-white/10">
+            <ol className="mt-10 divide-y divide-site-fg/10 border-y border-site-fg/10">
               {[
                 { icon: Gauge, t: "The signal", s: "What changed, where and since when" },
                 { icon: ScanSearch, t: "The evidence", s: "Records behind it, each one cited" },
@@ -437,11 +437,11 @@ export default async function HomePage() {
                 { icon: ShieldCheck, t: "The decision", s: "Who approved it, logged for good" },
               ].map((r, i) => (
                 <li key={r.t} className="flex items-center gap-5 py-4">
-                  <span className="v2-mono w-6 text-[0.58rem] text-white/35">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="v2-mono w-6 text-[0.58rem] text-site-fg/35">{String(i + 1).padStart(2, "0")}</span>
                   <r.icon size={16} aria-hidden className="v2-lime shrink-0" />
                   <div>
                     <p className="text-[0.95rem]">{r.t}</p>
-                    <p className="text-[0.78rem] text-white/45">{r.s}</p>
+                    <p className="text-[0.78rem] text-site-fg/45">{r.s}</p>
                   </div>
                 </li>
               ))}
@@ -449,13 +449,13 @@ export default async function HomePage() {
           </div>
           <Reveal>
             <DecisionFile />
-            <p className="v2-mono mt-3 text-[0.55rem] text-white/40">A sample decision, in the shape every proposal takes</p>
+            <p className="v2-mono mt-3 text-[0.55rem] text-site-fg/40">A sample decision, in the shape every proposal takes</p>
           </Reveal>
         </div>
       </section>
 
       {/* AI that shows its work */}
-      <section aria-labelledby="ai-title" className="border-t border-white/10 bg-[#111]">
+      <section aria-labelledby="ai-title" className="border-t border-site-fg/10 bg-site-alt">
         <div className="mx-auto max-w-[1440px] px-6 py-24 lg:px-10 lg:py-32">
           <Head
             kicker="AI that shows its work"
@@ -469,78 +469,78 @@ export default async function HomePage() {
           />
           <div className="mt-14 grid gap-3 lg:grid-cols-3">
             {/* Ask */}
-            <Reveal className="relative flex flex-col border border-white/10 bg-[rgb(var(--v2-ink))] p-6">
+            <Reveal className="relative flex flex-col border border-site-fg/10 bg-site-bg p-6">
               <Corners />
               <p className="flex items-center gap-2 text-[1rem]">
                 <MessageSquareText size={17} aria-hidden className="v2-lime" /> Ask BunonBrain
               </p>
               <div className="mt-5 flex-1 space-y-3 text-[0.86rem]">
-                <p lang="bn" className="ml-auto w-fit max-w-[90%] border border-white/15 px-3 py-2">
+                <p lang="bn" className="ml-auto w-fit max-w-[90%] border border-site-fg/15 px-3 py-2">
                   সুই ভাঙলে কী করতে হবে?
                 </p>
-                <div className="max-w-[95%] bg-white/[0.06] px-3 py-3">
-                  <p className="text-white/85">Stop the machine, collect every broken piece and match them on the needle-control card before restarting.</p>
+                <div className="max-w-[95%] bg-site-fg/[0.06] px-3 py-3">
+                  <p className="text-site-fg/85">Stop the machine, collect every broken piece and match them on the needle-control card before restarting.</p>
                   <p className="v2-mono v2-bg-lime mt-2 inline-flex items-center gap-1.5 px-1.5 py-0.5 text-[0.52rem]">
                     <FileCheck2 size={11} aria-hidden /> Needle policy · page 3
                   </p>
                 </div>
               </div>
-              <p className="mt-5 border-t border-white/10 pt-4 text-[0.84rem] leading-relaxed text-white/55">
+              <p className="mt-5 border-t border-site-fg/10 pt-4 text-[0.84rem] leading-relaxed text-site-fg/55">
                 Ask in Bangla or English. Answers come from your own documents, with the page cited.
               </p>
             </Reveal>
             {/* Excel AI */}
-            <Reveal delay={110} className="relative flex flex-col border border-white/10 bg-[rgb(var(--v2-ink))] p-6">
+            <Reveal delay={110} className="relative flex flex-col border border-site-fg/10 bg-site-bg p-6">
               <Corners />
               <p className="flex items-center gap-2 text-[1rem]">
                 <Calculator size={17} aria-hidden className="v2-lime" /> Excel AI analyst
               </p>
-              <div className="mt-5 flex-1 bg-white/[0.06] p-4">
-                <p className="text-[0.8rem] text-white/50">Which orders are at risk this week?</p>
+              <div className="mt-5 flex-1 bg-site-fg/[0.06] p-4">
+                <p className="text-[0.8rem] text-site-fg/50">Which orders are at risk this week?</p>
                 <p className="mt-2 text-[2rem] font-light leading-none">3 orders</p>
-                <p className="mt-1 text-[0.84rem] text-white/60">12,400 pieces short of the plan</p>
+                <p className="mt-1 text-[0.84rem] text-site-fg/60">12,400 pieces short of the plan</p>
                 <p className="v2-mono v2-bg-lime mt-3 inline-flex items-center gap-1.5 px-1.5 py-0.5 text-[0.52rem]">
                   <BadgeCheck size={11} aria-hidden /> Verified by the delay-risk tool
                 </p>
               </div>
-              <p className="mt-5 border-t border-white/10 pt-4 text-[0.84rem] leading-relaxed text-white/55">
+              <p className="mt-5 border-t border-site-fg/10 pt-4 text-[0.84rem] leading-relaxed text-site-fg/55">
                 The model never does the arithmetic. Verified tools calculate, and every number is checked before it is shown.
               </p>
             </Reveal>
             {/* Agents */}
-            <Reveal delay={220} className="relative flex flex-col border border-white/10 bg-[rgb(var(--v2-ink))] p-6">
+            <Reveal delay={220} className="relative flex flex-col border border-site-fg/10 bg-site-bg p-6">
               <Corners />
               <p className="flex items-center gap-2 text-[1rem]">
                 <Bot size={17} aria-hidden className="v2-lime" /> {AGENT_COUNT} AI agents
               </p>
-              <div className="mt-5 flex-1 bg-white/[0.06] p-4">
+              <div className="mt-5 flex-1 bg-site-fg/[0.06] p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[0.8rem] text-white/50">Line Efficiency agent</p>
-                  <span className="v2-mono border border-white/20 px-1.5 py-0.5 text-[0.5rem] text-white/70">Medium risk</span>
+                  <p className="text-[0.8rem] text-site-fg/50">Line Efficiency agent</p>
+                  <span className="v2-mono border border-site-fg/20 px-1.5 py-0.5 text-[0.5rem] text-site-fg/70">Medium risk</span>
                 </div>
                 <p className="mt-2 text-[0.92rem] leading-snug">Move one operator from line 6 to collar attach on line 4.</p>
                 <div className="mt-4 flex gap-2 text-[0.76rem]">
                   <span className="v2-bg-lime px-3 py-1.5">Approve</span>
-                  <span className="border border-white/20 px-3 py-1.5 text-white/70">Reject with reason</span>
+                  <span className="border border-site-fg/20 px-3 py-1.5 text-site-fg/70">Reject with reason</span>
                 </div>
               </div>
-              <p className="mt-5 border-t border-white/10 pt-4 text-[0.84rem] leading-relaxed text-white/55">
+              <p className="mt-5 border-t border-site-fg/10 pt-4 text-[0.84rem] leading-relaxed text-site-fg/55">
                 Line, maintenance, planning, quality, store, workforce, Excel analytics and a manager agent. They propose; people decide.
               </p>
             </Reveal>
           </div>
-          <p className="v2-mono mt-6 text-[0.55rem] text-white/40">
+          <p className="v2-mono mt-6 text-[0.55rem] text-site-fg/40">
             Illustrations with sample data · administrators choose OpenAI, Google Gemini or Anthropic Claude · AI usage is counted per company
           </p>
         </div>
       </section>
 
       {/* A number vs the brain */}
-      <section aria-labelledby="num-title" className="border-t border-white/10">
+      <section aria-labelledby="num-title" className="border-t border-site-fg/10">
         <div className="mx-auto grid max-w-[1440px] items-center gap-14 px-6 py-24 lg:grid-cols-2 lg:px-10 lg:py-32">
           <Reveal>
             <Kicker>Example · sample data</Kicker>
-            <p className="v2-mono mt-10 text-[0.6rem] text-white/50">Line 4 · output against plan</p>
+            <p className="v2-mono mt-10 text-[0.6rem] text-site-fg/50">Line 4 · output against plan</p>
             <p className="mt-3 flex items-center gap-5 text-[4.5rem] font-light leading-none tracking-[-0.04em] sm:text-[6.5rem]">
               <svg viewBox="0 0 40 28" className="w-10 shrink-0 sm:w-14" aria-hidden>
                 <path d="M0 0 H40 L20 28 Z" fill="#CFDC5A" />
@@ -551,10 +551,10 @@ export default async function HomePage() {
             </p>
             <div className="mt-8 grid max-w-[22rem] grid-cols-10 gap-2" role="img" aria-label="4 of 40 lines below plan">
               {Array.from({ length: 40 }, (_, i) => (
-                <span key={i} className={`aspect-square rounded-full ${i < 4 ? "bg-[rgb(var(--v2-lime))]" : "bg-white/[0.12]"}`} />
+                <span key={i} className={`aspect-square rounded-full ${i < 4 ? "bg-[rgb(var(--v2-lime))]" : "bg-site-fg/[0.12]"}`} />
               ))}
             </div>
-            <p className="v2-mono mt-3 text-[0.55rem] text-white/40">4 of 40 lines below plan at 10:00</p>
+            <p className="v2-mono mt-3 text-[0.55rem] text-site-fg/40">4 of 40 lines below plan at 10:00</p>
           </Reveal>
           <div>
             <h2 id="num-title" className="text-[1.7rem] font-light leading-[1.25] tracking-[-0.01em] sm:text-[2.1rem]">
@@ -563,7 +563,7 @@ export default async function HomePage() {
             </h2>
             <div className="relative mt-12 h-56">
               <svg aria-hidden className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-                <path d="M14 13 L40 50 L78 25 M40 50 L72 82" fill="none" stroke="#FFFFFF" strokeOpacity="0.22" vectorEffect="non-scaling-stroke" />
+                <path d="M14 13 L40 50 L78 25 M40 50 L72 82" fill="none" stroke="rgb(var(--site-fg))" strokeOpacity="0.22" vectorEffect="non-scaling-stroke" />
               </svg>
               {[
                 { t: "Which line?", x: "4%", y: "6%" },
@@ -571,13 +571,13 @@ export default async function HomePage() {
                 { t: "Since when?", x: "72%", y: "18%" },
                 { t: "What now? Who decides?", x: "62%", y: "76%" },
               ].map((b) => (
-                <span key={b.t} className="v2-mono absolute border border-white/20 bg-[rgb(var(--v2-ink))] px-2 py-1 text-[0.55rem] text-white/80" style={{ left: b.x, top: b.y }}>
+                <span key={b.t} className="v2-mono absolute border border-site-fg/20 bg-site-bg px-2 py-1 text-[0.55rem] text-site-fg/80" style={{ left: b.x, top: b.y }}>
                   <Corners inset={-2} />
                   {b.t}
                 </span>
               ))}
             </div>
-            <p className="mt-6 max-w-[30rem] text-[0.86rem] leading-relaxed text-white/45">
+            <p className="mt-6 max-w-[30rem] text-[0.86rem] leading-relaxed text-site-fg/45">
               A dashboard shows that line 4 is down. BunonBrain shows when it began, what is causing it, which order it puts at risk, and a fix
               waiting for the manager.
             </p>
@@ -622,7 +622,7 @@ export default async function HomePage() {
       </section>
 
       {/* Fits your organisation */}
-      <section aria-labelledby="fit-title" className="bg-[#FCFCFC] text-[rgb(var(--v2-ink))]">
+      <section aria-labelledby="fit-title" className="bg-[rgb(var(--v2-soft))] text-[rgb(var(--v2-ink))]">
         <div className="mx-auto max-w-[1440px] px-6 py-24 lg:px-10 lg:py-32">
           <Head
             kicker="Fits your organisation"
@@ -650,7 +650,7 @@ export default async function HomePage() {
                 </div>
                 <p className="mt-6 text-[1.2rem] font-light">{s.who}</p>
                 <p className="mt-1 text-[0.86rem] leading-relaxed text-black/55">{s.what}</p>
-                {i < 2 && <ArrowRight size={16} aria-hidden className="absolute -right-[0.95rem] top-1/2 z-10 hidden -translate-y-1/2 bg-[#FCFCFC] text-black/40 md:block" />}
+                {i < 2 && <ArrowRight size={16} aria-hidden className="absolute -right-[0.95rem] top-1/2 z-10 hidden -translate-y-1/2 bg-[rgb(var(--v2-soft))] text-black/40 md:block" />}
               </li>
             ))}
           </ol>
@@ -678,7 +678,7 @@ export default async function HomePage() {
             }
             note="Open the live demo, or watch a short walkthrough of planning, the floor, quality and documents."
           />
-          <div className="relative mx-auto mt-14 max-w-[62rem] border border-white/10 p-2 sm:p-3">
+          <div className="relative mx-auto mt-14 max-w-[62rem] border border-site-fg/10 p-2 sm:p-3">
             <Corners />
             <DemoVideo videoId={video?.videoId} title={video?.title} />
           </div>
@@ -727,17 +727,17 @@ export default async function HomePage() {
             <h2 id="now-title" className="mt-5 text-[2rem] font-light leading-[1.15] tracking-[-0.02em] sm:text-[2.5rem]">
               Bangladesh&apos;s biggest industry has to win <span className="v2-lime">on speed and proof.</span>
             </h2>
-            <p className="mt-5 max-w-[34rem] text-[0.92rem] leading-relaxed text-white/55">
+            <p className="mt-5 max-w-[34rem] text-[0.92rem] leading-relaxed text-site-fg/55">
               Garments earn about four of every five export dollars. The next decade will reward the factories that know what is happening on their
               floor, and can show it.
             </p>
-            <ul className="mt-10 divide-y divide-white/10 border-y border-white/10">
+            <ul className="mt-10 divide-y divide-site-fg/10 border-y border-site-fg/10">
               {WHY_NOW.map((w, i) => (
                 <li key={w.title} className="flex gap-5 py-5">
-                  <span className="v2-mono pt-1 text-[0.58rem] text-white/35">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="v2-mono pt-1 text-[0.58rem] text-site-fg/35">{String(i + 1).padStart(2, "0")}</span>
                   <div>
                     <h3 className="text-[1.02rem]">{w.title}</h3>
-                    <p className="mt-1 text-[0.86rem] leading-relaxed text-white/55">{w.body}</p>
+                    <p className="mt-1 text-[0.86rem] leading-relaxed text-site-fg/55">{w.body}</p>
                   </div>
                 </li>
               ))}
@@ -746,12 +746,12 @@ export default async function HomePage() {
           <div>
             <dl className="grid grid-cols-2 gap-3">
               {MARKET.map((m) => (
-                <div key={m.label} className="relative border border-white/10 p-5 sm:p-6">
+                <div key={m.label} className="relative border border-site-fg/10 p-5 sm:p-6">
                   <Corners />
-                  <dt className="v2-mono text-[0.55rem] text-white/45">{m.label}</dt>
+                  <dt className="v2-mono text-[0.55rem] text-site-fg/45">{m.label}</dt>
                   <dd>
                     <span className="mt-3 block text-[2.2rem] font-light leading-none tracking-[-0.03em] sm:text-[2.6rem]">{m.value}</span>
-                    <span className="mt-2 block text-[0.8rem] text-white/50">{m.note}</span>
+                    <span className="mt-2 block text-[0.8rem] text-site-fg/50">{m.note}</span>
                   </dd>
                 </div>
               ))}
@@ -764,7 +764,7 @@ export default async function HomePage() {
       </section>
 
       {/* FAQ */}
-      <section aria-labelledby="faq-title" className="bg-[#FCFCFC] text-[rgb(var(--v2-ink))]">
+      <section aria-labelledby="faq-title" className="bg-[rgb(var(--v2-soft))] text-[rgb(var(--v2-ink))]">
         <div className="mx-auto grid max-w-[1440px] grid-cols-1 gap-12 px-6 py-24 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:px-10 lg:py-32">
           <div>
             <Kicker dark={false}>FAQ</Kicker>
@@ -805,11 +805,11 @@ export default async function HomePage() {
               </h2>
             </div>
             <div>
-              <p className="mb-4 text-[0.86rem] leading-relaxed text-white/55">
+              <p className="mb-4 text-[0.86rem] leading-relaxed text-site-fg/55">
                 Leave your work email. We&apos;ll show BunonBrain on a running sample factory, then talk about your own lines, documents and people.
               </p>
               <RequestForm />
-              <Link href={EXPLORE_DEMO_URL} className="v2-mono mt-4 inline-flex min-h-9 items-center gap-1.5 text-[0.62rem] text-white/60 hover:text-[rgb(var(--v2-lime))]">
+              <Link href={EXPLORE_DEMO_URL} className="v2-mono mt-4 inline-flex min-h-9 items-center gap-1.5 text-[0.62rem] text-site-fg/60 hover:text-site-accent">
                 Or open the live demo now, no password <ArrowRight size={12} aria-hidden />
               </Link>
             </div>

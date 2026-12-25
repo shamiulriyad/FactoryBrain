@@ -104,7 +104,7 @@ function useClosedGroups(): [Record<string, boolean>, (id: string) => void] {
 
 /** The sidebar follows the black / white theme, so the symbol takes its text colour. */
 function LogoMark({ size = 28 }: { size?: number }) {
-  return <BrandSymbol size={size} tone="onDark" />;
+  return <BrandSymbol size={size} tone="auto" />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -305,7 +305,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
               onClick={onClose}
               className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sb-accent"
             >
-              <BrandLogo height={compact ? 26 : 30} tone="onDark" />
+              <BrandLogo height={compact ? 26 : 30} tone="auto" />
             </Link>
             {mode === "drawer" ? (
               <button type="button" onClick={onClose} aria-label={t("sidebar.close")} className={iconButton} data-drawer-close>
@@ -480,7 +480,7 @@ export function Sidebar({ mode, onClose }: { mode: "rail" | "drawer"; onClose?: 
         <div
           role="presentation"
           aria-hidden="true"
-          className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-nowrap rounded-md border border-sb-border bg-sb-input px-2.5 py-1.5 text-[13px] text-sb-text shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
+          className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-nowrap rounded-md border border-sb-border bg-sb-input px-2.5 py-1.5 text-[13px] text-sb-text shadow-[0_8px_24px_rgba(0,0,0,0.4)] light:shadow-[0_8px_20px_rgba(12,12,12,0.12)]"
           style={hint.style}
         >
           {hint.text}

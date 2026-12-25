@@ -25,7 +25,7 @@ function monthLabel(month: string, locale: string): string {
 
 // Fill carries the state; the track is the lighter step of the same ramp.
 const METER: Record<KnowledgeUsageMetric["state"], { fill: string; track: string }> = {
-  ok: { fill: "bg-[var(--accent)]", track: "bg-[var(--accent-soft)]" },
+  ok: { fill: "bg-[var(--chart-1)]", track: "bg-[var(--accent-soft)]" },
   warning: { fill: "bg-[var(--risk-medium)]", track: "bg-[var(--risk-medium-soft)]" },
   reached: { fill: "bg-[var(--risk-high)]", track: "bg-[var(--risk-high-soft)]" },
   unlimited: { fill: "", track: "" }

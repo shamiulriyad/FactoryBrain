@@ -55,8 +55,10 @@ public sealed class MachineAgentUnitTests
     {
         var q = MachineAgentRules.Question("Keeps machines running.", "NextGen", "MC-1", "Overlock", "Line 1", "HIGH_VIBRATION", "Vibration 15 mm/s above the limit 12 mm/s",
             new[] { ("Now", "state RUNNING, vibration 15 mm/s") });
-        foreach (var part in new[] { "MC-1 (Overlock) on Line 1", "high vibration", "above the limit 12 mm/s", "- Now: state RUNNING, vibration 15 mm/s", "According to the documents" })
+        foreach (var part in new[] { "MC-1 (Overlock) on Line 1", "high vibration", "above the limit 12 mm/s", "- Now: state RUNNING, vibration 15 mm/s", "Answer from the maintenance manuals" })
             Assert.Contains(part, q);
+        // The search reads the whole text: the fault, in a manual's words, comes before the machine's details.
+        Assert.StartsWith("What causes excessive vibration in a sewing machine", q);
     }
 
     [Fact]

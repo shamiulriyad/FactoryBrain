@@ -233,6 +233,8 @@ public sealed class IotSimulationRunner : IDisposable
     public const int MaxMinutes = 120;
     /// <summary>Machines sent at once: one after another, a dozen machines on a distant database took longer than their offline window.</summary>
     private const int MachinesAtOnce = 4;
+    /// <summary>A short database interruption must not end a two-hour run: it fails only after this many rounds in a row in which nothing could be sent.</summary>
+    public const int MaxFailedRounds = 5;
     public static readonly IReadOnlyList<string> Profiles = new[] { "MIXED", "BUSY", "FAULTY" };
 
     private sealed class Run
@@ -294,31 +296,28 @@ public sealed class IotSimulationRunner : IDisposable
 
     private async Task LoopAsync(Run run, string profile, int interval, CancellationToken ct)
     {
-        var tick = 0;
+        int tick = 0, failedRounds = 0;
         try
         {
             while (!ct.IsCancellationRequested && DateTimeOffset.UtcNow < run.Dto.EndsAt)
             {
-                IReadOnlyList<IotSimulatorService.SimMachine> machines;
-                await using (var scope = _scopes.CreateAsyncScope())
+                try
                 {
-                    var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
-                    var t = await IotSimulatorService.TargetsAsync(db, run.Caller, run.Request.FactoryId, run.Request.MachineId, run.Request.WorkstationId, run.Request.LineId, ct);
-                    if (t.Error is not null) { run.LastError = t.Error; break; }
-                    machines = t.Machines;
+                    var refusal = await RoundAsync(run, profile, tick, ct);
+                    if (refusal is not null) { run.LastError = refusal; break; }
+                    failedRounds = 0;
                 }
-                var now = tick;
-                await Parallel.ForEachAsync(machines, new ParallelOptions { MaxDegreeOfParallelism = MachinesAtOnce, CancellationToken = ct }, async (m, token) =>
+                catch (Exception ex) when (!ct.IsCancellationRequested && ++failedRounds < MaxFailedRounds)
                 {
-                    await using var scope = _scopes.CreateAsyncScope();
-                    await TickAsync(run, scope.ServiceProvider.GetRequiredService<IIotIngestionService>(), m, profile, now, Random.Shared, token);
-                });
+                    run.LastError = ex.Message;
+                    _log.LogWarning(ex, "IoT simulation {Run}: round {Tick} failed ({Failed} in a row), continuing.", run.Dto.Id, tick, failedRounds);
+                }
                 tick++;
                 await Task.Delay(TimeSpan.FromSeconds(interval), ct);
             }
             if (run.Status == "RUNNING") { run.Status = "COMPLETED"; run.EndedAt = DateTimeOffset.UtcNow; }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
             run.Status = "FAILED";
@@ -326,6 +325,36 @@ public sealed class IotSimulationRunner : IDisposable
             run.LastError = ex.Message;
             _log.LogWarning(ex, "IoT simulation {Run} failed.", run.Dto.Id);
         }
+    }
+
+    /// <summary>One message round for every targeted machine. Returns why the target is refused, if it is; throws when no machine could be sent.</summary>
+    private async Task<string?> RoundAsync(Run run, string profile, int tick, CancellationToken ct)
+    {
+        IReadOnlyList<IotSimulatorService.SimMachine> machines;
+        await using (var scope = _scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BunonBrainDbContext>();
+            var t = await IotSimulatorService.TargetsAsync(db, run.Caller, run.Request.FactoryId, run.Request.MachineId, run.Request.WorkstationId, run.Request.LineId, ct);
+            if (t.Error is not null) return t.Error;
+            machines = t.Machines;
+        }
+        var failures = new ConcurrentQueue<Exception>();
+        await Parallel.ForEachAsync(machines, new ParallelOptions { MaxDegreeOfParallelism = MachinesAtOnce, CancellationToken = ct }, async (m, token) =>
+        {
+            try
+            {
+                await using var scope = _scopes.CreateAsyncScope();
+                await TickAsync(run, scope.ServiceProvider.GetRequiredService<IIotIngestionService>(), m, profile, tick, Random.Shared, token);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                failures.Enqueue(ex);
+                run.LastError = ex.Message;
+                _log.LogWarning(ex, "IoT simulation {Run}: {Machine} missed round {Tick}.", run.Dto.Id, m.MachineCode, tick);
+            }
+        });
+        if (machines.Count > 0 && failures.Count == machines.Count && failures.TryPeek(out var first)) throw first;
+        return null;
     }
 
     private async Task TickAsync(Run run, IIotIngestionService ingest, IotSimulatorService.SimMachine m, string profile, int tick, Random rng, CancellationToken ct)

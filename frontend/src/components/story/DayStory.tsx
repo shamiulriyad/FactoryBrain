@@ -16,6 +16,11 @@ export function DayStory() {
   const [index, setIndex] = useState(0);
   const refs = useRef<(HTMLElement | null)[]>([]);
 
+  // A link can open the story in Bangla: /one-day?lang=bn.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("lang") === "bn") setLang("bn");
+  }, []);
+
   // The scene crossing a line a little below the middle of the screen is the current one.
   useEffect(() => {
     const io = new IntersectionObserver(

@@ -3,7 +3,7 @@ import { ROLE_GROUPS } from "../../src/content/site/facts";
 import { ROLE_BN, SCENES } from "../../src/content/site/dayStory";
 
 // The public story page (/one-day): every role is in it, the picture follows the
-// scroll, and it can be read in Bangla. No API is needed.
+// scroll, and it can be read in Bangla. No API is needed: the demo page's role list is played by the test.
 
 const ROLES = ROLE_GROUPS.flatMap((g) => g.roles);
 
@@ -35,4 +35,33 @@ test("the story can be read in Bangla", async ({ page }) => {
   await page.getByRole("button", { name: "বাংলা" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("একটা অর্ডার আজ রাতেই যেতে হবে।");
   await expect(page.getByTestId("story-left")).toHaveText("৮০০");
+});
+
+test("the demo's role list leads into the story", async ({ page }) => {
+  await page.route((u) => u.pathname.startsWith("/api/"), (route) =>
+    new URL(route.request().url()).pathname === "/api/auth/judge"
+      ? route.fulfill({
+          json: {
+            enabled: true, factoryName: "E2E Test Factory", factoryCode: "E2E", sessionHours: 12,
+            roles: [{ roleId: "Doctor", name: "Doctor", description: "The factory doctor.", scope: "Factory", identityName: "Test Doctor", identityEmail: "d@example.test", current: false }],
+          },
+        })
+      : route.fulfill({ status: 401, json: {} }),
+  );
+  await page.goto("/explore-demo");
+  const story = page.getByTestId("demo-story");
+  await story.getByRole("link", { name: /498, not 500/ }).hover();
+  await expect(story.locator('[data-place="gate"]')).toHaveAttribute("data-state", "lit");
+  await story.getByRole("link", { name: /Someone feels dizzy/ }).click();
+  await expect(page).toHaveURL(/\/one-day#someone-dizzy$/);
+  await expect(page.getByTestId("story-stage")).toHaveAttribute("data-scene", "someone-dizzy");
+
+  // With a team open the page is about its roles only.
+  await page.goto("/explore-demo?team=healthcare");
+  await expect(page.getByTestId("demo-role-Doctor")).toBeVisible();
+  await expect(page.getByTestId("demo-story")).toHaveCount(0);
+
+  await page.goto("/explore-demo");
+  await page.getByTestId("demo-story").getByRole("link", { name: "বাংলায় পড়ুন" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("একটা অর্ডার আজ রাতেই যেতে হবে।");
 });

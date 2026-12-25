@@ -47,6 +47,13 @@ const WHY: Record<Why, string> = {
   settling: "Watching for movement"
 };
 
+/** Recorded floors to try the detector on (public/samples), for visitors without a video of their own. */
+const SAMPLES = [
+  { id: "sewing-operator", title: "Sewing operator", look: "One operator picks up a piece and sews it.", seconds: 19 },
+  { id: "folding-table", title: "Folding table", look: "One worker folds at the front, others are further back.", seconds: 27 },
+  { id: "busy-line", title: "Busy sewing line", look: "People close together, partly hidden by machines.", seconds: 16 }
+] as const;
+
 type Phase = "idle" | "loading" | "running" | "done";
 type Sending = { sent: number; waiting: number; error: string | null };
 
@@ -85,14 +92,17 @@ export function VideoTest() {
   const run = useRef(0);
 
   useEffect(() => () => { run.current++; worker.current?.terminate(); worker.current = null; }, []);
-  useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
+  useEffect(() => () => { if (file?.url.startsWith("blob:")) URL.revokeObjectURL(file.url); }, [file]);
 
   function pick(f: File | undefined) {
-    if (!f) return;
+    if (f) open({ name: f.name, url: URL.createObjectURL(f) });
+  }
+
+  function open(next: { name: string; url: string }) {
     stop();
     setProblem(null); setSize(null); setPeople([]); setSignals([]); setFrames(0); setSpeed(null); setPhase("idle");
     setSending({ sent: 0, waiting: 0, error: null });
-    setFile({ name: f.name, url: URL.createObjectURL(f) });
+    setFile(next);
   }
 
   const stop = useCallback(() => {
@@ -252,11 +262,33 @@ export function VideoTest() {
           )}
         </div>
         <p className="mt-3 text-caption text-fg-tertiary">
-          {file ? `${file.name} · ` : ""}The video stays on this computer; only the signals are sent, marked Simulated because a recording is not the live floor.
+          {file ? `${file.name} · ` : ""}Your video stays on this computer; only the signals are sent, marked Simulated because a recording is not the live floor.
         </p>
         {canSend && send && cameras.data && active.length === 0 && (
           <Callout className="mt-3" tone="info">There is no active camera to attach the signals to, so they will only show on this page.</Callout>
         )}
+      </Panel>
+
+      <Panel title="Want to test this model? Try one of these videos" subtitle="Choose a video, then press Start detection. Each person gets a box that shows what they are doing." icon={<Film size={15} />} testId="video-test-samples">
+        <ul className="grid gap-3 sm:grid-cols-3">
+          {SAMPLES.map((v) => {
+            const url = `/samples/${v.id}.mp4`, chosen = file?.url === url;
+            return (
+              <li key={v.id}>
+                <button type="button" disabled={busy} aria-pressed={chosen} onClick={() => { if (!chosen) open({ name: v.title, url }); }} data-testid={`video-test-sample-${v.id}`}
+                  className={`flex h-full w-full items-start gap-3 rounded-[var(--radius-control)] border p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${chosen ? "border-[var(--accent)]" : "border-border-subtle hover:border-border-strong"}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a small static poster */}
+                  <img src={`/samples/${v.id}.jpg`} alt="" width={112} height={63} loading="lazy" className="w-28 shrink-0 rounded-sm" />
+                  <span className="min-w-0 text-caption">
+                    <span className="block font-medium text-fg-primary">{v.title}</span>
+                    <span className="mt-0.5 block text-fg-secondary">{v.look}</span>
+                    <span className="mt-0.5 block text-fg-tertiary">{chosen ? "Selected" : `${v.seconds} seconds`}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       </Panel>
 
       {problem && <Callout tone="danger" title="Video test" testId="video-test-problem">{problem}</Callout>}

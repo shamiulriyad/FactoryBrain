@@ -50,11 +50,13 @@ test("the demo's role list leads into the story", async ({ page }) => {
   );
   await page.goto("/explore-demo");
   const story = page.getByTestId("demo-story");
-  await story.getByRole("link", { name: /498, not 500/ }).hover();
-  await expect(story.locator('[data-place="gate"]')).toHaveAttribute("data-state", "lit");
-  await story.getByRole("link", { name: /Someone feels dizzy/ }).click();
-  await expect(page).toHaveURL(/\/one-day#someone-dizzy$/);
-  await expect(page.getByTestId("story-stage")).toHaveAttribute("data-scene", "someone-dizzy");
+  // The story is above the roles and leaves them on the first screen.
+  const roles = (await page.getByTestId("demo-teams").boundingBox())!;
+  expect((await story.boundingBox())!.y).toBeLessThan(roles.y);
+  await expect(page.getByTestId("demo-teams").getByText("Healthcare")).toBeInViewport({ ratio: 1 });
+  await story.getByRole("link", { name: "Read the story" }).click();
+  await expect(page).toHaveURL(/\/one-day$/);
+  await expect(page.getByTestId("story-stage")).toBeVisible();
 
   // With a team open the page is about its roles only.
   await page.goto("/explore-demo?team=healthcare");

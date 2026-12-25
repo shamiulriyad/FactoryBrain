@@ -9,7 +9,7 @@ per company plus the shared library, and every Ask question is answered here.
 `ingest.py` / `ask.py` run the same pipeline from the CLI.
 
 **Multimodal.** A PDF's tables, charts, diagrams, pictures and scanned pages are
-read too, not only its text layer: see [`../MULTIMODAL_RAG.md`](../MULTIMODAL_RAG.md).
+read too, not only its text layer.
 `PYRAG_MULTIMODAL=false` gives the text-only pipeline exactly as before.
 
 Every step in the pipeline is its own module, in order.
